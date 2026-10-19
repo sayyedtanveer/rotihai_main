@@ -10,7 +10,7 @@
     "dev": "cross-env NODE_ENV=development tsx server/index.ts",
     "dev:client": "vite --host",
     "dev:all": "concurrently \"npm run dev\" \"npm run dev:client\"",
-    "dev:mobile": "cross-env VITE_HMR_HOST=192.168.0.152 npm run dev:all",
+    "dev:mobile": "cross-env VITE_HMR_HOST=192.168.0.150 npm run dev:all",
     "build:client": "vite build",
     "build:server": "esbuild server/index.ts --platform=node --bundle --format=esm --outdir=dist-server --external:vite --external:../vite.config --packages=external",
     "build": "npm run build:client && npm run build:server",
@@ -25,6 +25,8 @@
     "migrate:gpay": "npx tsx migrate-gpay.ts"
   },
   "dependencies": {
+    "@deepgram/sdk": "^3.10.0",
+    "anthropic": "^0.28.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

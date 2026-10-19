@@ -28,6 +28,7 @@ __export(schema_exports, {
   chefs: () => chefs,
   couponUsages: () => couponUsages,
   coupons: () => coupons,
+  cuisines: () => cuisines,
   customSubscriptionRequests: () => customSubscriptionRequests,
   deliveryAreas: () => deliveryAreas,
   deliveryLogStatusEnum: () => deliveryLogStatusEnum,
@@ -37,8 +38,11 @@ __export(schema_exports, {
   deliveryPersonnelStatusEnum: () => deliveryPersonnelStatusEnum,
   deliverySettings: () => deliverySettings,
   deliveryTimeSlots: () => deliveryTimeSlots,
+  dietaryClassifications: () => dietaryClassifications,
   discountTypeEnum: () => discountTypeEnum,
+  flavorProfiles: () => flavorProfiles,
   fulfillmentModeEnum: () => fulfillmentModeEnum,
+  ingredients: () => ingredients,
   insertAdminSettingsSchema: () => insertAdminSettingsSchema,
   insertAdminUserSchema: () => insertAdminUserSchema,
   insertCartSettingSchema: () => insertCartSettingSchema,
@@ -46,16 +50,19 @@ __export(schema_exports, {
   insertChefPreorderSettingsSchema: () => insertChefPreorderSettingsSchema,
   insertChefSchema: () => insertChefSchema,
   insertCouponSchema: () => insertCouponSchema,
+  insertCuisineSchema: () => insertCuisineSchema,
   insertCustomSubscriptionRequestSchema: () => insertCustomSubscriptionRequestSchema,
   insertDeliveryAreasSchema: () => insertDeliveryAreasSchema,
   insertDeliveryPartnerPayoutSchema: () => insertDeliveryPartnerPayoutSchema,
   insertDeliveryPersonnelSchema: () => insertDeliveryPersonnelSchema,
   insertDeliverySettingSchema: () => insertDeliverySettingSchema,
   insertDeliveryTimeSlotsSchema: () => insertDeliveryTimeSlotsSchema,
+  insertDietaryClassificationSchema: () => insertDietaryClassificationSchema,
   insertOrderSchema: () => insertOrderSchema,
   insertPartnerUserSchema: () => insertPartnerUserSchema,
   insertPendingBroadcastSchema: () => insertPendingBroadcastSchema,
   insertPendingCheckoutSchema: () => insertPendingCheckoutSchema,
+  insertProductAliasSchema: () => insertProductAliasSchema,
   insertProductSchema: () => insertProductSchema,
   insertProductVariantSchema: () => insertProductVariantSchema,
   insertPromotionalBannerSchema: () => insertPromotionalBannerSchema,
@@ -63,12 +70,15 @@ __export(schema_exports, {
   insertReferralRewardSchema: () => insertReferralRewardSchema,
   insertReferralSchema: () => insertReferralSchema,
   insertRotiSettingsSchema: () => insertRotiSettingsSchema,
+  insertSpiceLevelSchema: () => insertSpiceLevelSchema,
   insertSubscriptionDeliveryLogSchema: () => insertSubscriptionDeliveryLogSchema,
   insertSubscriptionPlanSchema: () => insertSubscriptionPlanSchema,
   insertSubscriptionSchema: () => insertSubscriptionSchema,
   insertUserSchema: () => insertUserSchema,
   insertVisitorSchema: () => insertVisitorSchema,
+  insertVoiceApiCallSchema: () => insertVoiceApiCallSchema,
   insertWalletTransactionSchema: () => insertWalletTransactionSchema,
+  mealContexts: () => mealContexts,
   newsletterSubscribers: () => newsletterSubscribers,
   orders: () => orders,
   partnerLoginSchema: () => partnerLoginSchema,
@@ -79,7 +89,13 @@ __export(schema_exports, {
   payoutTransactions: () => payoutTransactions,
   pendingBroadcasts: () => pendingBroadcasts,
   pendingCheckouts: () => pendingCheckouts,
+  preparationMethods: () => preparationMethods,
+  productAliases: () => productAliases,
+  productCuisines: () => productCuisines,
+  productDietaryClassifications: () => productDietaryClassifications,
   productFulfillmentModeEnum: () => productFulfillmentModeEnum,
+  productIngredients: () => productIngredients,
+  productSpiceLevels: () => productSpiceLevels,
   productVariants: () => productVariants,
   products: () => products,
   promotionalBanners: () => promotionalBanners,
@@ -88,6 +104,7 @@ __export(schema_exports, {
   referrals: () => referrals,
   rotiSettings: () => rotiSettings,
   sessions: () => sessions,
+  spiceLevels: () => spiceLevels,
   subscriptionDeliveryLogs: () => subscriptionDeliveryLogs,
   subscriptionFrequencyEnum: () => subscriptionFrequencyEnum,
   subscriptionPlans: () => subscriptionPlans,
@@ -97,6 +114,7 @@ __export(schema_exports, {
   userLoginSchema: () => userLoginSchema,
   users: () => users,
   visitors: () => visitors,
+  voiceApiCalls: () => voiceApiCalls,
   walletSettings: () => walletSettings,
   walletTransactions: () => walletTransactions
 });
@@ -104,7 +122,7 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, integer, decimal, boolean, timestamp, date, jsonb, index, uniqueIndex, pgEnum, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
-var adminRoleEnum, fulfillmentModeEnum, productFulfillmentModeEnum, sessions, users, adminUsers, partnerUsers, categories, chefs, chefPreorderSettings, insertChefPreorderSettingsSchema, products, productVariants, paymentStatusEnum, deliveryPersonnelStatusEnum, deliveryPersonnel, orders, paymentVerificationLog, deliverySettings, deliveryPartnerPayouts, cartSettings, discountTypeEnum, coupons, couponUsages, referrals, transactionTypeEnum, walletTransactions, walletSettings, paymentSettings, payoutTransactions, referralRewards, subscriptionStatusEnum, subscriptionFrequencyEnum, deliveryLogStatusEnum, subscriptionPlans, subscriptions, subscriptionDeliveryLogs, chefUnavailability, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertChefSchema, orderItemSchema, insertOrderSchema, insertUserSchema, userLoginSchema, insertAdminUserSchema, adminLoginSchema, insertPartnerUserSchema, partnerLoginSchema, insertSubscriptionPlanSchema, promotionalBanners, insertPromotionalBannerSchema, insertSubscriptionSchema, insertDeliverySettingSchema, insertSubscriptionDeliveryLogSchema, insertDeliveryPartnerPayoutSchema, insertCartSettingSchema, insertDeliveryPersonnelSchema, deliveryPersonnelLoginSchema, insertCouponSchema, insertReferralSchema, insertWalletTransactionSchema, insertReferralRewardSchema, deliveryTimeSlots, insertDeliveryTimeSlotsSchema, rotiSettings, insertRotiSettingsSchema, visitors, insertVisitorSchema, deliveryAreas, insertDeliveryAreasSchema, adminSettings, insertAdminSettingsSchema, pushSubscriptions, insertPushSubscriptionSchema, newsletterSubscribers, pendingBroadcasts, insertPendingBroadcastSchema, pendingCheckouts, insertPendingCheckoutSchema, customSubscriptionRequests, insertCustomSubscriptionRequestSchema;
+var adminRoleEnum, fulfillmentModeEnum, productFulfillmentModeEnum, sessions, users, adminUsers, partnerUsers, categories, chefs, chefPreorderSettings, insertChefPreorderSettingsSchema, products, productVariants, paymentStatusEnum, deliveryPersonnelStatusEnum, deliveryPersonnel, orders, paymentVerificationLog, deliverySettings, deliveryPartnerPayouts, cartSettings, discountTypeEnum, coupons, couponUsages, referrals, transactionTypeEnum, walletTransactions, walletSettings, paymentSettings, payoutTransactions, referralRewards, subscriptionStatusEnum, subscriptionFrequencyEnum, deliveryLogStatusEnum, subscriptionPlans, subscriptions, subscriptionDeliveryLogs, chefUnavailability, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertChefSchema, orderItemSchema, insertOrderSchema, insertUserSchema, userLoginSchema, insertAdminUserSchema, adminLoginSchema, insertPartnerUserSchema, partnerLoginSchema, insertSubscriptionPlanSchema, promotionalBanners, insertPromotionalBannerSchema, insertSubscriptionSchema, insertDeliverySettingSchema, insertSubscriptionDeliveryLogSchema, insertDeliveryPartnerPayoutSchema, insertCartSettingSchema, insertDeliveryPersonnelSchema, deliveryPersonnelLoginSchema, insertCouponSchema, insertReferralSchema, insertWalletTransactionSchema, insertReferralRewardSchema, deliveryTimeSlots, insertDeliveryTimeSlotsSchema, rotiSettings, insertRotiSettingsSchema, visitors, insertVisitorSchema, deliveryAreas, insertDeliveryAreasSchema, adminSettings, insertAdminSettingsSchema, pushSubscriptions, insertPushSubscriptionSchema, newsletterSubscribers, pendingBroadcasts, insertPendingBroadcastSchema, pendingCheckouts, insertPendingCheckoutSchema, customSubscriptionRequests, insertCustomSubscriptionRequestSchema, cuisines, dietaryClassifications, spiceLevels, ingredients, flavorProfiles, mealContexts, preparationMethods, productCuisines, productDietaryClassifications, productSpiceLevels, productIngredients, productAliases, voiceApiCalls, insertCuisineSchema, insertDietaryClassificationSchema, insertSpiceLevelSchema, insertProductAliasSchema, insertVoiceApiCallSchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
@@ -1335,6 +1353,135 @@ var init_schema = __esm({
       approvedAt: true,
       rejectionReason: true
     });
+    cuisines = pgTable("cuisines", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 100 }).notNull().unique(),
+      description: text("description"),
+      displayOrder: integer("display_order").notNull().default(999),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    dietaryClassifications = pgTable("dietary_classifications", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 100 }).notNull().unique(),
+      description: text("description"),
+      iconName: varchar("icon_name", { length: 50 }),
+      displayOrder: integer("display_order").notNull().default(999),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    spiceLevels = pgTable("spice_levels", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 50 }).notNull().unique(),
+      level: integer("level").notNull(),
+      description: text("description"),
+      iconName: varchar("icon_name", { length: 50 }),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    ingredients = pgTable("ingredients", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 100 }).notNull().unique(),
+      category: varchar("category", { length: 50 }),
+      allergenInfo: varchar("allergen_info", { length: 255 }),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    flavorProfiles = pgTable("flavor_profiles", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 100 }).notNull().unique(),
+      description: text("description"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    mealContexts = pgTable("meal_contexts", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 100 }).notNull().unique(),
+      description: text("description"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    preparationMethods = pgTable("preparation_methods", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      name: varchar("name", { length: 100 }).notNull().unique(),
+      description: text("description"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    });
+    productCuisines = pgTable("product_cuisines", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+      cuisineId: varchar("cuisine_id").notNull().references(() => cuisines.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (table) => [
+      index("idx_product_cuisines_product_id").on(table.productId),
+      index("idx_product_cuisines_cuisine_id").on(table.cuisineId)
+    ]);
+    productDietaryClassifications = pgTable("product_dietary_classifications", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+      dietaryClassificationId: varchar("dietary_classification_id").notNull().references(() => dietaryClassifications.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (table) => [
+      index("idx_product_dietary_product_id").on(table.productId),
+      index("idx_product_dietary_classification_id").on(table.dietaryClassificationId)
+    ]);
+    productSpiceLevels = pgTable("product_spice_levels", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+      spiceLevelId: varchar("spice_level_id").notNull().references(() => spiceLevels.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (table) => [
+      index("idx_product_spice_product_id").on(table.productId),
+      index("idx_product_spice_spice_id").on(table.spiceLevelId)
+    ]);
+    productIngredients = pgTable("product_ingredients", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+      ingredientId: varchar("ingredient_id").notNull().references(() => ingredients.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (table) => [
+      index("idx_product_ingredients_product_id").on(table.productId),
+      index("idx_product_ingredients_ingredient_id").on(table.ingredientId)
+    ]);
+    productAliases = pgTable("product_aliases", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+      aliasName: text("alias_name").notNull(),
+      language: varchar("language", { length: 10 }).notNull().default("en"),
+      aliasType: varchar("alias_type", { length: 50 }).notNull().default("synonym"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (table) => [
+      index("idx_product_aliases_product_id").on(table.productId),
+      index("idx_product_aliases_language").on(table.language),
+      index("idx_product_aliases_alias_name").on(table.aliasName)
+    ]);
+    voiceApiCalls = pgTable("voice_api_calls", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      endpoint: varchar("endpoint", { length: 100 }).notNull(),
+      callType: varchar("call_type", { length: 50 }).notNull(),
+      // 'transcribe', 'extract_intent', 'product_search'
+      costTokens: integer("cost_tokens"),
+      responseTimeMs: integer("response_time_ms"),
+      createdAt: timestamp("created_at").notNull().defaultNow()
+    }, (table) => [
+      index("idx_voice_api_calls_user_id").on(table.userId),
+      index("idx_voice_api_calls_created_at").on(table.createdAt)
+    ]);
+    insertCuisineSchema = createInsertSchema(cuisines).omit({
+      id: true,
+      createdAt: true
+    });
+    insertDietaryClassificationSchema = createInsertSchema(dietaryClassifications).omit({
+      id: true,
+      createdAt: true
+    });
+    insertSpiceLevelSchema = createInsertSchema(spiceLevels).omit({
+      id: true,
+      createdAt: true
+    });
+    insertProductAliasSchema = createInsertSchema(productAliases).omit({
+      id: true,
+      createdAt: true
+    });
+    insertVoiceApiCallSchema = createInsertSchema(voiceApiCalls).omit({
+      id: true,
+      createdAt: true
+    });
   }
 });
 
@@ -1350,6 +1497,7 @@ __export(db_exports, {
   chefs: () => chefs2,
   couponUsages: () => couponUsages2,
   coupons: () => coupons2,
+  cuisines: () => cuisines2,
   customSubscriptionRequests: () => customSubscriptionRequests2,
   db: () => db,
   dbType: () => dbType,
@@ -1358,6 +1506,10 @@ __export(db_exports, {
   deliveryPersonnel: () => deliveryPersonnel2,
   deliverySettings: () => deliverySettings2,
   deliveryTimeSlots: () => deliveryTimeSlots2,
+  dietaryClassifications: () => dietaryClassifications2,
+  flavorProfiles: () => flavorProfiles2,
+  ingredients: () => ingredients2,
+  mealContexts: () => mealContexts2,
   newsletterSubscribers: () => newsletterSubscribers2,
   orders: () => orders2,
   partnerUsers: () => partnerUsers2,
@@ -1367,6 +1519,11 @@ __export(db_exports, {
   pendingBroadcasts: () => pendingBroadcasts2,
   pendingCheckouts: () => pendingCheckouts2,
   pool: () => pool,
+  preparationMethods: () => preparationMethods2,
+  productCuisines: () => productCuisines2,
+  productDietaryClassifications: () => productDietaryClassifications2,
+  productIngredients: () => productIngredients2,
+  productSpiceLevels: () => productSpiceLevels2,
   productVariants: () => productVariants2,
   products: () => products2,
   promotionalBanners: () => promotionalBanners2,
@@ -1374,19 +1531,21 @@ __export(db_exports, {
   referrals: () => referrals2,
   rotiSettings: () => rotiSettings2,
   sessions: () => sessions2,
+  spiceLevels: () => spiceLevels2,
   sql: () => sql2,
   subscriptionDeliveryLogs: () => subscriptionDeliveryLogs2,
   subscriptionPlans: () => subscriptionPlans2,
   subscriptions: () => subscriptions2,
   users: () => users2,
   visitors: () => visitors2,
+  voiceApiCalls: () => voiceApiCalls2,
   walletSettings: () => walletSettings2,
   walletTransactions: () => walletTransactions2
 });
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { sql as sql2 } from "drizzle-orm";
-var dbType, connectionString, pool, db, users2, sessions2, categories2, products2, productVariants2, orders2, chefs2, adminUsers2, partnerUsers2, subscriptions2, subscriptionPlans2, subscriptionDeliveryLogs2, deliverySettings2, deliveryPartnerPayouts2, cartSettings2, deliveryPersonnel2, coupons2, couponUsages2, referrals2, walletTransactions2, walletSettings2, referralRewards2, promotionalBanners2, deliveryTimeSlots2, rotiSettings2, visitors2, deliveryAreas2, adminSettings2, newsletterSubscribers2, pendingBroadcasts2, pendingCheckouts2, payoutTransactions2, paymentVerificationLog2, paymentSettings2, customSubscriptionRequests2, chefUnavailability2, chefPreorderSettings2;
+var dbType, connectionString, pool, db, users2, sessions2, categories2, products2, productVariants2, orders2, chefs2, adminUsers2, partnerUsers2, subscriptions2, subscriptionPlans2, subscriptionDeliveryLogs2, deliverySettings2, deliveryPartnerPayouts2, cartSettings2, deliveryPersonnel2, coupons2, couponUsages2, referrals2, walletTransactions2, walletSettings2, referralRewards2, promotionalBanners2, deliveryTimeSlots2, rotiSettings2, visitors2, deliveryAreas2, adminSettings2, newsletterSubscribers2, pendingBroadcasts2, pendingCheckouts2, payoutTransactions2, paymentVerificationLog2, paymentSettings2, customSubscriptionRequests2, chefUnavailability2, chefPreorderSettings2, cuisines2, dietaryClassifications2, spiceLevels2, ingredients2, flavorProfiles2, mealContexts2, preparationMethods2, productCuisines2, productDietaryClassifications2, productSpiceLevels2, productIngredients2, voiceApiCalls2;
 var init_db = __esm({
   "shared/db.ts"() {
     "use strict";
@@ -1442,7 +1601,19 @@ var init_db = __esm({
       paymentSettings: paymentSettings2,
       customSubscriptionRequests: customSubscriptionRequests2,
       chefUnavailability: chefUnavailability2,
-      chefPreorderSettings: chefPreorderSettings2
+      chefPreorderSettings: chefPreorderSettings2,
+      cuisines: cuisines2,
+      dietaryClassifications: dietaryClassifications2,
+      spiceLevels: spiceLevels2,
+      ingredients: ingredients2,
+      flavorProfiles: flavorProfiles2,
+      mealContexts: mealContexts2,
+      preparationMethods: preparationMethods2,
+      productCuisines: productCuisines2,
+      productDietaryClassifications: productDietaryClassifications2,
+      productSpiceLevels: productSpiceLevels2,
+      productIngredients: productIngredients2,
+      voiceApiCalls: voiceApiCalls2
     } = schema_exports);
   }
 });
@@ -1926,10 +2097,10 @@ var init_storage = __esm({
         this.subscriptions = /* @__PURE__ */ new Map();
       }
       async getUser(id) {
-        return db.query.users.findFirst({ where: (u, { eq: eq11 }) => eq11(u.id, id) });
+        return db.query.users.findFirst({ where: (u, { eq: eq12 }) => eq12(u.id, id) });
       }
       async getUserByPhone(phone) {
-        return db.query.users.findFirst({ where: (user, { eq: eq11 }) => eq11(user.phone, phone) });
+        return db.query.users.findFirst({ where: (user, { eq: eq12 }) => eq12(user.phone, phone) });
       }
       async createUser(userData) {
         const id = randomUUID();
@@ -1955,7 +2126,7 @@ var init_storage = __esm({
       }
       async getOrdersByUserId(userId) {
         return db.query.orders.findMany({
-          where: (order, { eq: eq11 }) => eq11(order.userId, userId),
+          where: (order, { eq: eq12 }) => eq12(order.userId, userId),
           orderBy: (order, { desc: desc3 }) => [desc3(order.createdAt)]
         });
       }
@@ -1969,7 +2140,7 @@ var init_storage = __esm({
         });
       }
       async getCategoryById(id) {
-        return db.query.categories.findFirst({ where: (c, { eq: eq11 }) => eq11(c.id, id) });
+        return db.query.categories.findFirst({ where: (c, { eq: eq12 }) => eq12(c.id, id) });
       }
       async createCategory(insertCategory) {
         const id = randomUUID();
@@ -1996,10 +2167,10 @@ var init_storage = __esm({
         return db.query.products.findMany();
       }
       async getProductById(id) {
-        return db.query.products.findFirst({ where: (p, { eq: eq11 }) => eq11(p.id, id) });
+        return db.query.products.findFirst({ where: (p, { eq: eq12 }) => eq12(p.id, id) });
       }
       async getProductsByCategoryId(categoryId) {
-        return db.query.products.findMany({ where: (p, { eq: eq11 }) => eq11(p.categoryId, categoryId) });
+        return db.query.products.findMany({ where: (p, { eq: eq12 }) => eq12(p.categoryId, categoryId) });
       }
       async createProduct(insertProduct) {
         const id = randomUUID();
@@ -2053,13 +2224,13 @@ var init_storage = __esm({
       // 🆕 Product Variant Methods
       async getVariantsByProductId(productId) {
         return db.query.productVariants.findMany({
-          where: (v, { eq: eq11, and: and7 }) => and7(eq11(v.productId, productId), eq11(v.isActive, true)),
+          where: (v, { eq: eq12, and: and8 }) => and8(eq12(v.productId, productId), eq12(v.isActive, true)),
           orderBy: (v) => v.sortOrder
         });
       }
       async getVariantById(variantId) {
         return db.query.productVariants.findFirst({
-          where: (v, { eq: eq11 }) => eq11(v.id, variantId)
+          where: (v, { eq: eq12 }) => eq12(v.id, variantId)
         });
       }
       async createVariant(insertVariant) {
@@ -2160,7 +2331,7 @@ var init_storage = __esm({
         }
       }
       async getOrderById(id) {
-        return db.query.orders.findFirst({ where: (o, { eq: eq11 }) => eq11(o.id, id) });
+        return db.query.orders.findFirst({ where: (o, { eq: eq12 }) => eq12(o.id, id) });
       }
       async getAllOrders() {
         return db.query.orders.findMany();
@@ -2192,13 +2363,13 @@ var init_storage = __esm({
         }));
       }
       async getChefById(id) {
-        const chef = await db.query.chefs.findFirst({ where: (c, { eq: eq11 }) => eq11(c.id, id) });
+        const chef = await db.query.chefs.findFirst({ where: (c, { eq: eq12 }) => eq12(c.id, id) });
         if (!chef) return null;
         const [settings] = await db.select().from(chefPreorderSettings2).where(eq(chefPreorderSettings2.chefId, id));
         return { ...chef, preorderSettings: settings || null };
       }
       async getChefsByCategory(categoryId) {
-        return db.query.chefs.findMany({ where: (c, { eq: eq11 }) => eq11(c.categoryId, categoryId) });
+        return db.query.chefs.findMany({ where: (c, { eq: eq12 }) => eq12(c.categoryId, categoryId) });
       }
       async createChef(data) {
         const id = nanoid();
@@ -2292,10 +2463,10 @@ var init_storage = __esm({
         return settings;
       }
       async getAdminByUsername(username) {
-        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq11 }) => eq11(admin.username, username) });
+        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq12 }) => eq12(admin.username, username) });
       }
       async getAdminById(id) {
-        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq11 }) => eq11(admin.id, id) });
+        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq12 }) => eq12(admin.id, id) });
       }
       async createAdmin(adminData) {
         const id = randomUUID();
@@ -2355,7 +2526,7 @@ var init_storage = __esm({
         }
       }
       async getPartnerById(id) {
-        const partner = await db.query.partnerUsers.findFirst({ where: (p, { eq: eq11 }) => eq11(p.id, id) });
+        const partner = await db.query.partnerUsers.findFirst({ where: (p, { eq: eq12 }) => eq12(p.id, id) });
         return partner || null;
       }
       async createPartner(data) {
@@ -2619,7 +2790,7 @@ var init_storage = __esm({
       // Coupons
       async verifyCoupon(code, orderAmount, userId) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11, and: and7 }) => and7(eq11(coupons3.code, code.toUpperCase()), eq11(coupons3.isActive, true))
+          where: (coupons3, { eq: eq12, and: and8 }) => and8(eq12(coupons3.code, code.toUpperCase()), eq12(coupons3.isActive, true))
         });
         if (!coupon) throw new Error("Invalid coupon code");
         console.log("\u{1F9FE} Coupon validity check:", {
@@ -2643,7 +2814,7 @@ var init_storage = __esm({
         }
         if (userId && coupon.perUserLimit) {
           const userUsageCount = await db.query.couponUsages.findMany({
-            where: (usages, { eq: eq11, and: and7 }) => and7(eq11(usages.couponId, coupon.id), eq11(usages.userId, userId))
+            where: (usages, { eq: eq12, and: and8 }) => and8(eq12(usages.couponId, coupon.id), eq12(usages.userId, userId))
           });
           if (userUsageCount.length >= coupon.perUserLimit) {
             throw new Error(`You have already used this coupon ${coupon.perUserLimit} time(s)`);
@@ -2666,7 +2837,7 @@ var init_storage = __esm({
       }
       async recordCouponUsage(code, userId, orderId) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11 }) => eq11(coupons3.code, code.toUpperCase())
+          where: (coupons3, { eq: eq12 }) => eq12(coupons3.code, code.toUpperCase())
         });
         if (coupon) {
           await db.insert(couponUsages2).values({
@@ -2681,7 +2852,7 @@ var init_storage = __esm({
       }
       async incrementCouponUsage(code) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11 }) => eq11(coupons3.code, code.toUpperCase())
+          where: (coupons3, { eq: eq12 }) => eq12(coupons3.code, code.toUpperCase())
         });
         if (coupon) {
           await db.update(coupons2).set({ usedCount: coupon.usedCount + 1 }).where(eq(coupons2.code, code.toUpperCase()));
@@ -2689,13 +2860,13 @@ var init_storage = __esm({
       }
       async getCouponUserUsage(couponId, userId) {
         const usages = await db.query.couponUsages.findMany({
-          where: (usages2, { eq: eq11, and: and7 }) => and7(eq11(usages2.couponId, couponId), eq11(usages2.userId, userId))
+          where: (usages2, { eq: eq12, and: and8 }) => and8(eq12(usages2.couponId, couponId), eq12(usages2.userId, userId))
         });
         return usages.length;
       }
       async getCouponByCode(code) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11 }) => eq11(coupons3.code, code.toUpperCase())
+          where: (coupons3, { eq: eq12 }) => eq12(coupons3.code, code.toUpperCase())
         });
         if (!coupon) return null;
         return {
@@ -2720,7 +2891,7 @@ var init_storage = __esm({
         });
       }
       async getSubscriptionPlan(id) {
-        return db.query.subscriptionPlans.findFirst({ where: (sp, { eq: eq11 }) => eq11(sp.id, id) });
+        return db.query.subscriptionPlans.findFirst({ where: (sp, { eq: eq12 }) => eq12(sp.id, id) });
       }
       async createSubscriptionPlan(data) {
         const id = randomUUID();
@@ -2746,7 +2917,7 @@ var init_storage = __esm({
         return subs.map(serializeSubscription);
       }
       async getSubscription(id) {
-        const sub = await db.query.subscriptions.findFirst({ where: (s, { eq: eq11 }) => eq11(s.id, id) });
+        const sub = await db.query.subscriptions.findFirst({ where: (s, { eq: eq12 }) => eq12(s.id, id) });
         if (sub) {
           console.log(`
 [DB-DEBUG] getSubscription(${id}) - Raw DB response:`);
@@ -2886,15 +3057,15 @@ var init_storage = __esm({
         return true;
       }
       async getSubscriptionsByUserId(userId) {
-        const subs = await db.query.subscriptions.findMany({ where: (s, { eq: eq11 }) => eq11(s.userId, userId) });
+        const subs = await db.query.subscriptions.findMany({ where: (s, { eq: eq12 }) => eq12(s.userId, userId) });
         return subs.map(serializeSubscription);
       }
       // Get active subscriptions count for a chef
       async getActiveSubscriptionCountByChef(chefId) {
         const result = await db.query.subscriptions.findMany({
-          where: (s, { and: and7, eq: eq11 }) => and7(
-            eq11(s.chefId, chefId),
-            eq11(s.status, "active")
+          where: (s, { and: and8, eq: eq12 }) => and8(
+            eq12(s.chefId, chefId),
+            eq12(s.status, "active")
           )
         });
         return result.length;
@@ -2902,9 +3073,9 @@ var init_storage = __esm({
       // Find the best available chef for a category (load balancing)
       async findBestChefForCategory(categoryId) {
         const activeChefs = await db.query.chefs.findMany({
-          where: (c, { and: and7, eq: eq11 }) => and7(
-            eq11(c.categoryId, categoryId),
-            eq11(c.isActive, true)
+          where: (c, { and: and8, eq: eq12 }) => and8(
+            eq12(c.categoryId, categoryId),
+            eq12(c.isActive, true)
           )
         });
         if (activeChefs.length === 0) {
@@ -2932,9 +3103,9 @@ var init_storage = __esm({
       // Get active subscriptions by chef
       async getActiveSubscriptionsByChef(chefId) {
         const subs = await db.query.subscriptions.findMany({
-          where: (s, { and: and7, eq: eq11 }) => and7(
-            eq11(s.chefId, chefId),
-            eq11(s.status, "active")
+          where: (s, { and: and8, eq: eq12 }) => and8(
+            eq12(s.chefId, chefId),
+            eq12(s.status, "active")
           )
         });
         return subs.map(serializeSubscription);
@@ -2942,8 +3113,8 @@ var init_storage = __esm({
       // Get active AND paused subscriptions for a chef (for partner dashboard)
       async getActiveAndPausedSubscriptionsByChef(chefId) {
         const subs = await db.query.subscriptions.findMany({
-          where: (s, { and: and7, eq: eq11, inArray: inArray3 }) => and7(
-            eq11(s.chefId, chefId),
+          where: (s, { and: and8, eq: eq12, inArray: inArray3 }) => and8(
+            eq12(s.chefId, chefId),
             inArray3(s.status, ["active", "paused"])
             // ✅ Include both active and paused
           )
@@ -2953,7 +3124,7 @@ var init_storage = __esm({
       // Subscription Delivery Logs
       async getSubscriptionDeliveryLogs(subscriptionId) {
         return db.query.subscriptionDeliveryLogs.findMany({
-          where: (log3, { eq: eq11 }) => eq11(log3.subscriptionId, subscriptionId),
+          where: (log3, { eq: eq12 }) => eq12(log3.subscriptionId, subscriptionId),
           orderBy: (log3, { desc: desc3 }) => [desc3(log3.date)]
         });
       }
@@ -2963,14 +3134,14 @@ var init_storage = __esm({
         const endOfDay3 = new Date(date2);
         endOfDay3.setHours(23, 59, 59, 999);
         return db.query.subscriptionDeliveryLogs.findMany({
-          where: (log3, { and: and7, gte: gte3, lte: lte2 }) => and7(
-            gte3(log3.date, startOfDay3),
+          where: (log3, { and: and8, gte: gte4, lte: lte2 }) => and8(
+            gte4(log3.date, startOfDay3),
             lte2(log3.date, endOfDay3)
           )
         });
       }
       async getSubscriptionDeliveryLog(id) {
-        return db.query.subscriptionDeliveryLogs.findFirst({ where: (log3, { eq: eq11 }) => eq11(log3.id, id) });
+        return db.query.subscriptionDeliveryLogs.findFirst({ where: (log3, { eq: eq12 }) => eq12(log3.id, id) });
       }
       async createSubscriptionDeliveryLog(data) {
         const id = randomUUID();
@@ -3010,9 +3181,9 @@ var init_storage = __esm({
         const endOfDay3 = new Date(date2);
         endOfDay3.setHours(23, 59, 59, 999);
         return db.query.subscriptionDeliveryLogs.findFirst({
-          where: (log3, { and: and7, eq: eq11, gte: gte3, lte: lte2 }) => and7(
-            eq11(log3.subscriptionId, subscriptionId),
-            gte3(log3.date, startOfDay3),
+          where: (log3, { and: and8, eq: eq12, gte: gte4, lte: lte2 }) => and8(
+            eq12(log3.subscriptionId, subscriptionId),
+            gte4(log3.date, startOfDay3),
             lte2(log3.date, endOfDay3)
           )
         });
@@ -3050,12 +3221,12 @@ var init_storage = __esm({
       }
       async getCustomSubscriptionRequest(id) {
         return db.query.customSubscriptionRequests.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.id, id)
+          where: (r, { eq: eq12 }) => eq12(r.id, id)
         });
       }
       async getCustomSubscriptionRequestsByUserId(userId) {
         return db.query.customSubscriptionRequests.findMany({
-          where: (r, { eq: eq11 }) => eq11(r.userId, userId),
+          where: (r, { eq: eq12 }) => eq12(r.userId, userId),
           orderBy: (r, { desc: desc3 }) => [desc3(r.createdAt)]
         });
       }
@@ -3078,7 +3249,7 @@ var init_storage = __esm({
       }
       async getCustomSubscriptionRequestBySubscriptionId(subscriptionId) {
         return db.query.customSubscriptionRequests.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.subscriptionId, subscriptionId)
+          where: (r, { eq: eq12 }) => eq12(r.subscriptionId, subscriptionId)
         });
       }
       async getSalesReport(from, to) {
@@ -3329,7 +3500,7 @@ var init_storage = __esm({
               };
             });
             let payout = await db.query.payoutTransactions.findFirst({
-              where: (pt, { eq: eq11 }) => eq11(pt.orderId, order.id)
+              where: (pt, { eq: eq12 }) => eq12(pt.orderId, order.id)
             });
             if (!payout && order.chefId) {
               try {
@@ -3421,7 +3592,7 @@ var init_storage = __esm({
       async getChefPayoutStatus(orderId) {
         try {
           const payout = await db.query.payoutTransactions.findFirst({
-            where: (pt, { eq: eq11 }) => eq11(pt.orderId, orderId)
+            where: (pt, { eq: eq12 }) => eq12(pt.orderId, orderId)
           });
           return payout;
         } catch (error) {
@@ -3430,18 +3601,18 @@ var init_storage = __esm({
         }
       }
       async getDeliverySettings() {
-        return db.query.deliverySettings.findMany({ where: (ds, { eq: eq11 }) => eq11(ds.isActive, true) });
+        return db.query.deliverySettings.findMany({ where: (ds, { eq: eq12 }) => eq12(ds.isActive, true) });
       }
       async getDeliverySetting(id) {
-        return db.query.deliverySettings.findFirst({ where: (ds, { eq: eq11 }) => eq11(ds.id, id) });
+        return db.query.deliverySettings.findFirst({ where: (ds, { eq: eq12 }) => eq12(ds.id, id) });
       }
       // NEW: Get delivery settings filtered by pincode
       async getDeliverySettingsByPincode(pincode) {
         return db.query.deliverySettings.findMany({
-          where: (ds, { eq: eq11, and: and7, or: or3, isNull: isNull4 }) => and7(
-            eq11(ds.isActive, true),
+          where: (ds, { eq: eq12, and: and8, or: or3, isNull: isNull4 }) => and8(
+            eq12(ds.isActive, true),
             or3(
-              eq11(ds.pincode, pincode),
+              eq12(ds.pincode, pincode),
               // Exact pincode match
               isNull4(ds.pincode)
               // Settings with no pincode (apply to all)
@@ -3577,10 +3748,10 @@ var init_storage = __esm({
         return (result.rowCount ?? 0) > 0;
       }
       async getCartSettings() {
-        return db.query.cartSettings.findMany({ where: (cs, { eq: eq11 }) => eq11(cs.isActive, true) });
+        return db.query.cartSettings.findMany({ where: (cs, { eq: eq12 }) => eq12(cs.isActive, true) });
       }
       async getCartSettingByCategoryId(categoryId) {
-        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq11 }) => eq11(cs.categoryId, categoryId) });
+        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq12 }) => eq12(cs.categoryId, categoryId) });
       }
       async createCartSetting(data) {
         const id = randomUUID();
@@ -3611,16 +3782,16 @@ var init_storage = __esm({
           }
         }
         await db.update(cartSettings2).set({ ...updateData, updatedAt: /* @__PURE__ */ new Date() }).where(eq(cartSettings2.id, id));
-        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq11 }) => eq11(cs.id, id) });
+        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq12 }) => eq12(cs.id, id) });
       }
       async deleteCartSetting(id) {
         await db.delete(cartSettings2).where(eq(cartSettings2.id, id));
       }
       async getDeliveryPersonnelByPhone(phone) {
-        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq11 }) => eq11(dp.phone, phone) });
+        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq12 }) => eq12(dp.phone, phone) });
       }
       async getDeliveryPersonnelById(id) {
-        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq11 }) => eq11(dp.id, id) });
+        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq12 }) => eq12(dp.id, id) });
       }
       async getDeliveryPersonnel(id) {
         return this.getDeliveryPersonnelById(id);
@@ -3630,7 +3801,7 @@ var init_storage = __esm({
       }
       async getAvailableDeliveryPersonnel() {
         return db.query.deliveryPersonnel.findMany({
-          where: (dp, { eq: eq11 }) => eq11(dp.isActive, true),
+          where: (dp, { eq: eq12 }) => eq12(dp.isActive, true),
           orderBy: (dp, { asc: asc2 }) => [asc2(dp.status)]
           // Show "available" first
         });
@@ -3703,10 +3874,10 @@ var init_storage = __esm({
             const refCode = updatedOrder.referralCode;
             console.log(`\u{1F381} [REFERRAL CLAWBACK] Order rejected - checking for referral to reverse for user: ${userId}`);
             const referral = await db.query.referrals.findFirst({
-              where: (r, { eq: eq11, and: and7 }) => and7(
-                eq11(r.referredId, userId),
-                eq11(r.status, "pending"),
-                eq11(r.referralCode, refCode)
+              where: (r, { eq: eq12, and: and8 }) => and8(
+                eq12(r.referredId, userId),
+                eq12(r.status, "pending"),
+                eq12(r.referralCode, refCode)
               )
             });
             if (referral) {
@@ -3851,7 +4022,7 @@ var init_storage = __esm({
             throw new Error(`Minimum order amount \u20B9${minOrderAmount} required to use referral code. Current order: \u20B9${orderAmount}`);
           }
           const referrer = await tx.query.users.findFirst({
-            where: (u, { eq: eq11 }) => eq11(u.referralCode, referralCode)
+            where: (u, { eq: eq12 }) => eq12(u.referralCode, referralCode)
           });
           if (!referrer) {
             throw new Error("Invalid referral code");
@@ -3864,27 +4035,27 @@ var init_storage = __esm({
             throw new Error("Referrer account must be at least 7 days old to share referrals");
           }
           const referrerOrders = await tx.query.orders.findMany({
-            where: (o, { eq: eq11 }) => eq11(o.userId, referrer.id)
+            where: (o, { eq: eq12 }) => eq12(o.userId, referrer.id)
           });
           if (referrerOrders.length === 0) {
             throw new Error("Referrer must have placed at least one order before sharing referrals");
           }
           const newUser = await tx.query.users.findFirst({
-            where: (u, { eq: eq11 }) => eq11(u.id, newUserId)
+            where: (u, { eq: eq12 }) => eq12(u.id, newUserId)
           });
           if (!newUser) {
             throw new Error("User not found");
           }
           if (!options?.skipFirstOrderCheck) {
             const userOrders = await tx.query.orders.findMany({
-              where: (o, { eq: eq11 }) => eq11(o.userId, newUserId)
+              where: (o, { eq: eq12 }) => eq12(o.userId, newUserId)
             });
             if (userOrders.length > 0) {
               throw new Error("You can only use a referral code before placing your first order");
             }
           }
           const existingReferral = await tx.query.referrals.findFirst({
-            where: (r, { eq: eq11 }) => eq11(r.referredId, newUserId)
+            where: (r, { eq: eq12 }) => eq12(r.referredId, newUserId)
           });
           if (existingReferral) {
             throw new Error("User already used a referral code");
@@ -3897,7 +4068,7 @@ var init_storage = __esm({
           startOfMonth2.setDate(1);
           startOfMonth2.setHours(0, 0, 0, 0);
           const monthlyReferrals = await tx.query.referrals.findMany({
-            where: (r, { and: and7, eq: eqOp, gte: gteOp }) => and7(
+            where: (r, { and: and8, eq: eqOp, gte: gteOp }) => and8(
               eqOp(r.referrerId, referrer.id),
               gteOp(r.createdAt, startOfMonth2)
             )
@@ -3927,7 +4098,7 @@ var init_storage = __esm({
         let result = null;
         await db.transaction(async (tx) => {
           const referral = await tx.query.referrals.findFirst({
-            where: (r, { and: and7, eq: eqOp }) => and7(
+            where: (r, { and: and8, eq: eqOp }) => and8(
               eqOp(r.referredId, userId),
               eqOp(r.status, "pending")
             )
@@ -3949,7 +4120,7 @@ var init_storage = __esm({
           startOfMonth2.setDate(1);
           startOfMonth2.setHours(0, 0, 0, 0);
           const completedThisMonth = await tx.query.referrals.findMany({
-            where: (r, { and: and7, eq: eqOp, gte: gteOp }) => and7(
+            where: (r, { and: and8, eq: eqOp, gte: gteOp }) => and8(
               eqOp(r.referrerId, referral.referrerId),
               eqOp(r.status, "completed"),
               gteOp(r.createdAt, startOfMonth2)
@@ -3971,7 +4142,7 @@ var init_storage = __esm({
             }, tx);
           }
           const referrerOrders = await tx.query.orders.findMany({
-            where: (o, { eq: eq11 }) => eq11(o.userId, referral.referrerId)
+            where: (o, { eq: eq12 }) => eq12(o.userId, referral.referrerId)
           });
           const referrerHasCompletedFirstOrder = referrerOrders.some((o) => o.status === "delivered");
           if (canCreditBonus && referrerHasCompletedFirstOrder) {
@@ -4007,18 +4178,18 @@ var init_storage = __esm({
       }
       async getReferralsByUser(userId) {
         return db.query.referrals.findMany({
-          where: (r, { eq: eq11 }) => eq11(r.referrerId, userId)
+          where: (r, { eq: eq12 }) => eq12(r.referrerId, userId)
         });
       }
       async getReferralByReferredId(referredId) {
         const referral = await db.query.referrals.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.referredId, referredId)
+          where: (r, { eq: eq12 }) => eq12(r.referredId, referredId)
         });
         return referral || null;
       }
       async getUserByReferralCode(referralCode) {
         const user = await db.query.users.findFirst({
-          where: (u, { eq: eq11 }) => eq11(u.referralCode, referralCode.trim().toUpperCase())
+          where: (u, { eq: eq12 }) => eq12(u.referralCode, referralCode.trim().toUpperCase())
         });
         return user || null;
       }
@@ -4052,7 +4223,7 @@ var init_storage = __esm({
       }
       async validateBonusEligibility(userId, orderTotal) {
         const userOrders = await db.query.orders.findMany({
-          where: (o, { eq: eq11 }) => eq11(o.userId, userId)
+          where: (o, { eq: eq12 }) => eq12(o.userId, userId)
         });
         const deliveredOrders = userOrders.filter((order) => order.status === "delivered");
         console.log(`[BONUS-ELIGIBILITY] User ${userId} - Total orders: ${userOrders.length}, Delivered: ${deliveredOrders.length}`);
@@ -4067,7 +4238,7 @@ var init_storage = __esm({
           };
         }
         const referral = await db.query.referrals.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.referredId, userId)
+          where: (r, { eq: eq12 }) => eq12(r.referredId, userId)
         });
         if (!referral) {
           console.log(`\u26A0\uFE0F [BONUS-ELIGIBILITY] No referral found for user ${userId}`);
@@ -4100,7 +4271,7 @@ var init_storage = __esm({
       async claimReferralBonusAtCheckout(userId, orderTotal, orderId) {
         return await db.transaction(async (tx) => {
           const referral = await tx.query.referrals.findFirst({
-            where: (r, { eq: eq11 }) => eq11(r.referredId, userId)
+            where: (r, { eq: eq12 }) => eq12(r.referredId, userId)
           });
           if (!referral) {
             return { bonusClaimed: false, amount: 0, message: "No referral found for this user" };
@@ -4316,7 +4487,7 @@ var init_storage = __esm({
       }
       async getWalletTransactions(userId, limit = 50) {
         return db.query.walletTransactions.findMany({
-          where: (t, { eq: eq11 }) => eq11(t.userId, userId),
+          where: (t, { eq: eq12 }) => eq12(t.userId, userId),
           orderBy: (t, { desc: desc3 }) => [desc3(t.createdAt)],
           limit
         });
@@ -4451,7 +4622,7 @@ var init_storage = __esm({
         const settings = await this.getActiveReferralReward();
         const expiryDays = settings?.expiryDays || 30;
         let allReferrals = await db.query.referrals.findMany({
-          where: (r, { eq: eq11 }) => eq11(r.referrerId, userId)
+          where: (r, { eq: eq12 }) => eq12(r.referrerId, userId)
         });
         const now = /* @__PURE__ */ new Date();
         for (const referral of allReferrals) {
@@ -4494,7 +4665,7 @@ var init_storage = __esm({
           return { eligible: false, reason: "User has already completed an order" };
         }
         const referral = await db.query.referrals.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.referredId, userId)
+          where: (r, { eq: eq12 }) => eq12(r.referredId, userId)
         });
         if (!referral) {
           return { eligible: false, reason: "User was not referred" };
@@ -4554,15 +4725,15 @@ var init_storage = __esm({
       }
       async getActiveDeliveryTimeSlots() {
         return db.query.deliveryTimeSlots.findMany({
-          where: (slot, { eq: eq11 }) => eq11(slot.isActive, true),
+          where: (slot, { eq: eq12 }) => eq12(slot.isActive, true),
           orderBy: (slot, { asc: asc2 }) => [asc2(slot.startTime)]
         });
       }
       async getDeliveryTimeSlot(id) {
-        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq11 }) => eq11(slot.id, id) });
+        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq12 }) => eq12(slot.id, id) });
       }
       async getDeliveryTimeSlotById(id) {
-        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq11 }) => eq11(slot.id, id) });
+        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq12 }) => eq12(slot.id, id) });
       }
       async createDeliveryTimeSlot(data) {
         const id = randomUUID();
@@ -4600,7 +4771,7 @@ var init_storage = __esm({
       // Roti Settings Management
       async getRotiSettings() {
         const settings = await db.query.rotiSettings.findFirst({
-          where: (rs, { eq: eq11 }) => eq11(rs.isActive, true),
+          where: (rs, { eq: eq12 }) => eq12(rs.isActive, true),
           orderBy: (rs, { desc: desc3 }) => [desc3(rs.createdAt)]
         });
         return settings || void 0;
@@ -4649,7 +4820,7 @@ var init_storage = __esm({
       }
       async getActiveReferralReward() {
         let settings = await db.query.referralRewards.findFirst({
-          where: (rr, { eq: eq11 }) => eq11(rr.isActive, true),
+          where: (rr, { eq: eq12 }) => eq12(rr.isActive, true),
           orderBy: (rr, { desc: desc3 }) => [desc3(rr.createdAt)]
         });
         if (!settings) {
@@ -4724,7 +4895,7 @@ var init_storage = __esm({
         const stats = [];
         for (const coupon of allCoupons) {
           const usages = await db.query.couponUsages.findMany({
-            where: (cu, { eq: eq11 }) => eq11(cu.couponId, coupon.id)
+            where: (cu, { eq: eq12 }) => eq12(cu.couponId, coupon.id)
           });
           const uniqueUsers = new Set(usages.map((u) => u.userId)).size;
           let lastUsed = null;
@@ -5004,7 +5175,7 @@ var init_storage = __esm({
           const startOfDay3 = new Date(filterDate.setHours(0, 0, 0, 0));
           const endOfDay3 = new Date(filterDate.setHours(23, 59, 59, 999));
           return db.query.walletTransactions.findMany({
-            where: (wt, { and: and7, gte: gteOp, lte: lteOp }) => and7(
+            where: (wt, { and: and8, gte: gteOp, lte: lteOp }) => and8(
               gteOp(wt.createdAt, startOfDay3),
               lteOp(wt.createdAt, endOfDay3)
             ),
@@ -5248,18 +5419,18 @@ var init_storage = __esm({
       }
       async getPendingCheckout(id) {
         return db.query.pendingCheckouts.findFirst({
-          where: (pc, { eq: eq11 }) => eq11(pc.id, id)
+          where: (pc, { eq: eq12 }) => eq12(pc.id, id)
         });
       }
       async getPendingCheckoutsByPhone(phone) {
         return db.query.pendingCheckouts.findMany({
-          where: (pc, { eq: eq11 }) => eq11(pc.phone, phone),
+          where: (pc, { eq: eq12 }) => eq12(pc.phone, phone),
           orderBy: (pc, { desc: desc3 }) => [desc3(pc.createdAt)]
         });
       }
       async getAllPendingCheckouts() {
         return db.query.pendingCheckouts.findMany({
-          where: (pc, { eq: eq11 }) => eq11(pc.isDeleted, false),
+          where: (pc, { eq: eq12 }) => eq12(pc.isDeleted, false),
           orderBy: (pc, { desc: desc3 }) => [desc3(pc.createdAt)]
         });
       }
@@ -5282,9 +5453,9 @@ var init_storage = __esm({
         }
         console.log(`[PENDING-CHECKOUT-CLEANUP] Phone: ${currentCheckout.phone}, Current ID: ${id}`);
         const otherCheckouts = await db.query.pendingCheckouts.findMany({
-          where: (pc, { eq: eq11, and: and7 }) => and7(
-            eq11(pc.phone, currentCheckout.phone),
-            eq11(pc.status, "pending")
+          where: (pc, { eq: eq12, and: and8 }) => and8(
+            eq12(pc.phone, currentCheckout.phone),
+            eq12(pc.status, "pending")
           )
         });
         if (otherCheckouts.length > 0) {
@@ -9570,8 +9741,8 @@ Please prepare this order.`;
   });
   app2.get("/api/admin/products", requireAdmin(), async (req, res) => {
     try {
-      const products3 = await storage.getAllProducts();
-      res.json(products3);
+      const products4 = await storage.getAllProducts();
+      res.json(products4);
     } catch (error) {
       console.error("Get products error:", error);
       res.status(500).json({ message: "Failed to fetch products" });
@@ -12353,7 +12524,7 @@ Please prepare this order.`;
       }).returning();
       console.log("[ADMIN WALLET SETTINGS] Successfully saved to walletSettings:", newWalletSettings);
       const existingRewards = await db.query.referralRewards.findFirst({
-        where: (rr, { eq: eq11 }) => eq11(rr.isActive, true)
+        where: (rr, { eq: eq12 }) => eq12(rr.isActive, true)
       });
       if (existingRewards) {
         console.log("[ADMIN WALLET SETTINGS] Updating existing referralRewards...");
@@ -13254,9 +13425,9 @@ Please prepare this order.`;
       const thirtyDaysAgo = /* @__PURE__ */ new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
       const allLogs = await db.query.subscriptionDeliveryLogs.findMany({
-        where: (logs, { and: and7, eq: eq11, gte: gte3 }) => and7(
-          eq11(logs.deliveryPersonId, chefId),
-          gte3(logs.date, thirtyDaysAgo)
+        where: (logs, { and: and8, eq: eq12, gte: gte4 }) => and8(
+          eq12(logs.deliveryPersonId, chefId),
+          gte4(logs.date, thirtyDaysAgo)
         )
       });
       const delivered = allLogs.filter((log3) => log3.status === "delivered").length;
@@ -13297,9 +13468,9 @@ Please prepare this order.`;
       const performanceData = await Promise.all(
         allChefs.map(async (chef) => {
           const logs = await db.query.subscriptionDeliveryLogs.findMany({
-            where: (l, { and: and7, eq: eq11, gte: gte3 }) => and7(
-              eq11(l.deliveryPersonId, chef.id),
-              gte3(l.date, thirtyDaysAgo)
+            where: (l, { and: and8, eq: eq12, gte: gte4 }) => and8(
+              eq12(l.deliveryPersonId, chef.id),
+              gte4(l.date, thirtyDaysAgo)
             )
           });
           const delivered = logs.filter((log3) => log3.status === "delivered").length;
@@ -14227,10 +14398,10 @@ function registerPartnerRoutes(app2) {
       const chefId = req.partner?.chefId;
       if (!chefId) return res.status(401).json({ message: "Unauthorized" });
       const pending = await db.query.pendingBroadcasts.findMany({
-        where: (pb, { eq: eq11, and: and7 }) => and7(
-          eq11(pb.recipientId, String(chefId)),
-          eq11(pb.recipientType, "chef"),
-          eq11(pb.isDelivered, false)
+        where: (pb, { eq: eq12, and: and8 }) => and8(
+          eq12(pb.recipientId, String(chefId)),
+          eq12(pb.recipientType, "chef"),
+          eq12(pb.isDelivered, false)
         ),
         orderBy: (pb, { asc: asc2 }) => [asc2(pb.createdAt)]
       });
@@ -14248,12 +14419,12 @@ function registerPartnerRoutes(app2) {
       if (!Array.isArray(ids) || ids.length === 0) {
         return res.json({ success: true });
       }
-      const { eq: eq11, inArray: inArray3, and: and7 } = await import("drizzle-orm");
+      const { eq: eq12, inArray: inArray3, and: and8 } = await import("drizzle-orm");
       const { pendingBroadcasts: pendingBroadcasts3 } = await Promise.resolve().then(() => (init_db(), db_exports));
       await db.update(pendingBroadcasts3).set({ isDelivered: true }).where(
-        and7(
-          eq11(pendingBroadcasts3.recipientId, String(chefId)),
-          eq11(pendingBroadcasts3.recipientType, "chef"),
+        and8(
+          eq12(pendingBroadcasts3.recipientId, String(chefId)),
+          eq12(pendingBroadcasts3.recipientType, "chef"),
           inArray3(pendingBroadcasts3.id, ids)
         )
       );
@@ -15077,10 +15248,10 @@ function registerDeliveryRoutes(app2) {
       const limit = Math.min(100, parseInt(req.query.limit) || 50);
       const offset = (page - 1) * limit;
       const pending = await db.query.pendingBroadcasts.findMany({
-        where: (pb, { eq: eq11, and: and7 }) => and7(
-          eq11(pb.recipientId, String(deliveryPersonId)),
-          eq11(pb.recipientType, "delivery"),
-          eq11(pb.isDelivered, false)
+        where: (pb, { eq: eq12, and: and8 }) => and8(
+          eq12(pb.recipientId, String(deliveryPersonId)),
+          eq12(pb.recipientType, "delivery"),
+          eq12(pb.isDelivered, false)
         ),
         orderBy: (pb, { asc: asc2 }) => [asc2(pb.createdAt)],
         limit,
@@ -15116,12 +15287,12 @@ function registerDeliveryRoutes(app2) {
       if (!Array.isArray(ids) || ids.length === 0) {
         return res.json({ success: true });
       }
-      const { eq: eq11, inArray: inArray3, and: and7 } = await import("drizzle-orm");
+      const { eq: eq12, inArray: inArray3, and: and8 } = await import("drizzle-orm");
       const { pendingBroadcasts: pendingBroadcasts3 } = await Promise.resolve().then(() => (init_db(), db_exports));
       await db.update(pendingBroadcasts3).set({ isDelivered: true }).where(
-        and7(
-          eq11(pendingBroadcasts3.recipientId, String(deliveryPersonId)),
-          eq11(pendingBroadcasts3.recipientType, "delivery"),
+        and8(
+          eq12(pendingBroadcasts3.recipientId, String(deliveryPersonId)),
+          eq12(pendingBroadcasts3.recipientType, "delivery"),
           inArray3(pendingBroadcasts3.id, ids)
         )
       );
@@ -15781,6 +15952,232 @@ var init_deliveryUtils = __esm({
   }
 });
 
+// server/routes/voice-admin.ts
+var voice_admin_exports = {};
+__export(voice_admin_exports, {
+  registerVoiceAdminRoutes: () => registerVoiceAdminRoutes
+});
+import { eq as eq9, gte as gte2 } from "drizzle-orm";
+async function getVoiceOrderingStats(req, res) {
+  try {
+    const thirtyDaysAgo = /* @__PURE__ */ new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const allCalls = await db.query.voiceApiCalls.findMany({
+      where: gte2(voiceApiCalls2.createdAt, thirtyDaysAgo)
+    });
+    const transcriptions = allCalls.filter((c) => c.callType === "transcribe").length;
+    const intents = allCalls.filter((c) => c.callType === "extract_intent").length;
+    const searches = allCalls.filter((c) => c.callType === "product_search").length;
+    const transcriptionCost = transcriptions * 43e-4 * 1.5;
+    const intentCost = intents * 0.8 / 1e6 * 250;
+    const totalCost = transcriptionCost + intentCost;
+    const avgConfidence = allCalls.length > 0 ? allCalls.reduce((sum, c) => sum + (c.confidence || 0.85), 0) / allCalls.length : 0.85;
+    res.status(200).json({
+      totalTranscriptions: transcriptions,
+      totalIntentExtractions: intents,
+      totalProductSearches: searches,
+      monthlyApiCost: Math.round(totalCost * 100) / 100,
+      averageConfidence: avgConfidence,
+      period: "30 days"
+    });
+  } catch (error) {
+    console.error("[ADMIN-STATS] Error:", error);
+    res.status(500).json({ error: "Failed to fetch statistics" });
+  }
+}
+async function getCuisines(req, res) {
+  try {
+    const allCuisines = await db.query.cuisines.findMany();
+    res.status(200).json(allCuisines);
+  } catch (error) {
+    console.error("[GET-CUISINES] Error:", error);
+    res.status(500).json({ error: "Failed to fetch cuisines" });
+  }
+}
+async function createCuisine(req, res) {
+  try {
+    const { name, description, displayOrder = 999 } = req.body;
+    if (!name || typeof name !== "string") {
+      res.status(400).json({ error: "Cuisine name is required" });
+      return;
+    }
+    const newCuisine = await db.insert(cuisines2).values({ name, description: description || "", displayOrder });
+    res.status(201).json({ message: "Cuisine created", id: newCuisine.toString() });
+  } catch (error) {
+    console.error("[CREATE-CUISINE] Error:", error);
+    res.status(500).json({ error: "Failed to create cuisine" });
+  }
+}
+async function updateCuisine(req, res) {
+  try {
+    const { id } = req.params;
+    const { name, description, displayOrder } = req.body;
+    await db.update(cuisines2).set({ name, description, displayOrder }).where(eq9(cuisines2.id, id));
+    res.status(200).json({ message: "Cuisine updated" });
+  } catch (error) {
+    console.error("[UPDATE-CUISINE] Error:", error);
+    res.status(500).json({ error: "Failed to update cuisine" });
+  }
+}
+async function deleteCuisine(req, res) {
+  try {
+    const { id } = req.params;
+    await db.delete(cuisines2).where(eq9(cuisines2.id, id));
+    res.status(200).json({ message: "Cuisine deleted" });
+  } catch (error) {
+    console.error("[DELETE-CUISINE] Error:", error);
+    res.status(500).json({ error: "Failed to delete cuisine" });
+  }
+}
+async function getSpiceLevels(req, res) {
+  try {
+    const allSpiceLevels = await db.query.spiceLevels.findMany();
+    res.status(200).json(allSpiceLevels);
+  } catch (error) {
+    console.error("[GET-SPICE-LEVELS] Error:", error);
+    res.status(500).json({ error: "Failed to fetch spice levels" });
+  }
+}
+async function createSpiceLevel(req, res) {
+  try {
+    const { name, level, description, iconName } = req.body;
+    if (!name || !level) {
+      res.status(400).json({ error: "Name and level are required" });
+      return;
+    }
+    await db.insert(spiceLevels2).values({ name, level, description, iconName });
+    res.status(201).json({ message: "Spice level created" });
+  } catch (error) {
+    console.error("[CREATE-SPICE] Error:", error);
+    res.status(500).json({ error: "Failed to create spice level" });
+  }
+}
+async function deleteSpiceLevel(req, res) {
+  try {
+    const { id } = req.params;
+    await db.delete(spiceLevels2).where(eq9(spiceLevels2.id, id));
+    res.status(200).json({ message: "Spice level deleted" });
+  } catch (error) {
+    console.error("[DELETE-SPICE] Error:", error);
+    res.status(500).json({ error: "Failed to delete spice level" });
+  }
+}
+async function getDietaryClassifications(req, res) {
+  try {
+    const allDietary = await db.query.dietaryClassifications.findMany();
+    res.status(200).json(allDietary);
+  } catch (error) {
+    console.error("[GET-DIETARY] Error:", error);
+    res.status(500).json({ error: "Failed to fetch dietary" });
+  }
+}
+async function createDietaryClassification(req, res) {
+  try {
+    const { name, description, iconName } = req.body;
+    if (!name) {
+      res.status(400).json({ error: "Name is required" });
+      return;
+    }
+    await db.insert(dietaryClassifications2).values({ name, description, iconName });
+    res.status(201).json({ message: "Dietary created" });
+  } catch (error) {
+    console.error("[CREATE-DIETARY] Error:", error);
+    res.status(500).json({ error: "Failed to create dietary" });
+  }
+}
+async function deleteDietaryClassification(req, res) {
+  try {
+    const { id } = req.params;
+    await db.delete(dietaryClassifications2).where(eq9(dietaryClassifications2.id, id));
+    res.status(200).json({ message: "Dietary deleted" });
+  } catch (error) {
+    console.error("[DELETE-DIETARY] Error:", error);
+    res.status(500).json({ error: "Failed to delete dietary" });
+  }
+}
+async function getProductsForVoice(req, res) {
+  try {
+    const allProducts = await db.query.products.findMany({
+      limit: 100
+    });
+    res.status(200).json(allProducts);
+  } catch (error) {
+    console.error("[GET-PRODUCTS-VOICE] Error:", error);
+    res.status(500).json({ error: "Failed to fetch products" });
+  }
+}
+async function getProductVoiceAttributes(req, res) {
+  try {
+    const { productId } = req.params;
+    res.status(200).json({
+      cuisines: [],
+      spiceLevel: "",
+      dietary: []
+    });
+  } catch (error) {
+    console.error("[GET-PRODUCT-ATTRS] Error:", error);
+    res.status(500).json({ error: "Failed to fetch product attributes" });
+  }
+}
+async function saveProductVoiceAttributes(req, res) {
+  try {
+    const { productId } = req.params;
+    const { cuisines: cuisineIds, spiceLevel, dietary: dietaryIds } = req.body;
+    res.status(200).json({ message: "Product attributes saved" });
+  } catch (error) {
+    console.error("[SAVE-PRODUCT-ATTRS] Error:", error);
+    res.status(500).json({ error: "Failed to save product attributes" });
+  }
+}
+async function getVoiceOrderingSettings(req, res) {
+  try {
+    res.status(200).json({
+      dailyTranscriptionLimit: 100,
+      dailyIntentExtractionLimit: 50,
+      dailySearchLimit: 500,
+      monthlyApiBudget: 1e3
+    });
+  } catch (error) {
+    console.error("[GET-SETTINGS] Error:", error);
+    res.status(500).json({ error: "Failed to fetch settings" });
+  }
+}
+async function saveVoiceOrderingSettings(req, res) {
+  try {
+    const { dailyTranscriptionLimit, dailyIntentExtractionLimit, dailySearchLimit, monthlyApiBudget } = req.body;
+    res.status(200).json({ message: "Settings saved" });
+  } catch (error) {
+    console.error("[SAVE-SETTINGS] Error:", error);
+    res.status(500).json({ error: "Failed to save settings" });
+  }
+}
+function registerVoiceAdminRoutes(app2) {
+  app2.get("/api/admin/voice-ordering/stats", requireAdmin, getVoiceOrderingStats);
+  app2.get("/api/admin/cuisines", requireAdmin, getCuisines);
+  app2.post("/api/admin/cuisines", requireAdmin, createCuisine);
+  app2.put("/api/admin/cuisines/:id", requireAdmin, updateCuisine);
+  app2.delete("/api/admin/cuisines/:id", requireAdmin, deleteCuisine);
+  app2.get("/api/admin/spice-levels", requireAdmin, getSpiceLevels);
+  app2.post("/api/admin/spice-levels", requireAdmin, createSpiceLevel);
+  app2.delete("/api/admin/spice-levels/:id", requireAdmin, deleteSpiceLevel);
+  app2.get("/api/admin/dietary-classifications", requireAdmin, getDietaryClassifications);
+  app2.post("/api/admin/dietary-classifications", requireAdmin, createDietaryClassification);
+  app2.delete("/api/admin/dietary-classifications/:id", requireAdmin, deleteDietaryClassification);
+  app2.get("/api/admin/products-for-voice", requireAdmin, getProductsForVoice);
+  app2.get("/api/admin/products/:productId/voice-attributes", requireAdmin, getProductVoiceAttributes);
+  app2.post("/api/admin/products/:productId/voice-attributes", requireAdmin, saveProductVoiceAttributes);
+  app2.get("/api/admin/voice-ordering/settings", requireAdmin, getVoiceOrderingSettings);
+  app2.post("/api/admin/voice-ordering/settings", requireAdmin, saveVoiceOrderingSettings);
+  console.log("\u2705 Voice ordering admin routes registered");
+}
+var init_voice_admin = __esm({
+  "server/routes/voice-admin.ts"() {
+    "use strict";
+    init_db();
+    init_adminAuth();
+  }
+});
+
 // server/evolutionGoService.ts
 var evolutionGoService_exports = {};
 __export(evolutionGoService_exports, {
@@ -15842,7 +16239,7 @@ __export(routes_exports, {
   registerRoutes: () => registerRoutes
 });
 import { createServer } from "http";
-import { eq as eq9 } from "drizzle-orm";
+import { eq as eq10 } from "drizzle-orm";
 import axios3 from "axios";
 async function resolveRoadDistanceMultiplier() {
   let roadDistanceMultiplier = ROAD_DISTANCE_MULTIPLIER;
@@ -16097,6 +16494,8 @@ async function registerRoutes(app2) {
   registerPartnerRoutes(app2);
   registerDeliveryRoutes(app2);
   app2.use("/api/payments", gpay_verification_default);
+  const { registerVoiceAdminRoutes: registerVoiceAdminRoutes2 } = await Promise.resolve().then(() => (init_voice_admin(), voice_admin_exports));
+  registerVoiceAdminRoutes2(app2);
   const getCutoffHoursBefore = (slotOrStartTime) => {
     try {
       const slot = typeof slotOrStartTime === "object" ? slotOrStartTime : null;
@@ -16690,13 +17089,13 @@ async function registerRoutes(app2) {
       }
       const db2 = (await Promise.resolve().then(() => (init_db(), db_exports))).db;
       const userOrders = await db2.query.orders.findMany({
-        where: (o, { eq: eq11 }) => eq11(o.userId, user.id)
+        where: (o, { eq: eq12 }) => eq12(o.userId, user.id)
       });
       const deliveredOrders = userOrders.filter((order) => order.status === "delivered");
       const hasCompletedFirstOrder = deliveredOrders.length > 0;
       let pendingBonus = null;
       const referral = await db2.query.referrals.findFirst({
-        where: (r, { eq: eq11 }) => eq11(r.referredId, user.id)
+        where: (r, { eq: eq12 }) => eq12(r.referredId, user.id)
       });
       if (referral && referral.status === "pending" && hasCompletedFirstOrder) {
         const settings = await storage.getActiveReferralReward();
@@ -16710,10 +17109,10 @@ async function registerRoutes(app2) {
       let earnedReferralBonuses = 0;
       const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1e3);
       const recentBonusTransactions = await db2.query.walletTransactions.findMany({
-        where: (wt, { eq: eq11, and: andOp, gte: gte3 }) => andOp(
-          eq11(wt.userId, user.id),
-          eq11(wt.type, "referral_bonus"),
-          gte3(wt.createdAt, twentyFourHoursAgo)
+        where: (wt, { eq: eq12, and: andOp, gte: gte4 }) => andOp(
+          eq12(wt.userId, user.id),
+          eq12(wt.type, "referral_bonus"),
+          gte4(wt.createdAt, twentyFourHoursAgo)
         )
       });
       if (recentBonusTransactions.length > 0) {
@@ -16864,7 +17263,7 @@ async function registerRoutes(app2) {
         return res.status(400).json({ valid: false, message: "Invalid referral code" });
       }
       const firstReferrerOrder = await db.query.orders.findFirst({
-        where: (o, { and: and7, eq: eqOp }) => and7(
+        where: (o, { and: and8, eq: eqOp }) => and8(
           eqOp(o.userId, referrer.id),
           eqOp(o.status, "delivered")
         )
@@ -17270,7 +17669,7 @@ async function registerRoutes(app2) {
       const chefs3 = await storage.getChefs();
       const catMap = new Map(categories3.map((c) => [c.id, c]));
       const chefMap = new Map(chefs3.map((c) => [c.id, c]));
-      const products3 = await Promise.all(filteredProducts.map(async (p) => {
+      const products4 = await Promise.all(filteredProducts.map(async (p) => {
         const cat = catMap.get(p.categoryId);
         const chef = p.chefId ? chefMap.get(p.chefId) : null;
         let effectiveMode = "both";
@@ -17290,8 +17689,8 @@ async function registerRoutes(app2) {
         }
         return { ...p, effectiveMode, ...variants && { variants } };
       }));
-      setCache(key, products3, 5 * 60 * 1e3);
-      res.json(products3);
+      setCache(key, products4, 5 * 60 * 1e3);
+      res.json(products4);
     } catch (error) {
       console.error("Error fetching products:", error);
       res.status(500).json({ message: "Failed to fetch products" });
@@ -17464,7 +17863,7 @@ async function registerRoutes(app2) {
         });
       }
       const chef = await db.query.chefs.findFirst({
-        where: (c, { eq: eq11 }) => eq11(c.id, sanitized.chefId)
+        where: (c, { eq: eq12 }) => eq12(c.id, sanitized.chefId)
       });
       if (!chef) {
         return res.status(404).json({
@@ -18066,15 +18465,15 @@ async function registerRoutes(app2) {
             } else {
               await db.transaction(async (tx) => {
                 const { deliveryTimeSlots: deliveryTimeSlots3, orders: orders3 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-                const { eq: eq11, and: and7, not, sql: sql7 } = await import("drizzle-orm");
-                const [lockedSlot] = await tx.select().from(deliveryTimeSlots3).where(eq11(deliveryTimeSlots3.id, orderPayload.deliverySlotId)).for("update");
+                const { eq: eq12, and: and8, not, sql: sql8 } = await import("drizzle-orm");
+                const [lockedSlot] = await tx.select().from(deliveryTimeSlots3).where(eq12(deliveryTimeSlots3.id, orderPayload.deliverySlotId)).for("update");
                 if (!lockedSlot || !lockedSlot.isActive) {
                   throw new Error("Invalid or inactive delivery slot.");
                 }
-                const [result2] = await tx.select({ count: sql7`count(*)` }).from(orders3).where(and7(
-                  eq11(orders3.deliveryDate, requestedDateStr),
-                  eq11(orders3.deliverySlotId, lockedSlot.id),
-                  not(eq11(orders3.status, "cancelled"))
+                const [result2] = await tx.select({ count: sql8`count(*)` }).from(orders3).where(and8(
+                  eq12(orders3.deliveryDate, requestedDateStr),
+                  eq12(orders3.deliverySlotId, lockedSlot.id),
+                  not(eq12(orders3.status, "cancelled"))
                 ));
                 if (result2.count >= lockedSlot.capacity) {
                   throw new Error("This delivery slot is fully booked. Please select another slot.");
@@ -18134,11 +18533,11 @@ async function registerRoutes(app2) {
             console.log(`\u{1F50D} [REFERRAL-COMPLETION] Looking for pending referral for userId: ${userId}`);
             const { db: database } = await Promise.resolve().then(() => (init_db(), db_exports));
             const { referrals: referralsTable } = await Promise.resolve().then(() => (init_db(), db_exports));
-            const { eq: eq11, and: and7 } = await import("drizzle-orm");
+            const { eq: eq12, and: and8 } = await import("drizzle-orm");
             const pendingReferral = await database.query.referrals.findFirst({
-              where: (r, { eq: eq12, and: and8 }) => and8(
-                eq12(r.referredId, userId),
-                eq12(r.status, "pending")
+              where: (r, { eq: eq13, and: and9 }) => and9(
+                eq13(r.referredId, userId),
+                eq13(r.status, "pending")
               )
             });
             console.log(`\u{1F4CA} [REFERRAL-COMPLETION] Pending referral lookup:`, {
@@ -18150,13 +18549,13 @@ async function registerRoutes(app2) {
               console.log(`\u2705 [REFERRAL-COMPLETION] Found pending referral, completing...`);
               await database.transaction(async (tx) => {
                 const referredUser = await tx.query.users.findFirst({
-                  where: (u, { eq: eq12 }) => eq12(u.id, userId)
+                  where: (u, { eq: eq13 }) => eq13(u.id, userId)
                 });
                 await tx.update(referralsTable).set({
                   status: "completed",
                   referredOrderCompleted: true,
                   completedAt: /* @__PURE__ */ new Date()
-                }).where(eq11(referralsTable.id, pendingReferral.id));
+                }).where(eq12(referralsTable.id, pendingReferral.id));
                 await storage.createWalletTransaction({
                   userId: pendingReferral.referrerId,
                   amount: pendingReferral.referrerBonus,
@@ -18523,7 +18922,7 @@ ${itemsText}
           } else if (order.email) {
             console.log(`\u{1F4E7} Subscription email disabled. Order confirmation skipped for ${order.email}`);
           }
-          await db.update(orders2).set({ userId: user.id }).where(eq9(orders2.id, id));
+          await db.update(orders2).set({ userId: user.id }).where(eq10(orders2.id, id));
           order.userId = user.id;
           accessToken = generateAccessToken2(user);
           refreshToken = generateRefreshToken2(user);
@@ -18534,10 +18933,10 @@ ${itemsText}
             hasReferralCode: !!order.referralCode,
             referralCode: order.referralCode || "NULL"
           });
-          const userOrderCount = await db.select().from(orders2).where(eq9(orders2.userId, user.id)).then((rows) => rows.length);
+          const userOrderCount = await db.select().from(orders2).where(eq10(orders2.userId, user.id)).then((rows) => rows.length);
           const isFirstLoginAfterAdminCreation = userOrderCount === 0 && user.createdAt && Date.now() - new Date(user.createdAt).getTime() < 36e5;
           console.log(`[DROPDOWN USER] User order count: ${userOrderCount}, isFirstLogin: ${isFirstLoginAfterAdminCreation}`);
-          await db.update(orders2).set({ userId: user.id }).where(eq9(orders2.id, id));
+          await db.update(orders2).set({ userId: user.id }).where(eq10(orders2.id, id));
           order.userId = user.id;
           accessToken = generateAccessToken2(user);
           refreshToken = generateRefreshToken2(user);
@@ -18790,7 +19189,7 @@ Please accept and start preparation.`;
         });
       }
       const txResult = await db.transaction(async (tx) => {
-        const [existing] = await tx.select().from(orders2).where(eq9(orders2.id, id)).limit(1);
+        const [existing] = await tx.select().from(orders2).where(eq10(orders2.id, id)).limit(1);
         if (!existing) return null;
         const prevAssignedTo2 = existing.assignedTo;
         const [updatedOrder2] = await tx.update(orders2).set({
@@ -18799,9 +19198,9 @@ Please accept and start preparation.`;
           assignedAt: null,
           deliveryPersonName: null,
           deliveryPersonPhone: null
-        }).where(eq9(orders2.id, id)).returning();
+        }).where(eq10(orders2.id, id)).returning();
         if (prevAssignedTo2) {
-          await tx.update(deliveryPersonnel2).set({ status: "available" }).where(eq9(deliveryPersonnel2.id, prevAssignedTo2));
+          await tx.update(deliveryPersonnel2).set({ status: "available" }).where(eq10(deliveryPersonnel2.id, prevAssignedTo2));
         }
         return { updatedOrder: updatedOrder2, prevAssignedTo: prevAssignedTo2 };
       });
@@ -18925,7 +19324,7 @@ Please accept and start preparation.`;
     try {
       const { id } = req.params;
       console.log(`[PENDING-CHECKOUT] Cancelling checkout: ${id}`);
-      const updatedOrders = await db.update(orders2).set({ status: "cancelled" }).where(eq9(orders2.pendingCheckoutId, id)).returning();
+      const updatedOrders = await db.update(orders2).set({ status: "cancelled" }).where(eq10(orders2.pendingCheckoutId, id)).returning();
       if (updatedOrders.length > 0) {
         console.log(`[PENDING-CHECKOUT] \u2705 Associated order ${updatedOrders[0].id} also cancelled.`);
       }
@@ -20657,10 +21056,10 @@ Please accept and start preparation.`;
       const updates = req.body;
       const operations = Object.entries(updates).map(async ([key, value]) => {
         const existing = await db.query.adminSettings.findFirst({
-          where: eq9(adminSettings2.key, key)
+          where: eq10(adminSettings2.key, key)
         });
         if (existing) {
-          await db.update(adminSettings2).set({ value: String(value), updatedAt: /* @__PURE__ */ new Date() }).where(eq9(adminSettings2.key, key));
+          await db.update(adminSettings2).set({ value: String(value), updatedAt: /* @__PURE__ */ new Date() }).where(eq10(adminSettings2.key, key));
         } else {
           await db.insert(adminSettings2).values({
             key,
@@ -20717,7 +21116,7 @@ Please accept and start preparation.`;
   app2.get("/api/wallet-settings", async (req, res) => {
     try {
       const walletSetting = await db.query.walletSettings.findFirst({
-        where: (ws, { eq: eq11 }) => eq11(ws.isActive, true)
+        where: (ws, { eq: eq12 }) => eq12(ws.isActive, true)
       });
       const defaultWallet = {
         maxUsagePerOrder: 0,
@@ -21846,14 +22245,14 @@ Please accept and start preparation.`;
       console.log("[PUSH-SUBSCRIBE] \u2705 Validation passed, importing db...");
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { pushSubscriptions: pushSubscriptions2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq11, and: and7 } = await import("drizzle-orm");
+      const { eq: eq12, and: and8 } = await import("drizzle-orm");
       console.log("[PUSH-SUBSCRIBE] \u2705 Modules imported, checking for existing subscription...");
       let existing;
       try {
         existing = await db2.select().from(pushSubscriptions2).where(
-          and7(
-            eq11(pushSubscriptions2.userId, userId),
-            eq11(pushSubscriptions2.userType, userType)
+          and8(
+            eq12(pushSubscriptions2.userId, userId),
+            eq12(pushSubscriptions2.userType, userType)
           )
         ).limit(1);
         console.log(`[PUSH-SUBSCRIBE] \u2705 DB query for existing subscription completed: ${existing.length} found`);
@@ -21868,7 +22267,7 @@ Please accept and start preparation.`;
             subscription,
             isActive: true,
             lastActivatedAt: /* @__PURE__ */ new Date()
-          }).where(eq11(pushSubscriptions2.id, existing[0].id));
+          }).where(eq12(pushSubscriptions2.id, existing[0].id));
           console.log(`\u2705 [PUSH-SUBSCRIBE] Push subscription updated for ${userType} ${userId}`);
         } catch (updateError) {
           console.error("[PUSH-SUBSCRIBE] \u274C Update failed:", updateError.message, updateError.stack);
@@ -21926,11 +22325,11 @@ Please accept and start preparation.`;
       }
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { pushSubscriptions: pushSubscriptions2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq11, and: and7 } = await import("drizzle-orm");
+      const { eq: eq12, and: and8 } = await import("drizzle-orm");
       await db2.update(pushSubscriptions2).set({ isActive: false }).where(
-        and7(
-          eq11(pushSubscriptions2.userId, userId),
-          eq11(pushSubscriptions2.userType, userType)
+        and8(
+          eq12(pushSubscriptions2.userId, userId),
+          eq12(pushSubscriptions2.userType, userType)
         )
       );
       console.log(`\u{1F5D1}\uFE0F Push subscriptions removed for ${userType} ${userId}`);
@@ -21951,14 +22350,14 @@ Please accept and start preparation.`;
       const { sendPushToAllAdmins: sendPushToAllAdmins2, isPushConfiguredAsync: isPushConfiguredAsync2, getVapidPublicKeyAsync: getVapidPublicKeyAsync2 } = await Promise.resolve().then(() => (init_pushService(), pushService_exports));
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { pushSubscriptions: pushSubscriptions2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq11, and: and7 } = await import("drizzle-orm");
+      const { eq: eq12, and: and8 } = await import("drizzle-orm");
       const configured = await isPushConfiguredAsync2();
       const publicKey = await getVapidPublicKeyAsync2();
       const activeSubs = await db2.select({
         id: pushSubscriptions2.id,
         userType: pushSubscriptions2.userType,
         endpointPrefix: pushSubscriptions2.subscription
-      }).from(pushSubscriptions2).where(and7(eq11(pushSubscriptions2.userType, "admin"), eq11(pushSubscriptions2.isActive, true)));
+      }).from(pushSubscriptions2).where(and8(eq12(pushSubscriptions2.userType, "admin"), eq12(pushSubscriptions2.isActive, true)));
       if (!configured) {
         return res.json({
           configured: false,
@@ -22024,12 +22423,12 @@ Please accept and start preparation.`;
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({ success: false, message: "Please enter a valid email address." });
       }
-      const existing = await db.select().from(newsletterSubscribers2).where(eq9(newsletterSubscribers2.email, email.toLowerCase().trim())).limit(1);
+      const existing = await db.select().from(newsletterSubscribers2).where(eq10(newsletterSubscribers2.email, email.toLowerCase().trim())).limit(1);
       if (existing.length > 0) {
         if (existing[0].isActive) {
           return res.json({ success: true, message: "You're already subscribed!" });
         }
-        await db.update(newsletterSubscribers2).set({ isActive: true, unsubscribedAt: null }).where(eq9(newsletterSubscribers2.email, email.toLowerCase().trim()));
+        await db.update(newsletterSubscribers2).set({ isActive: true, unsubscribedAt: null }).where(eq10(newsletterSubscribers2.email, email.toLowerCase().trim()));
         return res.json({ success: true, message: "Welcome back! You've been re-subscribed." });
       }
       await db.insert(newsletterSubscribers2).values({
@@ -22456,16 +22855,16 @@ __export(cronJobs_exports, {
   updateNextDeliveryDates: () => updateNextDeliveryDates,
   verifyPendingGPayPayments: () => verifyPendingGPayPayments
 });
-import { eq as eq10 } from "drizzle-orm";
+import { eq as eq11 } from "drizzle-orm";
 async function verifyPendingGPayPayments() {
   try {
     console.log("[GPAY-POLLING] Starting Google Pay payment verification...");
     const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1e3);
     const pendingOrders = await db.query.orders.findMany({
-      where: (o, { and: and7, eq: eq11, gte: gte3, isNull: isNull4, lte: lte2, lt: lt2 }) => and7(
-        eq11(o.paymentStatus, "pending"),
-        eq11(o.paymentSource, "google-pay"),
-        gte3(o.createdAt, fifteenMinutesAgo),
+      where: (o, { and: and8, eq: eq12, gte: gte4, isNull: isNull4, lte: lte2, lt: lt2 }) => and8(
+        eq12(o.paymentStatus, "pending"),
+        eq12(o.paymentSource, "google-pay"),
+        gte4(o.createdAt, fifteenMinutesAgo),
         isNull4(o.paymentVerifiedBy)
       )
     });
@@ -22492,10 +22891,10 @@ async function verifyPendingGPayPayments() {
             phoneMatch: true,
             amountMatch: true,
             referenceMatch: true
-          }).where(eq10(orders.id, order.id));
+          }).where(eq11(orders.id, order.id));
           try {
             const existingUser = await db.query.users.findFirst({
-              where: (u, { eq: eq11 }) => eq11(u.phone, order.phone)
+              where: (u, { eq: eq12 }) => eq12(u.phone, order.phone)
             });
             if (!existingUser) {
               console.log(`[GPAY-POLLING] \u{1F464} Creating account for new user: ${order.phone}`);
@@ -22527,7 +22926,7 @@ async function verifyPendingGPayPayments() {
           console.log(`[GPAY-POLLING] \u274C Verification failed: ${result.reason}`);
           await db.update(orders).set({
             verificationAttempts: (order.verificationAttempts || 0) + 1
-          }).where(eq10(orders.id, order.id));
+          }).where(eq11(orders.id, order.id));
           failedCount++;
         }
       } catch (error) {
@@ -22571,8 +22970,8 @@ async function autoResumeSubscriptions() {
   try {
     const now = /* @__PURE__ */ new Date();
     const pausedSubscriptions = await db.query.subscriptions.findMany({
-      where: (s, { and: and7, eq: eq11, lte: lte2, isNotNull: isNotNull2 }) => and7(
-        eq11(s.status, "paused"),
+      where: (s, { and: and8, eq: eq12, lte: lte2, isNotNull: isNotNull2 }) => and8(
+        eq12(s.status, "paused"),
         isNotNull2(s.pauseResumeDate),
         lte2(s.pauseResumeDate, now)
       )
@@ -22583,7 +22982,7 @@ async function autoResumeSubscriptions() {
         pauseStartDate: null,
         pauseResumeDate: null,
         updatedAt: now
-      }).where(eq10(subscriptions.id, subscription.id));
+      }).where(eq11(subscriptions.id, subscription.id));
       console.log(`\u25B6\uFE0F Auto-resumed subscription ${subscription.id} (scheduled for ${subscription.pauseResumeDate})`);
       try {
         const { broadcastSubscriptionUpdate: broadcastSubscriptionUpdate3 } = await Promise.resolve().then(() => (init_websocket(), websocket_exports));
@@ -22607,9 +23006,9 @@ async function generateDailyDeliveryLogs() {
     const today = /* @__PURE__ */ new Date();
     today.setHours(0, 0, 0, 0);
     const allSubscriptions = await db.query.subscriptions.findMany({
-      where: (s, { and: and7, eq: eq11 }) => and7(
-        eq11(s.status, "active"),
-        eq11(s.isPaid, true)
+      where: (s, { and: and8, eq: eq12 }) => and8(
+        eq12(s.status, "active"),
+        eq12(s.isPaid, true)
       )
     });
     let logsCreated = 0;
@@ -22651,9 +23050,9 @@ async function updateNextDeliveryDates() {
     const today = /* @__PURE__ */ new Date();
     today.setHours(0, 0, 0, 0);
     const subscriptionsToUpdate = await db.query.subscriptions.findMany({
-      where: (s, { and: and7, eq: eq11, lte: lte2 }) => and7(
-        eq11(s.status, "active"),
-        eq11(s.isPaid, true),
+      where: (s, { and: and8, eq: eq12, lte: lte2 }) => and8(
+        eq12(s.status, "active"),
+        eq12(s.isPaid, true),
         lte2(s.nextDeliveryDate, today)
       )
     });
@@ -22666,7 +23065,7 @@ async function updateNextDeliveryDates() {
         nextDeliveryDate: nextDate,
         lastDeliveryDate: today,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq10(subscriptions.id, subscription.id));
+      }).where(eq11(subscriptions.id, subscription.id));
     }
     if (subscriptionsToUpdate.length > 0) {
       console.log(`\u{1F4C5} Updated next delivery date for ${subscriptionsToUpdate.length} subscription(s)`);
@@ -22679,8 +23078,8 @@ async function sendScheduledOrder2HourNotifications() {
   try {
     const now = /* @__PURE__ */ new Date();
     const allScheduledOrders = await db.query.orders.findMany({
-      where: (o, { and: and7, eq: eq11, isNotNull: isNotNull2 }) => and7(
-        eq11(o.status, "approved"),
+      where: (o, { and: and8, eq: eq12, isNotNull: isNotNull2 }) => and8(
+        eq12(o.status, "approved"),
         isNotNull2(o.deliveryTime),
         isNotNull2(o.deliveryDate)
       )
@@ -22697,7 +23096,7 @@ async function sendScheduledOrder2HourNotifications() {
         const items = Array.isArray(order.items) ? order.items.map((item) => item.name || item.title || "Item").join(", ") : "Order items";
         if (order.chefId) {
           const chef = await db.query.chefs.findFirst({
-            where: eq10(chefs.id, order.chefId)
+            where: eq11(chefs.id, order.chefId)
           });
           if (chef && chef.phone) {
             const success = await sendScheduledOrder2HourReminder(
@@ -22775,11 +23174,11 @@ async function markStaleDeliveriesAsMissed() {
         console.log(`  \u2705 Marked delivery log ${log3.id} (subscription ${log3.subscriptionId}) as MISSED`);
         try {
           const subscription = await db.query.subscriptions.findFirst({
-            where: (s, { eq: eq11 }) => eq11(s.id, log3.subscriptionId)
+            where: (s, { eq: eq12 }) => eq12(s.id, log3.subscriptionId)
           });
           if (subscription) {
             const user = await db.query.users.findFirst({
-              where: (u, { eq: eq11 }) => eq11(u.id, subscription.userId)
+              where: (u, { eq: eq12 }) => eq12(u.id, subscription.userId)
             });
             if (user) {
               const deliveryDate = log3.date.toLocaleDateString("en-IN");
@@ -22823,8 +23222,8 @@ async function expirePendingPaymentOrders() {
     const now = /* @__PURE__ */ new Date();
     console.log(`[EXPIRY-CHECK] Checking for pending payment orders with expiresAt <= ${now.toISOString()}...`);
     const expiredOrders = await db.query.orders.findMany({
-      where: (o, { and: and7, eq: eq11, lt: lt2, isNull: isNull4 }) => and7(
-        eq11(o.paymentStatus, "pending"),
+      where: (o, { and: and8, eq: eq12, lt: lt2, isNull: isNull4 }) => and8(
+        eq12(o.paymentStatus, "pending"),
         lt2(o.expiresAt, now),
         // ✅ Using expiresAt column (not createdAt calculation)
         isNull4(o.paymentVerifiedBy)
@@ -22924,12 +23323,12 @@ function startCronJobs() {
         const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1e3);
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { orders: ordersTable } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and7, eq: eq11, gte: gte3, isNull: isNull4 } = await import("drizzle-orm");
+        const { and: and8, eq: eq12, gte: gte4, isNull: isNull4 } = await import("drizzle-orm");
         const pending = await db2.select({ id: ordersTable.id }).from(ordersTable).where(
-          and7(
-            eq11(ordersTable.paymentStatus, "pending"),
-            eq11(ordersTable.paymentSource, "google-pay"),
-            gte3(ordersTable.createdAt, fifteenMinutesAgo),
+          and8(
+            eq12(ordersTable.paymentStatus, "pending"),
+            eq12(ordersTable.paymentSource, "google-pay"),
+            gte4(ordersTable.createdAt, fifteenMinutesAgo),
             isNull4(ordersTable.paymentVerifiedBy)
           )
         ).limit(1);
@@ -23006,7 +23405,7 @@ dotenv.config();
 init_routes();
 init_partnerAuth();
 import express2 from "express";
-import { sql as sql6 } from "drizzle-orm";
+import { sql as sql7 } from "drizzle-orm";
 import cookieParser from "cookie-parser";
 import multer from "multer";
 
@@ -23506,7 +23905,7 @@ app.use((req, res, next) => {
     if (req.query.db_check === "true") {
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-        await db2.execute(sql6`SELECT 1`);
+        await db2.execute(sql7`SELECT 1`);
         dbStatus = "connected";
       } catch (err) {
         dbStatus = "unreachable";

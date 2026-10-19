@@ -1297,3 +1297,193 @@ export const insertCustomSubscriptionRequestSchema = createInsertSchema(customSu
 export type CustomSubscriptionRequest = typeof customSubscriptionRequests.$inferSelect;
 export type InsertCustomSubscriptionRequest = z.infer<typeof insertCustomSubscriptionRequestSchema>;
 
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// AI VOICE ORDERING - TYPE DEFINITIONS & SCHEMAS
+// Phase 1: Voice-to-Intent-to-Products pipeline
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Reference tables for AI attribute categorization
+export const cuisines = pgTable("cuisines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  description: text("description"),
+  displayOrder: integer("display_order").notNull().default(999),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const dietaryClassifications = pgTable("dietary_classifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  description: text("description"),
+  iconName: varchar("icon_name", { length: 50 }),
+  displayOrder: integer("display_order").notNull().default(999),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const spiceLevels = pgTable("spice_levels", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 50 }).notNull().unique(),
+  level: integer("level").notNull(),
+  description: text("description"),
+  iconName: varchar("icon_name", { length: 50 }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const ingredients = pgTable("ingredients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  category: varchar("category", { length: 50 }),
+  allergenInfo: varchar("allergen_info", { length: 255 }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const flavorProfiles = pgTable("flavor_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  description: text("description"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const mealContexts = pgTable("meal_contexts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  description: text("description"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const preparationMethods = pgTable("preparation_methods", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  description: text("description"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// M:M junction tables for product attributes
+export const productCuisines = pgTable("product_cuisines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  cuisineId: varchar("cuisine_id").notNull().references(() => cuisines.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("idx_product_cuisines_product_id").on(table.productId),
+  index("idx_product_cuisines_cuisine_id").on(table.cuisineId),
+]);
+
+export const productDietaryClassifications = pgTable("product_dietary_classifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  dietaryClassificationId: varchar("dietary_classification_id").notNull().references(() => dietaryClassifications.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("idx_product_dietary_product_id").on(table.productId),
+  index("idx_product_dietary_classification_id").on(table.dietaryClassificationId),
+]);
+
+export const productSpiceLevels = pgTable("product_spice_levels", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  spiceLevelId: varchar("spice_level_id").notNull().references(() => spiceLevels.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("idx_product_spice_product_id").on(table.productId),
+  index("idx_product_spice_spice_id").on(table.spiceLevelId),
+]);
+
+export const productIngredients = pgTable("product_ingredients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  ingredientId: varchar("ingredient_id").notNull().references(() => ingredients.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("idx_product_ingredients_product_id").on(table.productId),
+  index("idx_product_ingredients_ingredient_id").on(table.ingredientId),
+]);
+
+// Multilingual product aliases for fuzzy search (e.g., "butter chicken" = "murgh makhani")
+export const productAliases = pgTable("product_aliases", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: text("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  aliasName: text("alias_name").notNull(),
+  language: varchar("language", { length: 10 }).notNull().default("en"),
+  aliasType: varchar("alias_type", { length: 50 }).notNull().default("synonym"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("idx_product_aliases_product_id").on(table.productId),
+  index("idx_product_aliases_language").on(table.language),
+  index("idx_product_aliases_alias_name").on(table.aliasName),
+]);
+
+// API call tracking for rate limiting & cost monitoring
+export const voiceApiCalls = pgTable("voice_api_calls", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpoint: varchar("endpoint", { length: 100 }).notNull(),
+  callType: varchar("call_type", { length: 50 }).notNull(), // 'transcribe', 'extract_intent', 'product_search'
+  costTokens: integer("cost_tokens"),
+  responseTimeMs: integer("response_time_ms"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("idx_voice_api_calls_user_id").on(table.userId),
+  index("idx_voice_api_calls_created_at").on(table.createdAt),
+]);
+
+// Zod schemas for type safety
+export const insertCuisineSchema = createInsertSchema(cuisines).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCuisine = z.infer<typeof insertCuisineSchema>;
+export type Cuisine = typeof cuisines.$inferSelect;
+
+export const insertDietaryClassificationSchema = createInsertSchema(dietaryClassifications).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertDietaryClassification = z.infer<typeof insertDietaryClassificationSchema>;
+export type DietaryClassification = typeof dietaryClassifications.$inferSelect;
+
+export const insertSpiceLevelSchema = createInsertSchema(spiceLevels).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSpiceLevel = z.infer<typeof insertSpiceLevelSchema>;
+export type SpiceLevel = typeof spiceLevels.$inferSelect;
+
+export const insertProductAliasSchema = createInsertSchema(productAliases).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductAlias = z.infer<typeof insertProductAliasSchema>;
+export type ProductAlias = typeof productAliases.$inferSelect;
+
+export const insertVoiceApiCallSchema = createInsertSchema(voiceApiCalls).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertVoiceApiCall = z.infer<typeof insertVoiceApiCallSchema>;
+export type VoiceApiCall = typeof voiceApiCalls.$inferSelect;
+
+// Voice search intent extraction result (internal DTO)
+export interface VoiceSearchIntent {
+  cuisine?: string; // Extracted cuisine from voice ("Indian", "Thai")
+  spiceLevel?: string; // Extracted spice preference ("mild", "medium", "hot")
+  dietaryRequirement?: string; // Extracted dietary need ("vegan", "gluten-free")
+  ingredients?: string[]; // Extracted ingredients ("paneer", "chicken")
+  mealType?: string; // Extracted meal context ("lunch", "dinner", "snack")
+  priceRange?: { min?: number; max?: number }; // Budget constraints
+  quantity?: number; // Extracted quantity preference
+  keywords?: string[]; // Raw keywords from transcription
+  confidence?: number; // Overall extraction confidence (0-1)
+  rawText: string; // Original transcribed text
+}
+
+// Voice search result (what we return to frontend)
+export interface VoiceSearchResult {
+  status: "success" | "error";
+  intent: VoiceSearchIntent;
+  products: Product[]; // Matched products
+  totalCount: number;
+  executionTimeMs: number;
+}

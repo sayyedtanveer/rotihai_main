@@ -30,6 +30,7 @@ import {
   MapPin, // Import MapPin icon for delivery areas
   TrendingUp, // PHASE 4: Chef Performance icon
   CalendarClock, // Pre-order Settings icon
+  Mic, // Voice Ordering icon
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -111,6 +112,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     { name: "Notifications", href: "/admin/notifications", icon: Bell },
     { name: "Reports", href: "/admin/reports", icon: BarChart3 },
     { name: "Chef Performance", href: "/admin/chef-performance", icon: TrendingUp },
+    { name: "Voice Ordering", href: "/admin/voice-ordering", icon: Mic },
   ];
 
   if (adminUser.role === "super_admin") {

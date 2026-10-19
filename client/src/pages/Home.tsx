@@ -3,6 +3,7 @@ import { getApiUrl } from "@/lib/apiBase";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import Hero from "@/components/Hero";
+import { VoiceSearchButton } from "@/components/VoiceSearchButton";
 import CategoryCard from "@/components/CategoryCard";
 import ProductCard from "@/components/ProductCard";
 import CartSidebar from "@/components/CartSidebar";
@@ -1117,6 +1118,18 @@ export default function Home() {
           </div>
         )}
         <Hero />
+
+        {/* Voice Search Button - "What's Your Craving?" */}
+        <section className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 pt-6 pb-4 flex justify-center">
+          <VoiceSearchButton onSearchIntent={(intent) => {
+            console.log("Voice search intent:", intent);
+            // TODO: Implement voice search functionality
+            toast({
+              title: "🎤 Voice Order",
+              description: `Processing your request: "${intent}"`,
+            });
+          }} />
+        </section>
 
         {/* Street Refinement Bottom Sheet — appears once after pincode validation */}
         <StreetRefinementSheet

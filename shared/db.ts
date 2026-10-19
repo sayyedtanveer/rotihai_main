@@ -64,7 +64,19 @@ export const {
   paymentSettings,
   customSubscriptionRequests,
   chefUnavailability,
-  chefPreorderSettings
+  chefPreorderSettings,
+  cuisines,
+  dietaryClassifications,
+  spiceLevels,
+  ingredients,
+  flavorProfiles,
+  mealContexts,
+  preparationMethods,
+  productCuisines,
+  productDietaryClassifications,
+  productSpiceLevels,
+  productIngredients,
+  voiceApiCalls
 } = schema;
 
 export type { ChefUnavailability, InsertChefUnavailability, ProductVariant, InsertProductVariant, ProductWithVariants } from './schema';

@@ -408,6 +408,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ✅ Register Google Pay verification routes
   app.use("/api/payments", gpayVerificationRoutes);
 
+  // ✅ Register voice ordering admin routes
+  const { registerVoiceAdminRoutes } = await import("./routes/voice-admin");
+  registerVoiceAdminRoutes(app);
+
+  // ✅ Register voice API routes (transcription, intent extraction, search)
+  const voiceApiRoutes = await import("./routes/voice-api");
+  app.use("/api/voice", voiceApiRoutes.default);
+
   // Helper: compute cutoff hours before a slot based on its start time.
   // We don't currently store per-slot cutoff in the DB, so infer a reasonable default:
   // - Morning Roti slots (08:00 to 11:00) require ordering the previous day by 11 PM
@@ -4425,17 +4433,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       type ChefWithDistance = (typeof allChefs[0]) & { distanceFromUser?: number };
 
       const chefsWithDistance: ChefWithDistance[] = allChefs.map(chef => {
-        // Haversine formula to calculate distance
+        // ✅ Haversine formula (same as frontend - using asin for precision)
         const R = 6371; // Earth's radius in km
-        const lat1 = userLat * (Math.PI / 180);
-        const lat2 = (chef.latitude || 19.0728) * (Math.PI / 180);
-        const deltaLat = ((chef.latitude || 19.0728) - userLat) * (Math.PI / 180);
-        const deltaLon = ((chef.longitude || 72.8826) - userLon) * (Math.PI / 180);
+        const toRad = (deg: number) => (deg * Math.PI) / 180;
+        
+        const chefLat = chef.latitude || 19.0728;
+        const chefLon = chef.longitude || 72.8826;
+        
+        const dLat = toRad(chefLat - userLat);
+        const dLon = toRad(chefLon - userLon);
 
-        const a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
-          Math.cos(lat1) * Math.cos(lat2) *
-          Math.sin(deltaLon / 2) * Math.sin(deltaLon / 2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(userLat)) * Math.cos(toRad(chefLat)) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        
+        const c = 2 * Math.asin(Math.sqrt(a));
         const distance = R * c;
 
         return {

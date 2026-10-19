@@ -1,43 +1,78 @@
 /**
- * Test distance calculations between user location (Kurla West) and all chefs
+ * Test script: Verify distance calculation API
  */
 
-const userLat = 19.0709614;  // Kurla West
-const userLon = 72.8846869;
+import { db } from "@shared/db";
+import { chefs } from "@shared/schema";
 
-const chefs = [
-  { name: "Roti Master", lat: 19.0728, lon: 72.8826, maxDeliveryKm: 5 },
-  { name: "Home Style Kitchen", lat: 19.0244, lon: 72.8479, maxDeliveryKm: 8 },
-  { name: "Premium Restaurant", lat: 19.0596, lon: 72.8295, maxDeliveryKm: 6 },
-  { name: "Sweet Creations", lat: 19.0436, lon: 72.8245, maxDeliveryKm: 4 },
-];
-
-function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+// Haversine formula (same as backend)
+function calculateDistance(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
   const R = 6371; // Earth's radius in km
-  const latRad1 = lat1 * (Math.PI / 180);
-  const latRad2 = lat2 * (Math.PI / 180);
-  const deltaLat = (lat2 - lat1) * (Math.PI / 180);
-  const deltaLon = (lon2 - lon1) * (Math.PI / 180);
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
 
-  const a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
-            Math.cos(latRad1) * Math.cos(latRad2) *
-            Math.sin(deltaLon / 2) * Math.sin(deltaLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+    Math.cos(toRad(lat2)) *
+    Math.sin(dLon / 2) *
+    Math.sin(dLon / 2);
+
+  const c = 2 * Math.asin(Math.sqrt(a));
+  const distance = R * c;
+
+  return parseFloat(distance.toFixed(2));
 }
 
-console.log("\n🗺️  DISTANCE CALCULATION TEST");
-console.log("================================");
-console.log(`User Location: (${userLat}, ${userLon}) - Kurla West\n`);
+async function testDistanceCalculation() {
+  console.log("🔍 Testing Distance Calculation\n");
 
-chefs.forEach(chef => {
-  const distance = calculateDistance(userLat, userLon, chef.lat, chef.lon);
-  const withinZone = distance <= chef.maxDeliveryKm;
-  
-  console.log(`📍 ${chef.name}`);
-  console.log(`   Location: (${chef.lat}, ${chef.lon})`);
-  console.log(`   Distance from user: ${distance.toFixed(2)} km`);
-  console.log(`   Max delivery distance: ${chef.maxDeliveryKm} km`);
-  console.log(`   ✅ SHOW? ${withinZone ? "YES" : "NO"}`);
-  console.log('');
-});
+  // User location (Kurla West center)
+  const userLat = 19.0728;
+  const userLon = 72.8826;
+
+  console.log(`User location: (${userLat}, ${userLon}) - Kurla West\n`);
+  console.log("Distance from each chef:");
+  console.log("═".repeat(80));
+
+  const allChefs = await db.select().from(chefs);
+
+  allChefs.forEach((chef, idx) => {
+    const chefLat = chef.latitude;
+    const chefLon = chef.longitude;
+
+    if (!chefLat || !chefLon) {
+      console.log(`${idx + 1}. ❌ ${(chef as any).name} - Missing coordinates!`);
+      return;
+    }
+
+    const distance = calculateDistance(userLat, userLon, chefLat, chefLon);
+    const maxDelivery = (chef as any).maxDeliveryDistanceKm || 5;
+    const isInZone = distance <= maxDelivery;
+
+    console.log(
+      `${idx + 1}. ${isInZone ? "✅" : "❌"} ${(chef as any).name}`
+    );
+    console.log(
+      `   Location: (${chefLat}, ${chefLon})`
+    );
+    console.log(
+      `   Distance: ${distance.toFixed(2)} km (Max allowed: ${maxDelivery} km)`
+    );
+    console.log("");
+  });
+
+  console.log("═".repeat(80));
+  console.log(
+    "\nℹ️  All distances calculated using Haversine formula (same as backend)"
+  );
+}
+
+testDistanceCalculation().catch(console.error);

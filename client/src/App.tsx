@@ -56,6 +56,7 @@ import AdminNotificationSettings from "@/pages/admin/AdminNotificationSettings";
 import AdminChefPerformance from "@/pages/admin/ChefPerformance";
 import AdminPendingCheckouts from "@/pages/admin/AdminPendingCheckouts";
 import AdminPaymentSettings from "@/pages/admin/AdminPaymentSettings";
+import AdminVoiceOrdering from "@/pages/admin/AdminVoiceOrdering";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 // Add AdminCartSettings import here
 const AdminCartSettings = lazy(() => import("@/pages/admin/AdminCartSettings"));
@@ -110,6 +111,7 @@ function Router() {
       <Route path="/admin/payments" component={AdminPayments} />
       <Route path="/admin/payment-settings" component={AdminPaymentSettings} />
       <Route path="/admin/pending-checkouts" component={AdminPendingCheckouts} />
+      <Route path="/admin/voice-ordering" component={AdminVoiceOrdering} />
       <Route path="/admin/products" component={AdminProducts} />
       <Route path="/admin/inventory" component={AdminInventory} />
       <Route path="/admin/notifications" component={AdminNotifications} />
