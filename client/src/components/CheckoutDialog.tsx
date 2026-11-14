@@ -37,7 +37,7 @@ import { useApplyReferral } from "@/hooks/useApplyReferral";
 import { useValidateReferralCode } from "@/hooks/useValidateReferralCode";
 import { Loader2, Clock, MapPin, CheckCircle2, CalendarClock, AlertCircle } from "lucide-react";
 import { getDeliveryMessage, calculateDistance as calculateDistanceLoc } from "@/lib/locationUtils";
-import { calculateDistance, calculateDelivery } from "@shared/deliveryUtils";
+import { calculateDistance, calculateDelivery, getRoadAdjustedDistance } from "@shared/deliveryUtils";
 import { getBusinessTomorrow, getBusinessDateStringFromDate } from "@shared/timeFormatter";
 import api from "@/lib/apiClient";
 import { getApiUrl } from "@/lib/apiBase";
@@ -165,6 +165,7 @@ export default function CheckoutDialog({
   const [originalSubtotal, setOriginalSubtotal] = useState(0); // Original price before item discounts
   const [deliveryFee, setDeliveryFee] = useState(0);
   const [deliveryDistance, setDeliveryDistance] = useState<number | null>(null);
+  const [adjustedDeliveryDistance, setAdjustedDeliveryDistance] = useState<number | null>(null); // 🆕 For display
   const [platformFee, setPlatformFee] = useState(0); // 🆕 Convenience fee
   const [platformFeeConfig, setPlatformFeeConfig] = useState<any>(null); // 🆕 Platform fee config
   const [discount, setDiscount] = useState(0);
@@ -846,9 +847,10 @@ export default function CheckoutDialog({
                 setAddressInDeliveryZone(true);
                 setAddressZoneDistance(distance);
                 // Calculate estimated fee for display
-                const fee = calculateDynamicDeliveryFee(latitude, longitude, chef.latitude, chef.longitude);
+                const { deliveryFee: fee, adjustedDistance: adjDist } = calculateDynamicDeliveryFee(latitude, longitude, chef.latitude, chef.longitude);
                 setDeliveryFee(fee);
                 setDeliveryDistance(distance);
+                setAdjustedDeliveryDistance(adjDist);
               }
             }
 
@@ -2297,7 +2299,7 @@ export default function CheckoutDialog({
           // STEP 5: Recalculate delivery fee with refined coordinates
           console.log("[PINCODE-CHANGE] Step 5: Recalculating delivery fee...");
           // Pass chef data to calculate fee using chef-specific fee parameters
-          const newDeliveryFee = calculateDynamicDeliveryFee(
+          const { deliveryFee: newDeliveryFee, adjustedDistance: newAdjustedDistance } = calculateDynamicDeliveryFee(
             finalLat,
             finalLon,
             chefLat,
@@ -2308,6 +2310,7 @@ export default function CheckoutDialog({
             pincode: newPincode,
             area: pincodeData.area,
             distance: newDistance.toFixed(3) + " km",
+            adjustedDistance: newAdjustedDistance.toFixed(2) + " km",
             deliveryFee: "₹" + newDeliveryFee,
             coordinateSource: finalLat === pincodeData.latitude ? 'pincode-center' : 'geocoded',
             userCoords: { lat: finalLat, lon: finalLon },
@@ -2320,12 +2323,14 @@ export default function CheckoutDialog({
           setCustomerLongitude(finalLon);
           setAddressZoneDistance(newDistance);
           setDeliveryDistance(newDistance); // ✅ FIX: Ensure payment screen shows same distance as validation
+          setAdjustedDeliveryDistance(newAdjustedDistance); // 🆕 Set adjusted distance for display
           setDeliveryFee(newDeliveryFee);
           
           console.log("[PINCODE-CHANGE] 🔄 STATE UPDATED WITH NEW COORDINATES:", {
             setCustomerLatitude: finalLat.toFixed(5),
             setCustomerLongitude: finalLon.toFixed(5),
             setDeliveryDistance: newDistance.toFixed(5),
+            setAdjustedDeliveryDistance: newAdjustedDistance.toFixed(2),
             setDeliveryFee: newDeliveryFee,
             timestamp: new Date().toLocaleTimeString(),
           });
@@ -2600,7 +2605,7 @@ export default function CheckoutDialog({
         timestamp: new Date().toLocaleTimeString(),
       });
       
-      const calculatedFee = calculateDynamicDeliveryFee(
+      const { deliveryFee: calculatedFee, adjustedDistance: autoGeocodedAdjustedDist } = calculateDynamicDeliveryFee(
         data.latitude,
         data.longitude,
         chefLat,
@@ -2610,6 +2615,7 @@ export default function CheckoutDialog({
       console.log("[AUTO-GEOCODE-FEE-RESULT] 💰 Fee calculated:", {
         calculatedFee,
         distance: distanceFromChef.toFixed(5),
+        adjustedDistance: autoGeocodedAdjustedDist.toFixed(2),
         timestamp: new Date().toLocaleTimeString(),
       });
       
@@ -2618,6 +2624,7 @@ export default function CheckoutDialog({
       setHasLocationPermission(true);
       setAddressZoneDistance(distanceFromChef);
       setDeliveryDistance(distanceFromChef); // ✅ FIX: Ensure payment screen shows same distance as validation
+      setAdjustedDeliveryDistance(autoGeocodedAdjustedDist); // 🆕 Set adjusted distance for display
       setDeliveryFee(calculatedFee); // ✅ NEW: Set fee calculated from accurate coordinates
 
       if (!isInZone) {
@@ -2764,6 +2771,9 @@ export default function CheckoutDialog({
       multiplier
     );
 
+    // Calculate adjusted distance for display
+    const adjustedDistance = getRoadAdjustedDistance(distance, multiplier);
+
     // Update state to reflect delivery constraints
     const requiredAmount = minOrderAmount || 0;
     const isBelowMin = subtotal < requiredAmount;
@@ -2785,6 +2795,7 @@ export default function CheckoutDialog({
       customerCoords: { lat: customerLat, lon: customerLon },
       chefCoords: { lat: chefLat, lon: chefLon },
       rawDistance: distance.toFixed(5) + " km", // Show full precision
+      adjustedDistance: adjustedDistance.toFixed(2) + " km",
       displayDistance: Math.max(distance, 0.5).toFixed(1) + " km (Because UI shows min 0.5km)",
       deliveryFee: "₹" + deliveryFee,
       freeDeliveryEligible,
@@ -2794,7 +2805,7 @@ export default function CheckoutDialog({
       timestamp: new Date().toLocaleTimeString(),
     });
 
-    return deliveryFee;
+    return { deliveryFee, adjustedDistance };
   };
 
   const ensureUserAuthenticated = async () => {
@@ -4416,29 +4427,47 @@ export default function CheckoutDialog({
 
                 {/* Order Summary Card - ONLY SHOW AFTER ADDRESS CONFIRMED */}
                 {addressConfirmed && (
-                  <div className="mt-4 pt-4 border-t">
-                    <OrderSummaryCard
-                      cart={cart}
-                      deliveryTimeLabel={deliveryTimeLabel}
-                      subtotal={subtotal}
-                      originalItemsTotal={originalSubtotal}
-                      deliveryFee={deliveryFee}
-                      deliveryDistance={deliveryDistance}
-                      isBelowDeliveryMinimum={isBelowDeliveryMinimum}
-                      deliveryMinOrderAmount={deliveryMinOrderAmount}
-                      cartHasPreorder={cartHasPreorder}
-                      itemDiscountSavings={itemDiscountSavings}
-                      discount={discount}
-                      platformFee={platformFee}
-                      platformFeeConfig={platformFeeConfig}
-                      platformFeeThreshold={platformFeeConfig?.platformFeeWaiverThreshold || 200}
-                      walletUsed={walletAmountToUse}
+                  <>
+                    {(() => {
+                      // Log before rendering OrderSummaryCard
+                      console.log("%c═══════════════════════════════════════════════════════════════", "color: #ff6600; font-weight: bold;");
+                      console.log("%c📦 CHECKOUT → SENDING TO ORDER SUMMARY CARD", "color: #ff6600; font-weight: bold; font-size: 13px;");
+                      console.log("%c═══════════════════════════════════════════════════════════════", "color: #ff6600; font-weight: bold;");
+                      console.log("%c🟦 RAW DISTANCE (Haversine):", "color: #0088ff; font-weight: bold;");
+                      console.log(`   Value: ${deliveryDistance !== null ? `${deliveryDistance.toFixed(2)} km` : "NULL"} (from deliveryDistance state)`);
+                      console.log("%c🟧 ADJUSTED DISTANCE (with multiplier):", "color: #ff8800; font-weight: bold;");
+                      console.log(`   Value: ${adjustedDeliveryDistance !== null ? `${adjustedDeliveryDistance.toFixed(2)} km` : "NULL"} (from adjustedDeliveryDistance state)`);
+                      console.log("%c💰 DELIVERY FEE:", "color: #00cc00; font-weight: bold;");
+                      console.log(`   Value: ₹${deliveryFee} (calculated at checkout)`);
+                      console.log(`   Below minimum: ${isBelowDeliveryMinimum} (min: ₹${deliveryMinOrderAmount})`);
+                      console.log("%c═══════════════════════════════════════════════════════════════", "color: #ff6600; font-weight: bold;");
+                      return null;
+                    })()}
+                    <div className="mt-4 pt-4 border-t">
+                      <OrderSummaryCard
+                        cart={cart}
+                        deliveryTimeLabel={deliveryTimeLabel}
+                        subtotal={subtotal}
+                        originalItemsTotal={originalSubtotal}
+                        deliveryFee={deliveryFee}
+                        deliveryDistance={deliveryDistance}
+                        adjustedDeliveryDistance={adjustedDeliveryDistance}
+                        isBelowDeliveryMinimum={isBelowDeliveryMinimum}
+                        deliveryMinOrderAmount={deliveryMinOrderAmount}
+                        cartHasPreorder={cartHasPreorder}
+                        itemDiscountSavings={itemDiscountSavings}
+                        discount={discount}
+                        platformFee={platformFee}
+                        platformFeeConfig={platformFeeConfig}
+                        platformFeeThreshold={platformFeeConfig?.platformFeeWaiverThreshold || 200}
+                        walletUsed={walletAmountToUse}
 
-                      total={total}
+                        total={total}
 
-                      defaultExpanded={addressConfirmed}
-                    />
-                  </div>
+                        defaultExpanded={addressConfirmed}
+                      />
+                    </div>
+                  </>
                 )}
               </div>
             </div>

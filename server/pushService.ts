@@ -7,6 +7,7 @@
 import { db } from "@shared/db";
 import { pushSubscriptions } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
+import { sendCustomerMobilePush } from "./customerMobilePush";
 
 // ─── Lazy initialization state ────────────────────────────────────────────────
 // These are populated the first time ensureInitialized() succeeds.
@@ -122,6 +123,7 @@ export async function sendPushToUser(
     data?: Record<string, any>;
   }
 ) {
+  if (userType === 'customer') await sendCustomerMobilePush(userId, notification);
   await ensureInitialized();
 
   try {
@@ -150,6 +152,7 @@ export async function sendPushToUser(
     let failedCount = 0;
 
     for (const sub of subscriptions) {
+      if (sub.deviceType === 'expo') continue;
       try {
         const subscription = sub.subscription as any;
         const payloadJson = JSON.stringify({

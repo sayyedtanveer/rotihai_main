@@ -56,6 +56,7 @@ __export(schema_exports, {
   insertPartnerUserSchema: () => insertPartnerUserSchema,
   insertPendingBroadcastSchema: () => insertPendingBroadcastSchema,
   insertPendingCheckoutSchema: () => insertPendingCheckoutSchema,
+  insertProductOfferSchema: () => insertProductOfferSchema,
   insertProductSchema: () => insertProductSchema,
   insertProductVariantSchema: () => insertProductVariantSchema,
   insertPromotionalBannerSchema: () => insertPromotionalBannerSchema,
@@ -70,6 +71,7 @@ __export(schema_exports, {
   insertVisitorSchema: () => insertVisitorSchema,
   insertWalletTransactionSchema: () => insertWalletTransactionSchema,
   newsletterSubscribers: () => newsletterSubscribers,
+  offerUsages: () => offerUsages,
   orders: () => orders,
   partnerLoginSchema: () => partnerLoginSchema,
   partnerUsers: () => partnerUsers,
@@ -80,6 +82,7 @@ __export(schema_exports, {
   pendingBroadcasts: () => pendingBroadcasts,
   pendingCheckouts: () => pendingCheckouts,
   productFulfillmentModeEnum: () => productFulfillmentModeEnum,
+  productOffers: () => productOffers,
   productVariants: () => productVariants,
   products: () => products,
   promotionalBanners: () => promotionalBanners,
@@ -94,6 +97,7 @@ __export(schema_exports, {
   subscriptionStatusEnum: () => subscriptionStatusEnum,
   subscriptions: () => subscriptions,
   transactionTypeEnum: () => transactionTypeEnum,
+  updateProductOfferSchema: () => updateProductOfferSchema,
   userLoginSchema: () => userLoginSchema,
   users: () => users,
   visitors: () => visitors,
@@ -104,7 +108,7 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, integer, decimal, boolean, timestamp, date, jsonb, index, uniqueIndex, pgEnum, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
-var adminRoleEnum, fulfillmentModeEnum, productFulfillmentModeEnum, sessions, users, adminUsers, partnerUsers, categories, chefs, chefPreorderSettings, insertChefPreorderSettingsSchema, products, productVariants, paymentStatusEnum, deliveryPersonnelStatusEnum, deliveryPersonnel, orders, paymentVerificationLog, deliverySettings, deliveryPartnerPayouts, cartSettings, discountTypeEnum, coupons, couponUsages, referrals, transactionTypeEnum, walletTransactions, walletSettings, paymentSettings, payoutTransactions, referralRewards, subscriptionStatusEnum, subscriptionFrequencyEnum, deliveryLogStatusEnum, subscriptionPlans, subscriptions, subscriptionDeliveryLogs, chefUnavailability, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertChefSchema, orderItemSchema, insertOrderSchema, insertUserSchema, userLoginSchema, insertAdminUserSchema, adminLoginSchema, insertPartnerUserSchema, partnerLoginSchema, insertSubscriptionPlanSchema, promotionalBanners, insertPromotionalBannerSchema, insertSubscriptionSchema, insertDeliverySettingSchema, insertSubscriptionDeliveryLogSchema, insertDeliveryPartnerPayoutSchema, insertCartSettingSchema, insertDeliveryPersonnelSchema, deliveryPersonnelLoginSchema, insertCouponSchema, insertReferralSchema, insertWalletTransactionSchema, insertReferralRewardSchema, deliveryTimeSlots, insertDeliveryTimeSlotsSchema, rotiSettings, insertRotiSettingsSchema, visitors, insertVisitorSchema, deliveryAreas, insertDeliveryAreasSchema, adminSettings, insertAdminSettingsSchema, pushSubscriptions, insertPushSubscriptionSchema, newsletterSubscribers, pendingBroadcasts, insertPendingBroadcastSchema, pendingCheckouts, insertPendingCheckoutSchema, customSubscriptionRequests, insertCustomSubscriptionRequestSchema;
+var adminRoleEnum, fulfillmentModeEnum, productFulfillmentModeEnum, sessions, users, adminUsers, partnerUsers, categories, chefs, chefPreorderSettings, insertChefPreorderSettingsSchema, products, productVariants, paymentStatusEnum, deliveryPersonnelStatusEnum, deliveryPersonnel, orders, paymentVerificationLog, deliverySettings, deliveryPartnerPayouts, cartSettings, discountTypeEnum, coupons, couponUsages, referrals, transactionTypeEnum, walletTransactions, walletSettings, paymentSettings, payoutTransactions, referralRewards, subscriptionStatusEnum, subscriptionFrequencyEnum, deliveryLogStatusEnum, subscriptionPlans, subscriptions, subscriptionDeliveryLogs, chefUnavailability, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertChefSchema, orderItemSchema, insertOrderSchema, insertUserSchema, userLoginSchema, insertAdminUserSchema, adminLoginSchema, insertPartnerUserSchema, partnerLoginSchema, insertSubscriptionPlanSchema, promotionalBanners, insertPromotionalBannerSchema, insertSubscriptionSchema, insertDeliverySettingSchema, insertSubscriptionDeliveryLogSchema, insertDeliveryPartnerPayoutSchema, insertCartSettingSchema, insertDeliveryPersonnelSchema, deliveryPersonnelLoginSchema, insertCouponSchema, insertReferralSchema, insertWalletTransactionSchema, insertReferralRewardSchema, deliveryTimeSlots, insertDeliveryTimeSlotsSchema, rotiSettings, insertRotiSettingsSchema, visitors, insertVisitorSchema, deliveryAreas, insertDeliveryAreasSchema, adminSettings, insertAdminSettingsSchema, pushSubscriptions, insertPushSubscriptionSchema, newsletterSubscribers, pendingBroadcasts, insertPendingBroadcastSchema, pendingCheckouts, insertPendingCheckoutSchema, customSubscriptionRequests, insertCustomSubscriptionRequestSchema, productOffers, offerUsages, insertProductOfferSchema, updateProductOfferSchema;
 var init_schema = __esm({
   "shared/schema.ts"() {
     "use strict";
@@ -397,7 +401,9 @@ var init_schema = __esm({
       verificationAttempts: integer("verification_attempts").notNull().default(0),
       // Delivery partner payout tracking
       distance: decimal("distance", { precision: 5, scale: 2 }),
-      // Distance in km (nullable for old orders)
+      // Raw Haversine distance in km (nullable for old orders)
+      adjustedDistance: decimal("adjusted_distance", { precision: 5, scale: 2 }),
+      // Distance after multiplier applied (nullable for old orders)
       deliveryPartnerPayout: integer("delivery_partner_payout")
       // Distance-slab based payout (nullable for old orders)
     });
@@ -817,7 +823,15 @@ var init_schema = __esm({
       categoryId: z.string().optional(),
       categoryName: z.string().optional(),
       deliveryTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Invalid time format").optional(),
-      deliverySlotId: z.string().optional()
+      deliverySlotId: z.string().optional(),
+      customerLatitude: z.number().optional().nullable(),
+      // 🆕 Customer coordinates for map and delivery calc
+      customerLongitude: z.number().optional().nullable(),
+      // 🆕 Customer coordinates for map and delivery calc
+      distance: z.number().optional().nullable(),
+      // Raw Haversine distance in km
+      adjustedDistance: z.number().optional().nullable()
+      // 🆕 Distance after road multiplier applied (for admin transparency)
     }).omit({
       id: true,
       createdAt: true,
@@ -1335,6 +1349,128 @@ var init_schema = __esm({
       approvedAt: true,
       rejectionReason: true
     });
+    productOffers = pgTable("product_offers", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      // Offer Identity
+      productId: text("product_id").notNull(),
+      // FK to products.id
+      name: text("name").notNull(),
+      // Offer name: "Weekend Special", "Flash Sale", etc.
+      description: text("description"),
+      // Optional: Offer description for admin
+      // Promotional Pricing
+      promotionalPrice: integer("promotional_price").notNull(),
+      // Rupees: ₹5 = 5
+      maxDiscountedQuantity: integer("max_discounted_quantity").notNull(),
+      // How many units at promo price
+      maxOrderQuantity: integer("max_order_quantity"),
+      // Optional: Max qty per order (enforced at checkout)
+      // Timeline
+      validFrom: timestamp("valid_from", { withTimezone: true }).notNull(),
+      validUntil: timestamp("valid_until", { withTimezone: true }).notNull(),
+      // Status
+      isActive: boolean("is_active").notNull().default(false),
+      // Admin must explicitly activate
+      // Redemption Limits (Platform-funded discount tracking)
+      maxRedemptions: integer("max_redemptions"),
+      // Optional: How many times offer can be used (e.g., 100 redemptions max)
+      redemptionCount: integer("redemption_count").notNull().default(0),
+      // Current redemption count
+      // Audit & Tracking
+      createdAt: timestamp("created_at").notNull().defaultNow(),
+      updatedAt: timestamp("updated_at").notNull().defaultNow(),
+      activatedAt: timestamp("activated_at"),
+      // When offer was activated
+      deactivatedAt: timestamp("deactivated_at"),
+      // When offer was deactivated/expired
+      // Admin Context
+      createdByAdminId: varchar("created_by_admin_id"),
+      // Admin who created offer
+      notes: text("notes")
+      // Internal admin notes
+    }, (table) => [
+      // Unique constraint: only ONE ACTIVE offer per product (Phase 1 requirement)
+      // Allows multiple inactive/expired offers for historical tracking
+      uniqueIndex("UQ_product_offers_active_product").on(table.productId, table.isActive).where(sql`${table.isActive} = true`),
+      // Indexes for common queries
+      index("IDX_product_offers_product_id").on(table.productId),
+      index("IDX_product_offers_active").on(table.isActive),
+      index("IDX_product_offers_validity").on(table.validFrom, table.validUntil),
+      index("IDX_product_offers_created").on(table.createdAt)
+    ]);
+    offerUsages = pgTable("offer_usages", {
+      id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+      // Relationship
+      offerId: varchar("offer_id").notNull(),
+      // FK to productOffers.id
+      orderId: varchar("order_id").notNull(),
+      // FK to orders.id
+      productId: text("product_id").notNull(),
+      // Denormalized for easier querying
+      // Offer Application Details
+      orderedQuantity: integer("ordered_quantity").notNull(),
+      // How many units customer ordered
+      discountedQuantity: integer("discounted_quantity").notNull(),
+      // How many at promo price (min(orderQty, maxDiscountedQty))
+      regularQuantity: integer("regular_quantity").notNull(),
+      // How many at regular price
+      // Pricing Snapshot (for historical accuracy)
+      promotionalPrice: integer("promotional_price").notNull(),
+      // Snapshot of offer promo price at time of order (Rupees)
+      regularPrice: integer("regular_price").notNull(),
+      // Snapshot of product regular price at time of order (Rupees)
+      lineDiscount: integer("line_discount").notNull(),
+      // Platform cost: (regularPrice × regularQty) - (promoPrice × discountedQty + regularPrice × regularQty)
+      lineTotal: integer("line_total").notNull(),
+      // Final line total: (promoPrice × discountedQty) + (regularPrice × regularQty)
+      // Audit
+      usedAt: timestamp("used_at").notNull().defaultNow()
+    }, (table) => [
+      // Indexes for queries
+      index("IDX_offer_usages_offer_id").on(table.offerId),
+      index("IDX_offer_usages_order_id").on(table.orderId),
+      index("IDX_offer_usages_product_id").on(table.productId),
+      index("IDX_offer_usages_created").on(table.usedAt),
+      // Unique: one offer per order (one product can't have two offers applied)
+      uniqueIndex("UQ_offer_usages_offer_order").on(table.offerId, table.orderId)
+    ]);
+    insertProductOfferSchema = createInsertSchema(productOffers, {
+      productId: z.string().min(1),
+      name: z.string().min(1).max(255),
+      description: z.string().optional(),
+      promotionalPrice: z.number().int().min(1),
+      maxDiscountedQuantity: z.number().int().min(1),
+      maxOrderQuantity: z.number().int().min(1).optional(),
+      validFrom: z.date().or(z.string().datetime()),
+      validUntil: z.date().or(z.string().datetime()),
+      isActive: z.boolean().default(false),
+      maxRedemptions: z.number().int().positive().optional()
+    }).omit({
+      id: true,
+      redemptionCount: true,
+      createdAt: true,
+      updatedAt: true,
+      activatedAt: true,
+      deactivatedAt: true,
+      createdByAdminId: true,
+      notes: true
+    });
+    updateProductOfferSchema = createInsertSchema(productOffers, {
+      promotionalPrice: z.number().int().min(1),
+      maxDiscountedQuantity: z.number().int().min(1),
+      maxOrderQuantity: z.number().int().min(1).optional(),
+      validUntil: z.date().or(z.string().datetime()),
+      isActive: z.boolean()
+    }).omit({
+      id: true,
+      productId: true,
+      // Cannot change product
+      createdAt: true,
+      updatedAt: true,
+      activatedAt: true,
+      deactivatedAt: true,
+      createdByAdminId: true
+    }).partial();
   }
 });
 
@@ -1926,10 +2062,10 @@ var init_storage = __esm({
         this.subscriptions = /* @__PURE__ */ new Map();
       }
       async getUser(id) {
-        return db.query.users.findFirst({ where: (u, { eq: eq11 }) => eq11(u.id, id) });
+        return db.query.users.findFirst({ where: (u, { eq: eq13 }) => eq13(u.id, id) });
       }
       async getUserByPhone(phone) {
-        return db.query.users.findFirst({ where: (user, { eq: eq11 }) => eq11(user.phone, phone) });
+        return db.query.users.findFirst({ where: (user, { eq: eq13 }) => eq13(user.phone, phone) });
       }
       async createUser(userData) {
         const id = randomUUID();
@@ -1955,7 +2091,7 @@ var init_storage = __esm({
       }
       async getOrdersByUserId(userId) {
         return db.query.orders.findMany({
-          where: (order, { eq: eq11 }) => eq11(order.userId, userId),
+          where: (order, { eq: eq13 }) => eq13(order.userId, userId),
           orderBy: (order, { desc: desc3 }) => [desc3(order.createdAt)]
         });
       }
@@ -1969,7 +2105,7 @@ var init_storage = __esm({
         });
       }
       async getCategoryById(id) {
-        return db.query.categories.findFirst({ where: (c, { eq: eq11 }) => eq11(c.id, id) });
+        return db.query.categories.findFirst({ where: (c, { eq: eq13 }) => eq13(c.id, id) });
       }
       async createCategory(insertCategory) {
         const id = randomUUID();
@@ -1996,10 +2132,10 @@ var init_storage = __esm({
         return db.query.products.findMany();
       }
       async getProductById(id) {
-        return db.query.products.findFirst({ where: (p, { eq: eq11 }) => eq11(p.id, id) });
+        return db.query.products.findFirst({ where: (p, { eq: eq13 }) => eq13(p.id, id) });
       }
       async getProductsByCategoryId(categoryId) {
-        return db.query.products.findMany({ where: (p, { eq: eq11 }) => eq11(p.categoryId, categoryId) });
+        return db.query.products.findMany({ where: (p, { eq: eq13 }) => eq13(p.categoryId, categoryId) });
       }
       async createProduct(insertProduct) {
         const id = randomUUID();
@@ -2053,13 +2189,13 @@ var init_storage = __esm({
       // 🆕 Product Variant Methods
       async getVariantsByProductId(productId) {
         return db.query.productVariants.findMany({
-          where: (v, { eq: eq11, and: and7 }) => and7(eq11(v.productId, productId), eq11(v.isActive, true)),
+          where: (v, { eq: eq13, and: and9 }) => and9(eq13(v.productId, productId), eq13(v.isActive, true)),
           orderBy: (v) => v.sortOrder
         });
       }
       async getVariantById(variantId) {
         return db.query.productVariants.findFirst({
-          where: (v, { eq: eq11 }) => eq11(v.id, variantId)
+          where: (v, { eq: eq13 }) => eq13(v.id, variantId)
         });
       }
       async createVariant(insertVariant) {
@@ -2160,7 +2296,7 @@ var init_storage = __esm({
         }
       }
       async getOrderById(id) {
-        return db.query.orders.findFirst({ where: (o, { eq: eq11 }) => eq11(o.id, id) });
+        return db.query.orders.findFirst({ where: (o, { eq: eq13 }) => eq13(o.id, id) });
       }
       async getAllOrders() {
         return db.query.orders.findMany();
@@ -2192,13 +2328,13 @@ var init_storage = __esm({
         }));
       }
       async getChefById(id) {
-        const chef = await db.query.chefs.findFirst({ where: (c, { eq: eq11 }) => eq11(c.id, id) });
+        const chef = await db.query.chefs.findFirst({ where: (c, { eq: eq13 }) => eq13(c.id, id) });
         if (!chef) return null;
         const [settings] = await db.select().from(chefPreorderSettings2).where(eq(chefPreorderSettings2.chefId, id));
         return { ...chef, preorderSettings: settings || null };
       }
       async getChefsByCategory(categoryId) {
-        return db.query.chefs.findMany({ where: (c, { eq: eq11 }) => eq11(c.categoryId, categoryId) });
+        return db.query.chefs.findMany({ where: (c, { eq: eq13 }) => eq13(c.categoryId, categoryId) });
       }
       async createChef(data) {
         const id = nanoid();
@@ -2292,10 +2428,10 @@ var init_storage = __esm({
         return settings;
       }
       async getAdminByUsername(username) {
-        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq11 }) => eq11(admin.username, username) });
+        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq13 }) => eq13(admin.username, username) });
       }
       async getAdminById(id) {
-        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq11 }) => eq11(admin.id, id) });
+        return db.query.adminUsers.findFirst({ where: (admin, { eq: eq13 }) => eq13(admin.id, id) });
       }
       async createAdmin(adminData) {
         const id = randomUUID();
@@ -2355,7 +2491,7 @@ var init_storage = __esm({
         }
       }
       async getPartnerById(id) {
-        const partner = await db.query.partnerUsers.findFirst({ where: (p, { eq: eq11 }) => eq11(p.id, id) });
+        const partner = await db.query.partnerUsers.findFirst({ where: (p, { eq: eq13 }) => eq13(p.id, id) });
         return partner || null;
       }
       async createPartner(data) {
@@ -2619,7 +2755,7 @@ var init_storage = __esm({
       // Coupons
       async verifyCoupon(code, orderAmount, userId) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11, and: and7 }) => and7(eq11(coupons3.code, code.toUpperCase()), eq11(coupons3.isActive, true))
+          where: (coupons3, { eq: eq13, and: and9 }) => and9(eq13(coupons3.code, code.toUpperCase()), eq13(coupons3.isActive, true))
         });
         if (!coupon) throw new Error("Invalid coupon code");
         console.log("\u{1F9FE} Coupon validity check:", {
@@ -2643,7 +2779,7 @@ var init_storage = __esm({
         }
         if (userId && coupon.perUserLimit) {
           const userUsageCount = await db.query.couponUsages.findMany({
-            where: (usages, { eq: eq11, and: and7 }) => and7(eq11(usages.couponId, coupon.id), eq11(usages.userId, userId))
+            where: (usages, { eq: eq13, and: and9 }) => and9(eq13(usages.couponId, coupon.id), eq13(usages.userId, userId))
           });
           if (userUsageCount.length >= coupon.perUserLimit) {
             throw new Error(`You have already used this coupon ${coupon.perUserLimit} time(s)`);
@@ -2666,7 +2802,7 @@ var init_storage = __esm({
       }
       async recordCouponUsage(code, userId, orderId) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11 }) => eq11(coupons3.code, code.toUpperCase())
+          where: (coupons3, { eq: eq13 }) => eq13(coupons3.code, code.toUpperCase())
         });
         if (coupon) {
           await db.insert(couponUsages2).values({
@@ -2681,7 +2817,7 @@ var init_storage = __esm({
       }
       async incrementCouponUsage(code) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11 }) => eq11(coupons3.code, code.toUpperCase())
+          where: (coupons3, { eq: eq13 }) => eq13(coupons3.code, code.toUpperCase())
         });
         if (coupon) {
           await db.update(coupons2).set({ usedCount: coupon.usedCount + 1 }).where(eq(coupons2.code, code.toUpperCase()));
@@ -2689,13 +2825,13 @@ var init_storage = __esm({
       }
       async getCouponUserUsage(couponId, userId) {
         const usages = await db.query.couponUsages.findMany({
-          where: (usages2, { eq: eq11, and: and7 }) => and7(eq11(usages2.couponId, couponId), eq11(usages2.userId, userId))
+          where: (usages2, { eq: eq13, and: and9 }) => and9(eq13(usages2.couponId, couponId), eq13(usages2.userId, userId))
         });
         return usages.length;
       }
       async getCouponByCode(code) {
         const coupon = await db.query.coupons.findFirst({
-          where: (coupons3, { eq: eq11 }) => eq11(coupons3.code, code.toUpperCase())
+          where: (coupons3, { eq: eq13 }) => eq13(coupons3.code, code.toUpperCase())
         });
         if (!coupon) return null;
         return {
@@ -2720,7 +2856,7 @@ var init_storage = __esm({
         });
       }
       async getSubscriptionPlan(id) {
-        return db.query.subscriptionPlans.findFirst({ where: (sp, { eq: eq11 }) => eq11(sp.id, id) });
+        return db.query.subscriptionPlans.findFirst({ where: (sp, { eq: eq13 }) => eq13(sp.id, id) });
       }
       async createSubscriptionPlan(data) {
         const id = randomUUID();
@@ -2746,7 +2882,7 @@ var init_storage = __esm({
         return subs.map(serializeSubscription);
       }
       async getSubscription(id) {
-        const sub = await db.query.subscriptions.findFirst({ where: (s, { eq: eq11 }) => eq11(s.id, id) });
+        const sub = await db.query.subscriptions.findFirst({ where: (s, { eq: eq13 }) => eq13(s.id, id) });
         if (sub) {
           console.log(`
 [DB-DEBUG] getSubscription(${id}) - Raw DB response:`);
@@ -2886,15 +3022,15 @@ var init_storage = __esm({
         return true;
       }
       async getSubscriptionsByUserId(userId) {
-        const subs = await db.query.subscriptions.findMany({ where: (s, { eq: eq11 }) => eq11(s.userId, userId) });
+        const subs = await db.query.subscriptions.findMany({ where: (s, { eq: eq13 }) => eq13(s.userId, userId) });
         return subs.map(serializeSubscription);
       }
       // Get active subscriptions count for a chef
       async getActiveSubscriptionCountByChef(chefId) {
         const result = await db.query.subscriptions.findMany({
-          where: (s, { and: and7, eq: eq11 }) => and7(
-            eq11(s.chefId, chefId),
-            eq11(s.status, "active")
+          where: (s, { and: and9, eq: eq13 }) => and9(
+            eq13(s.chefId, chefId),
+            eq13(s.status, "active")
           )
         });
         return result.length;
@@ -2902,9 +3038,9 @@ var init_storage = __esm({
       // Find the best available chef for a category (load balancing)
       async findBestChefForCategory(categoryId) {
         const activeChefs = await db.query.chefs.findMany({
-          where: (c, { and: and7, eq: eq11 }) => and7(
-            eq11(c.categoryId, categoryId),
-            eq11(c.isActive, true)
+          where: (c, { and: and9, eq: eq13 }) => and9(
+            eq13(c.categoryId, categoryId),
+            eq13(c.isActive, true)
           )
         });
         if (activeChefs.length === 0) {
@@ -2932,9 +3068,9 @@ var init_storage = __esm({
       // Get active subscriptions by chef
       async getActiveSubscriptionsByChef(chefId) {
         const subs = await db.query.subscriptions.findMany({
-          where: (s, { and: and7, eq: eq11 }) => and7(
-            eq11(s.chefId, chefId),
-            eq11(s.status, "active")
+          where: (s, { and: and9, eq: eq13 }) => and9(
+            eq13(s.chefId, chefId),
+            eq13(s.status, "active")
           )
         });
         return subs.map(serializeSubscription);
@@ -2942,8 +3078,8 @@ var init_storage = __esm({
       // Get active AND paused subscriptions for a chef (for partner dashboard)
       async getActiveAndPausedSubscriptionsByChef(chefId) {
         const subs = await db.query.subscriptions.findMany({
-          where: (s, { and: and7, eq: eq11, inArray: inArray3 }) => and7(
-            eq11(s.chefId, chefId),
+          where: (s, { and: and9, eq: eq13, inArray: inArray3 }) => and9(
+            eq13(s.chefId, chefId),
             inArray3(s.status, ["active", "paused"])
             // ✅ Include both active and paused
           )
@@ -2953,7 +3089,7 @@ var init_storage = __esm({
       // Subscription Delivery Logs
       async getSubscriptionDeliveryLogs(subscriptionId) {
         return db.query.subscriptionDeliveryLogs.findMany({
-          where: (log3, { eq: eq11 }) => eq11(log3.subscriptionId, subscriptionId),
+          where: (log3, { eq: eq13 }) => eq13(log3.subscriptionId, subscriptionId),
           orderBy: (log3, { desc: desc3 }) => [desc3(log3.date)]
         });
       }
@@ -2963,14 +3099,14 @@ var init_storage = __esm({
         const endOfDay3 = new Date(date2);
         endOfDay3.setHours(23, 59, 59, 999);
         return db.query.subscriptionDeliveryLogs.findMany({
-          where: (log3, { and: and7, gte: gte3, lte: lte2 }) => and7(
-            gte3(log3.date, startOfDay3),
-            lte2(log3.date, endOfDay3)
+          where: (log3, { and: and9, gte: gte4, lte: lte3 }) => and9(
+            gte4(log3.date, startOfDay3),
+            lte3(log3.date, endOfDay3)
           )
         });
       }
       async getSubscriptionDeliveryLog(id) {
-        return db.query.subscriptionDeliveryLogs.findFirst({ where: (log3, { eq: eq11 }) => eq11(log3.id, id) });
+        return db.query.subscriptionDeliveryLogs.findFirst({ where: (log3, { eq: eq13 }) => eq13(log3.id, id) });
       }
       async createSubscriptionDeliveryLog(data) {
         const id = randomUUID();
@@ -3010,10 +3146,10 @@ var init_storage = __esm({
         const endOfDay3 = new Date(date2);
         endOfDay3.setHours(23, 59, 59, 999);
         return db.query.subscriptionDeliveryLogs.findFirst({
-          where: (log3, { and: and7, eq: eq11, gte: gte3, lte: lte2 }) => and7(
-            eq11(log3.subscriptionId, subscriptionId),
-            gte3(log3.date, startOfDay3),
-            lte2(log3.date, endOfDay3)
+          where: (log3, { and: and9, eq: eq13, gte: gte4, lte: lte3 }) => and9(
+            eq13(log3.subscriptionId, subscriptionId),
+            gte4(log3.date, startOfDay3),
+            lte3(log3.date, endOfDay3)
           )
         });
       }
@@ -3050,12 +3186,12 @@ var init_storage = __esm({
       }
       async getCustomSubscriptionRequest(id) {
         return db.query.customSubscriptionRequests.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.id, id)
+          where: (r, { eq: eq13 }) => eq13(r.id, id)
         });
       }
       async getCustomSubscriptionRequestsByUserId(userId) {
         return db.query.customSubscriptionRequests.findMany({
-          where: (r, { eq: eq11 }) => eq11(r.userId, userId),
+          where: (r, { eq: eq13 }) => eq13(r.userId, userId),
           orderBy: (r, { desc: desc3 }) => [desc3(r.createdAt)]
         });
       }
@@ -3078,7 +3214,7 @@ var init_storage = __esm({
       }
       async getCustomSubscriptionRequestBySubscriptionId(subscriptionId) {
         return db.query.customSubscriptionRequests.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.subscriptionId, subscriptionId)
+          where: (r, { eq: eq13 }) => eq13(r.subscriptionId, subscriptionId)
         });
       }
       async getSalesReport(from, to) {
@@ -3329,7 +3465,7 @@ var init_storage = __esm({
               };
             });
             let payout = await db.query.payoutTransactions.findFirst({
-              where: (pt, { eq: eq11 }) => eq11(pt.orderId, order.id)
+              where: (pt, { eq: eq13 }) => eq13(pt.orderId, order.id)
             });
             if (!payout && order.chefId) {
               try {
@@ -3421,7 +3557,7 @@ var init_storage = __esm({
       async getChefPayoutStatus(orderId) {
         try {
           const payout = await db.query.payoutTransactions.findFirst({
-            where: (pt, { eq: eq11 }) => eq11(pt.orderId, orderId)
+            where: (pt, { eq: eq13 }) => eq13(pt.orderId, orderId)
           });
           return payout;
         } catch (error) {
@@ -3430,18 +3566,18 @@ var init_storage = __esm({
         }
       }
       async getDeliverySettings() {
-        return db.query.deliverySettings.findMany({ where: (ds, { eq: eq11 }) => eq11(ds.isActive, true) });
+        return db.query.deliverySettings.findMany({ where: (ds, { eq: eq13 }) => eq13(ds.isActive, true) });
       }
       async getDeliverySetting(id) {
-        return db.query.deliverySettings.findFirst({ where: (ds, { eq: eq11 }) => eq11(ds.id, id) });
+        return db.query.deliverySettings.findFirst({ where: (ds, { eq: eq13 }) => eq13(ds.id, id) });
       }
       // NEW: Get delivery settings filtered by pincode
       async getDeliverySettingsByPincode(pincode) {
         return db.query.deliverySettings.findMany({
-          where: (ds, { eq: eq11, and: and7, or: or3, isNull: isNull4 }) => and7(
-            eq11(ds.isActive, true),
+          where: (ds, { eq: eq13, and: and9, or: or3, isNull: isNull4 }) => and9(
+            eq13(ds.isActive, true),
             or3(
-              eq11(ds.pincode, pincode),
+              eq13(ds.pincode, pincode),
               // Exact pincode match
               isNull4(ds.pincode)
               // Settings with no pincode (apply to all)
@@ -3577,10 +3713,10 @@ var init_storage = __esm({
         return (result.rowCount ?? 0) > 0;
       }
       async getCartSettings() {
-        return db.query.cartSettings.findMany({ where: (cs, { eq: eq11 }) => eq11(cs.isActive, true) });
+        return db.query.cartSettings.findMany({ where: (cs, { eq: eq13 }) => eq13(cs.isActive, true) });
       }
       async getCartSettingByCategoryId(categoryId) {
-        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq11 }) => eq11(cs.categoryId, categoryId) });
+        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq13 }) => eq13(cs.categoryId, categoryId) });
       }
       async createCartSetting(data) {
         const id = randomUUID();
@@ -3611,16 +3747,16 @@ var init_storage = __esm({
           }
         }
         await db.update(cartSettings2).set({ ...updateData, updatedAt: /* @__PURE__ */ new Date() }).where(eq(cartSettings2.id, id));
-        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq11 }) => eq11(cs.id, id) });
+        return db.query.cartSettings.findFirst({ where: (cs, { eq: eq13 }) => eq13(cs.id, id) });
       }
       async deleteCartSetting(id) {
         await db.delete(cartSettings2).where(eq(cartSettings2.id, id));
       }
       async getDeliveryPersonnelByPhone(phone) {
-        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq11 }) => eq11(dp.phone, phone) });
+        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq13 }) => eq13(dp.phone, phone) });
       }
       async getDeliveryPersonnelById(id) {
-        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq11 }) => eq11(dp.id, id) });
+        return db.query.deliveryPersonnel.findFirst({ where: (dp, { eq: eq13 }) => eq13(dp.id, id) });
       }
       async getDeliveryPersonnel(id) {
         return this.getDeliveryPersonnelById(id);
@@ -3630,7 +3766,7 @@ var init_storage = __esm({
       }
       async getAvailableDeliveryPersonnel() {
         return db.query.deliveryPersonnel.findMany({
-          where: (dp, { eq: eq11 }) => eq11(dp.isActive, true),
+          where: (dp, { eq: eq13 }) => eq13(dp.isActive, true),
           orderBy: (dp, { asc: asc2 }) => [asc2(dp.status)]
           // Show "available" first
         });
@@ -3703,10 +3839,10 @@ var init_storage = __esm({
             const refCode = updatedOrder.referralCode;
             console.log(`\u{1F381} [REFERRAL CLAWBACK] Order rejected - checking for referral to reverse for user: ${userId}`);
             const referral = await db.query.referrals.findFirst({
-              where: (r, { eq: eq11, and: and7 }) => and7(
-                eq11(r.referredId, userId),
-                eq11(r.status, "pending"),
-                eq11(r.referralCode, refCode)
+              where: (r, { eq: eq13, and: and9 }) => and9(
+                eq13(r.referredId, userId),
+                eq13(r.status, "pending"),
+                eq13(r.referralCode, refCode)
               )
             });
             if (referral) {
@@ -3851,7 +3987,7 @@ var init_storage = __esm({
             throw new Error(`Minimum order amount \u20B9${minOrderAmount} required to use referral code. Current order: \u20B9${orderAmount}`);
           }
           const referrer = await tx.query.users.findFirst({
-            where: (u, { eq: eq11 }) => eq11(u.referralCode, referralCode)
+            where: (u, { eq: eq13 }) => eq13(u.referralCode, referralCode)
           });
           if (!referrer) {
             throw new Error("Invalid referral code");
@@ -3864,27 +4000,27 @@ var init_storage = __esm({
             throw new Error("Referrer account must be at least 7 days old to share referrals");
           }
           const referrerOrders = await tx.query.orders.findMany({
-            where: (o, { eq: eq11 }) => eq11(o.userId, referrer.id)
+            where: (o, { eq: eq13 }) => eq13(o.userId, referrer.id)
           });
           if (referrerOrders.length === 0) {
             throw new Error("Referrer must have placed at least one order before sharing referrals");
           }
           const newUser = await tx.query.users.findFirst({
-            where: (u, { eq: eq11 }) => eq11(u.id, newUserId)
+            where: (u, { eq: eq13 }) => eq13(u.id, newUserId)
           });
           if (!newUser) {
             throw new Error("User not found");
           }
           if (!options?.skipFirstOrderCheck) {
             const userOrders = await tx.query.orders.findMany({
-              where: (o, { eq: eq11 }) => eq11(o.userId, newUserId)
+              where: (o, { eq: eq13 }) => eq13(o.userId, newUserId)
             });
             if (userOrders.length > 0) {
               throw new Error("You can only use a referral code before placing your first order");
             }
           }
           const existingReferral = await tx.query.referrals.findFirst({
-            where: (r, { eq: eq11 }) => eq11(r.referredId, newUserId)
+            where: (r, { eq: eq13 }) => eq13(r.referredId, newUserId)
           });
           if (existingReferral) {
             throw new Error("User already used a referral code");
@@ -3897,7 +4033,7 @@ var init_storage = __esm({
           startOfMonth2.setDate(1);
           startOfMonth2.setHours(0, 0, 0, 0);
           const monthlyReferrals = await tx.query.referrals.findMany({
-            where: (r, { and: and7, eq: eqOp, gte: gteOp }) => and7(
+            where: (r, { and: and9, eq: eqOp, gte: gteOp }) => and9(
               eqOp(r.referrerId, referrer.id),
               gteOp(r.createdAt, startOfMonth2)
             )
@@ -3927,7 +4063,7 @@ var init_storage = __esm({
         let result = null;
         await db.transaction(async (tx) => {
           const referral = await tx.query.referrals.findFirst({
-            where: (r, { and: and7, eq: eqOp }) => and7(
+            where: (r, { and: and9, eq: eqOp }) => and9(
               eqOp(r.referredId, userId),
               eqOp(r.status, "pending")
             )
@@ -3949,7 +4085,7 @@ var init_storage = __esm({
           startOfMonth2.setDate(1);
           startOfMonth2.setHours(0, 0, 0, 0);
           const completedThisMonth = await tx.query.referrals.findMany({
-            where: (r, { and: and7, eq: eqOp, gte: gteOp }) => and7(
+            where: (r, { and: and9, eq: eqOp, gte: gteOp }) => and9(
               eqOp(r.referrerId, referral.referrerId),
               eqOp(r.status, "completed"),
               gteOp(r.createdAt, startOfMonth2)
@@ -3971,7 +4107,7 @@ var init_storage = __esm({
             }, tx);
           }
           const referrerOrders = await tx.query.orders.findMany({
-            where: (o, { eq: eq11 }) => eq11(o.userId, referral.referrerId)
+            where: (o, { eq: eq13 }) => eq13(o.userId, referral.referrerId)
           });
           const referrerHasCompletedFirstOrder = referrerOrders.some((o) => o.status === "delivered");
           if (canCreditBonus && referrerHasCompletedFirstOrder) {
@@ -4007,18 +4143,18 @@ var init_storage = __esm({
       }
       async getReferralsByUser(userId) {
         return db.query.referrals.findMany({
-          where: (r, { eq: eq11 }) => eq11(r.referrerId, userId)
+          where: (r, { eq: eq13 }) => eq13(r.referrerId, userId)
         });
       }
       async getReferralByReferredId(referredId) {
         const referral = await db.query.referrals.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.referredId, referredId)
+          where: (r, { eq: eq13 }) => eq13(r.referredId, referredId)
         });
         return referral || null;
       }
       async getUserByReferralCode(referralCode) {
         const user = await db.query.users.findFirst({
-          where: (u, { eq: eq11 }) => eq11(u.referralCode, referralCode.trim().toUpperCase())
+          where: (u, { eq: eq13 }) => eq13(u.referralCode, referralCode.trim().toUpperCase())
         });
         return user || null;
       }
@@ -4052,7 +4188,7 @@ var init_storage = __esm({
       }
       async validateBonusEligibility(userId, orderTotal) {
         const userOrders = await db.query.orders.findMany({
-          where: (o, { eq: eq11 }) => eq11(o.userId, userId)
+          where: (o, { eq: eq13 }) => eq13(o.userId, userId)
         });
         const deliveredOrders = userOrders.filter((order) => order.status === "delivered");
         console.log(`[BONUS-ELIGIBILITY] User ${userId} - Total orders: ${userOrders.length}, Delivered: ${deliveredOrders.length}`);
@@ -4067,7 +4203,7 @@ var init_storage = __esm({
           };
         }
         const referral = await db.query.referrals.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.referredId, userId)
+          where: (r, { eq: eq13 }) => eq13(r.referredId, userId)
         });
         if (!referral) {
           console.log(`\u26A0\uFE0F [BONUS-ELIGIBILITY] No referral found for user ${userId}`);
@@ -4100,7 +4236,7 @@ var init_storage = __esm({
       async claimReferralBonusAtCheckout(userId, orderTotal, orderId) {
         return await db.transaction(async (tx) => {
           const referral = await tx.query.referrals.findFirst({
-            where: (r, { eq: eq11 }) => eq11(r.referredId, userId)
+            where: (r, { eq: eq13 }) => eq13(r.referredId, userId)
           });
           if (!referral) {
             return { bonusClaimed: false, amount: 0, message: "No referral found for this user" };
@@ -4316,7 +4452,7 @@ var init_storage = __esm({
       }
       async getWalletTransactions(userId, limit = 50) {
         return db.query.walletTransactions.findMany({
-          where: (t, { eq: eq11 }) => eq11(t.userId, userId),
+          where: (t, { eq: eq13 }) => eq13(t.userId, userId),
           orderBy: (t, { desc: desc3 }) => [desc3(t.createdAt)],
           limit
         });
@@ -4451,7 +4587,7 @@ var init_storage = __esm({
         const settings = await this.getActiveReferralReward();
         const expiryDays = settings?.expiryDays || 30;
         let allReferrals = await db.query.referrals.findMany({
-          where: (r, { eq: eq11 }) => eq11(r.referrerId, userId)
+          where: (r, { eq: eq13 }) => eq13(r.referrerId, userId)
         });
         const now = /* @__PURE__ */ new Date();
         for (const referral of allReferrals) {
@@ -4494,7 +4630,7 @@ var init_storage = __esm({
           return { eligible: false, reason: "User has already completed an order" };
         }
         const referral = await db.query.referrals.findFirst({
-          where: (r, { eq: eq11 }) => eq11(r.referredId, userId)
+          where: (r, { eq: eq13 }) => eq13(r.referredId, userId)
         });
         if (!referral) {
           return { eligible: false, reason: "User was not referred" };
@@ -4554,15 +4690,15 @@ var init_storage = __esm({
       }
       async getActiveDeliveryTimeSlots() {
         return db.query.deliveryTimeSlots.findMany({
-          where: (slot, { eq: eq11 }) => eq11(slot.isActive, true),
+          where: (slot, { eq: eq13 }) => eq13(slot.isActive, true),
           orderBy: (slot, { asc: asc2 }) => [asc2(slot.startTime)]
         });
       }
       async getDeliveryTimeSlot(id) {
-        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq11 }) => eq11(slot.id, id) });
+        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq13 }) => eq13(slot.id, id) });
       }
       async getDeliveryTimeSlotById(id) {
-        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq11 }) => eq11(slot.id, id) });
+        return db.query.deliveryTimeSlots.findFirst({ where: (slot, { eq: eq13 }) => eq13(slot.id, id) });
       }
       async createDeliveryTimeSlot(data) {
         const id = randomUUID();
@@ -4600,7 +4736,7 @@ var init_storage = __esm({
       // Roti Settings Management
       async getRotiSettings() {
         const settings = await db.query.rotiSettings.findFirst({
-          where: (rs, { eq: eq11 }) => eq11(rs.isActive, true),
+          where: (rs, { eq: eq13 }) => eq13(rs.isActive, true),
           orderBy: (rs, { desc: desc3 }) => [desc3(rs.createdAt)]
         });
         return settings || void 0;
@@ -4649,7 +4785,7 @@ var init_storage = __esm({
       }
       async getActiveReferralReward() {
         let settings = await db.query.referralRewards.findFirst({
-          where: (rr, { eq: eq11 }) => eq11(rr.isActive, true),
+          where: (rr, { eq: eq13 }) => eq13(rr.isActive, true),
           orderBy: (rr, { desc: desc3 }) => [desc3(rr.createdAt)]
         });
         if (!settings) {
@@ -4724,7 +4860,7 @@ var init_storage = __esm({
         const stats = [];
         for (const coupon of allCoupons) {
           const usages = await db.query.couponUsages.findMany({
-            where: (cu, { eq: eq11 }) => eq11(cu.couponId, coupon.id)
+            where: (cu, { eq: eq13 }) => eq13(cu.couponId, coupon.id)
           });
           const uniqueUsers = new Set(usages.map((u) => u.userId)).size;
           let lastUsed = null;
@@ -5004,7 +5140,7 @@ var init_storage = __esm({
           const startOfDay3 = new Date(filterDate.setHours(0, 0, 0, 0));
           const endOfDay3 = new Date(filterDate.setHours(23, 59, 59, 999));
           return db.query.walletTransactions.findMany({
-            where: (wt, { and: and7, gte: gteOp, lte: lteOp }) => and7(
+            where: (wt, { and: and9, gte: gteOp, lte: lteOp }) => and9(
               gteOp(wt.createdAt, startOfDay3),
               lteOp(wt.createdAt, endOfDay3)
             ),
@@ -5248,18 +5384,18 @@ var init_storage = __esm({
       }
       async getPendingCheckout(id) {
         return db.query.pendingCheckouts.findFirst({
-          where: (pc, { eq: eq11 }) => eq11(pc.id, id)
+          where: (pc, { eq: eq13 }) => eq13(pc.id, id)
         });
       }
       async getPendingCheckoutsByPhone(phone) {
         return db.query.pendingCheckouts.findMany({
-          where: (pc, { eq: eq11 }) => eq11(pc.phone, phone),
+          where: (pc, { eq: eq13 }) => eq13(pc.phone, phone),
           orderBy: (pc, { desc: desc3 }) => [desc3(pc.createdAt)]
         });
       }
       async getAllPendingCheckouts() {
         return db.query.pendingCheckouts.findMany({
-          where: (pc, { eq: eq11 }) => eq11(pc.isDeleted, false),
+          where: (pc, { eq: eq13 }) => eq13(pc.isDeleted, false),
           orderBy: (pc, { desc: desc3 }) => [desc3(pc.createdAt)]
         });
       }
@@ -5282,9 +5418,9 @@ var init_storage = __esm({
         }
         console.log(`[PENDING-CHECKOUT-CLEANUP] Phone: ${currentCheckout.phone}, Current ID: ${id}`);
         const otherCheckouts = await db.query.pendingCheckouts.findMany({
-          where: (pc, { eq: eq11, and: and7 }) => and7(
-            eq11(pc.phone, currentCheckout.phone),
-            eq11(pc.status, "pending")
+          where: (pc, { eq: eq13, and: and9 }) => and9(
+            eq13(pc.phone, currentCheckout.phone),
+            eq13(pc.status, "pending")
           )
         });
         if (otherCheckouts.length > 0) {
@@ -5699,6 +5835,62 @@ var init_partnerAuth = __esm({
   }
 });
 
+// server/customerMobilePush.ts
+import { and as and2, eq as eq2 } from "drizzle-orm";
+function registerCustomerMobilePush(app2) {
+  app2.post("/api/user/mobile-push", requireUser(), async (req, res) => {
+    const token = req.body?.token;
+    if (!isExpoPushToken(token)) return res.status(400).json({ message: "Invalid device token" });
+    try {
+      await db.transaction(async (tx) => {
+        await tx.delete(pushSubscriptions).where(and2(eq2(pushSubscriptions.endpoint, token), eq2(pushSubscriptions.deviceType, "expo")));
+        await tx.insert(pushSubscriptions).values({ userId: req.authenticatedUser.userId, userType: "customer", deviceType: "expo", endpoint: token, subscription: { token }, isActive: true });
+      });
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ message: "Unable to register notifications" });
+    }
+  });
+  app2.delete("/api/user/mobile-push", requireUser(), async (req, res) => {
+    if (!isExpoPushToken(req.body?.token)) return res.status(400).json({ message: "Invalid device token" });
+    try {
+      await db.delete(pushSubscriptions).where(and2(eq2(pushSubscriptions.userId, req.authenticatedUser.userId), eq2(pushSubscriptions.deviceType, "expo"), eq2(pushSubscriptions.endpoint, req.body.token)));
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ message: "Unable to disable notifications" });
+    }
+  });
+}
+async function sendCustomerMobilePush(userId, message) {
+  try {
+    const subscriptions4 = await db.select().from(pushSubscriptions).where(and2(eq2(pushSubscriptions.userId, userId), eq2(pushSubscriptions.userType, "customer"), eq2(pushSubscriptions.deviceType, "expo"), eq2(pushSubscriptions.isActive, true)));
+    for (const subscription of subscriptions4) {
+      if (!isExpoPushToken(subscription.endpoint)) continue;
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        signal: AbortSignal.timeout(1e4),
+        headers: { "Content-Type": "application/json", ...process.env.EXPO_ACCESS_TOKEN ? { Authorization: "Bearer " + process.env.EXPO_ACCESS_TOKEN } : {} },
+        body: JSON.stringify({ to: subscription.endpoint, title: message.title, body: message.body, data: message.data || {}, sound: "default", channelId: "orders" })
+      });
+      if (!response.ok) continue;
+      const result = await response.json();
+      if (result.data?.details?.error === "DeviceNotRegistered") await db.update(pushSubscriptions).set({ isActive: false }).where(eq2(pushSubscriptions.id, subscription.id));
+    }
+  } catch {
+    console.warn("[MOBILE-PUSH] Unable to submit customer push notification");
+  }
+}
+var isExpoPushToken;
+var init_customerMobilePush = __esm({
+  "server/customerMobilePush.ts"() {
+    "use strict";
+    init_db();
+    init_schema();
+    init_userAuth();
+    isExpoPushToken = (value) => typeof value === "string" && /^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/.test(value) && value.length < 256;
+  }
+});
+
 // server/pushService.ts
 var pushService_exports = {};
 __export(pushService_exports, {
@@ -5709,7 +5901,7 @@ __export(pushService_exports, {
   sendPushToAllAdmins: () => sendPushToAllAdmins,
   sendPushToUser: () => sendPushToUser
 });
-import { eq as eq2, and as and2 } from "drizzle-orm";
+import { eq as eq3, and as and3 } from "drizzle-orm";
 async function ensureInitialized() {
   if (vapidConfigured) return;
   if (!webpush) {
@@ -5759,6 +5951,7 @@ function isPushConfigured() {
   return vapidConfigured && !!webpush;
 }
 async function sendPushToUser(userId, userType, notification) {
+  if (userType === "customer") await sendCustomerMobilePush(userId, notification);
   await ensureInitialized();
   try {
     if (!vapidConfigured || !webpush) {
@@ -5766,10 +5959,10 @@ async function sendPushToUser(userId, userType, notification) {
       return { success: false, reason: "VAPID keys not configured" };
     }
     const subscriptions4 = await db.select().from(pushSubscriptions).where(
-      and2(
-        eq2(pushSubscriptions.userId, userId),
-        eq2(pushSubscriptions.userType, userType),
-        eq2(pushSubscriptions.isActive, true)
+      and3(
+        eq3(pushSubscriptions.userId, userId),
+        eq3(pushSubscriptions.userType, userType),
+        eq3(pushSubscriptions.isActive, true)
       )
     );
     if (subscriptions4.length === 0) {
@@ -5779,6 +5972,7 @@ async function sendPushToUser(userId, userType, notification) {
     let sentCount = 0;
     let failedCount = 0;
     for (const sub of subscriptions4) {
+      if (sub.deviceType === "expo") continue;
       try {
         const subscription = sub.subscription;
         const payloadJson = JSON.stringify({
@@ -5801,7 +5995,7 @@ async function sendPushToUser(userId, userType, notification) {
       } catch (error) {
         failedCount++;
         if (error.statusCode === 410) {
-          await db.update(pushSubscriptions).set({ isActive: false }).where(eq2(pushSubscriptions.id, sub.id));
+          await db.update(pushSubscriptions).set({ isActive: false }).where(eq3(pushSubscriptions.id, sub.id));
           console.log(`[PUSH] Removed expired subscription for ${userType} ${userId}`);
         } else {
           console.error(`[PUSH] Failed to send to ${userType} ${userId}:`, error.message);
@@ -5821,9 +6015,9 @@ async function sendPushToAllAdmins(notification) {
       return { success: false, sentCount: 0, reason: "VAPID keys not configured" };
     }
     const subscriptions4 = await db.select().from(pushSubscriptions).where(
-      and2(
-        eq2(pushSubscriptions.userType, "admin"),
-        eq2(pushSubscriptions.isActive, true)
+      and3(
+        eq3(pushSubscriptions.userType, "admin"),
+        eq3(pushSubscriptions.isActive, true)
       )
     );
     if (subscriptions4.length === 0) {
@@ -5851,7 +6045,7 @@ async function sendPushToAllAdmins(notification) {
         sentCount++;
       } catch (error) {
         if (error.statusCode === 410) {
-          await db.update(pushSubscriptions).set({ isActive: false }).where(eq2(pushSubscriptions.id, sub.id));
+          await db.update(pushSubscriptions).set({ isActive: false }).where(eq3(pushSubscriptions.id, sub.id));
         } else {
           console.warn(`[PUSH] sendPushToAllAdmins send failed:`, error.message);
         }
@@ -5869,6 +6063,7 @@ var init_pushService = __esm({
     "use strict";
     init_db();
     init_schema();
+    init_customerMobilePush();
     webpush = null;
     vapidConfigured = false;
     vapidPublicKey = "";
@@ -6387,7 +6582,7 @@ function broadcastOrderUpdate(order) {
           title: "\u{1F6B4} Your Order is On the Way!",
           body: `Order ${orderRef} is out for delivery`,
           tag: `customer-delivery-${order.id}`,
-          data: { url: "/" }
+          data: { url: "/", orderId: order.id, userId: String(order.userId) }
         });
       } catch (err) {
         console.warn("\u26A0\uFE0F Push notification error in broadcastOrderUpdate:", err);
@@ -8109,7 +8304,7 @@ var init_restaurantStatus = __esm({
 });
 
 // server/services/chefUnavailabilityService.ts
-import { eq as eq3, and as and3, ne, isNull as isNull2, isNotNull, sql as sql4 } from "drizzle-orm";
+import { eq as eq4, and as and4, ne, isNull as isNull2, isNotNull, sql as sql4 } from "drizzle-orm";
 var ChefUnavailabilityService, chefUnavailabilityService;
 var init_chefUnavailabilityService = __esm({
   "server/services/chefUnavailabilityService.ts"() {
@@ -8131,7 +8326,7 @@ var init_chefUnavailabilityService = __esm({
         const today = /* @__PURE__ */ new Date();
         today.setHours(0, 0, 0, 0);
         const todayStr = today.toISOString().split("T")[0];
-        await db.update(chefs).set({ subscriptionAvailabilityStatus: "unavailable_today" }).where(eq3(chefs.id, chefId));
+        await db.update(chefs).set({ subscriptionAvailabilityStatus: "unavailable_today" }).where(eq4(chefs.id, chefId));
         const [inserted] = await db.insert(chefUnavailability).values({
           chefId,
           unavailabilityType: "unavailable_today",
@@ -8163,7 +8358,7 @@ var init_chefUnavailabilityService = __esm({
           subscriptionAvailabilityStatus: "on_leave",
           leaveStartDate: leaveStartStr,
           leaveEndDate: leaveEndStr
-        }).where(eq3(chefs.id, chefId));
+        }).where(eq4(chefs.id, chefId));
         const [inserted] = await db.insert(chefUnavailability).values({
           chefId,
           unavailabilityType: "on_leave",
@@ -8188,7 +8383,7 @@ var init_chefUnavailabilityService = __esm({
           subscriptionAvailabilityStatus: "available",
           leaveStartDate: null,
           leaveEndDate: null
-        }).where(eq3(chefs.id, chefId));
+        }).where(eq4(chefs.id, chefId));
       }
       // ─── 4. countAffectedDeliveries ─────────────────────────────────────────────
       /**
@@ -8199,11 +8394,11 @@ var init_chefUnavailabilityService = __esm({
         const endStr = endDate.toISOString().split("T")[0];
         const results = await db.select({ id: subscriptionDeliveryLogs.id }).from(subscriptionDeliveryLogs).innerJoin(
           subscriptions,
-          eq3(subscriptionDeliveryLogs.subscriptionId, subscriptions.id)
+          eq4(subscriptionDeliveryLogs.subscriptionId, subscriptions.id)
         ).where(
-          and3(
-            eq3(subscriptionDeliveryLogs.status, "scheduled"),
-            eq3(subscriptions.chefId, chefId),
+          and4(
+            eq4(subscriptionDeliveryLogs.status, "scheduled"),
+            eq4(subscriptions.chefId, chefId),
             sql4`DATE(${subscriptionDeliveryLogs.date}) >= DATE(${startStr}::date)`,
             sql4`DATE(${subscriptionDeliveryLogs.date}) <= DATE(${endStr}::date)`
           )
@@ -8236,10 +8431,10 @@ var init_chefUnavailabilityService = __esm({
           skipReason: subscriptionDeliveryLogs.skipReason
         }).from(subscriptionDeliveryLogs).innerJoin(
           subscriptions,
-          eq3(subscriptionDeliveryLogs.subscriptionId, subscriptions.id)
-        ).innerJoin(chefs, eq3(subscriptions.chefId, chefs.id)).leftJoin(subscriptionPlans, eq3(subscriptions.planId, subscriptionPlans.id)).where(
-          and3(
-            eq3(subscriptionDeliveryLogs.status, "scheduled"),
+          eq4(subscriptionDeliveryLogs.subscriptionId, subscriptions.id)
+        ).innerJoin(chefs, eq4(subscriptions.chefId, chefs.id)).leftJoin(subscriptionPlans, eq4(subscriptions.planId, subscriptionPlans.id)).where(
+          and4(
+            eq4(subscriptionDeliveryLogs.status, "scheduled"),
             isNull2(subscriptionDeliveryLogs.chefOverrideId),
             isNull2(subscriptionDeliveryLogs.skipReason),
             sql4`(
@@ -8273,10 +8468,10 @@ var init_chefUnavailabilityService = __esm({
       async getPendingActionCount() {
         const rows = await db.select({ id: subscriptionDeliveryLogs.id }).from(subscriptionDeliveryLogs).innerJoin(
           subscriptions,
-          eq3(subscriptionDeliveryLogs.subscriptionId, subscriptions.id)
-        ).innerJoin(chefs, eq3(subscriptions.chefId, chefs.id)).where(
-          and3(
-            eq3(subscriptionDeliveryLogs.status, "scheduled"),
+          eq4(subscriptionDeliveryLogs.subscriptionId, subscriptions.id)
+        ).innerJoin(chefs, eq4(subscriptions.chefId, chefs.id)).where(
+          and4(
+            eq4(subscriptionDeliveryLogs.status, "scheduled"),
             isNull2(subscriptionDeliveryLogs.chefOverrideId),
             isNull2(subscriptionDeliveryLogs.skipReason),
             sql4`(
@@ -8326,7 +8521,7 @@ var init_chefUnavailabilityService = __esm({
        */
       async reassignDelivery(deliveryLogId, replacementChefId) {
         const deliveryLog = await db.query.subscriptionDeliveryLogs.findFirst({
-          where: eq3(subscriptionDeliveryLogs.id, deliveryLogId)
+          where: eq4(subscriptionDeliveryLogs.id, deliveryLogId)
         });
         if (!deliveryLog) {
           throw { status: 404, message: "Delivery log not found" };
@@ -8337,7 +8532,7 @@ var init_chefUnavailabilityService = __esm({
         await db.update(subscriptionDeliveryLogs).set({
           chefOverrideId: replacementChefId,
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq3(subscriptionDeliveryLogs.id, deliveryLogId));
+        }).where(eq4(subscriptionDeliveryLogs.id, deliveryLogId));
       }
       // ─── 9. platformSkipDelivery ────────────────────────────────────────────────
       /**
@@ -8351,7 +8546,7 @@ var init_chefUnavailabilityService = __esm({
        */
       async platformSkipDelivery(deliveryLogId) {
         const deliveryLog = await db.query.subscriptionDeliveryLogs.findFirst({
-          where: eq3(subscriptionDeliveryLogs.id, deliveryLogId)
+          where: eq4(subscriptionDeliveryLogs.id, deliveryLogId)
         });
         if (!deliveryLog) {
           throw { status: 404, message: "Delivery log not found" };
@@ -8360,7 +8555,7 @@ var init_chefUnavailabilityService = __esm({
           throw { status: 409, message: "Delivery already actioned" };
         }
         const subscription = await db.query.subscriptions.findFirst({
-          where: eq3(subscriptions.id, deliveryLog.subscriptionId)
+          where: eq4(subscriptions.id, deliveryLog.subscriptionId)
         });
         if (!subscription) {
           throw { status: 404, message: "Delivery log not found" };
@@ -8372,7 +8567,7 @@ var init_chefUnavailabilityService = __esm({
             status: "skipped",
             skipReason: "platform_chef_unavailable",
             updatedAt: now
-          }).where(eq3(subscriptionDeliveryLogs.id, deliveryLogId));
+          }).where(eq4(subscriptionDeliveryLogs.id, deliveryLogId));
           const currentEndDate = subscription.endDate ? new Date(subscription.endDate) : /* @__PURE__ */ new Date();
           newEndDate = new Date(currentEndDate.getTime() + 24 * 60 * 60 * 1e3);
           const currentHistory = Array.isArray(subscription.deliveryHistory) ? subscription.deliveryHistory : [];
@@ -8388,7 +8583,7 @@ var init_chefUnavailabilityService = __esm({
             endDate: newEndDate,
             deliveryHistory: updatedHistory,
             updatedAt: now
-          }).where(eq3(subscriptions.id, deliveryLog.subscriptionId));
+          }).where(eq4(subscriptions.id, deliveryLog.subscriptionId));
         });
         const customerPhone = subscription.phone;
         if (customerPhone) {
@@ -8417,8 +8612,8 @@ We apologise for the inconvenience. \u2014RotiHai Team`;
        */
       async getAvailableChefs(excludeChefId) {
         const conditions = [
-          eq3(chefs.subscriptionAvailabilityStatus, "available"),
-          eq3(chefs.isActive, true)
+          eq4(chefs.subscriptionAvailabilityStatus, "available"),
+          eq4(chefs.isActive, true)
         ];
         if (excludeChefId) {
           conditions.push(ne(chefs.id, excludeChefId));
@@ -8429,7 +8624,7 @@ We apologise for the inconvenience. \u2014RotiHai Team`;
           phone: chefs.phone,
           isActive: chefs.isActive,
           subscriptionAvailabilityStatus: chefs.subscriptionAvailabilityStatus
-        }).from(chefs).where(and3(...conditions));
+        }).from(chefs).where(and4(...conditions));
         return rows.map((row) => ({
           id: row.id,
           name: row.name,
@@ -8571,7 +8766,7 @@ var init_reports = __esm({
 // server/adminRoutes.ts
 import jwt5 from "jsonwebtoken";
 import { fromZodError } from "zod-validation-error";
-import { eq as eq4 } from "drizzle-orm";
+import { eq as eq5 } from "drizzle-orm";
 import { z as z2 } from "zod";
 function registerAdminRoutes(app2) {
   function isDeliveryDay3(date2, frequency, deliveryDays) {
@@ -9177,7 +9372,7 @@ function registerAdminRoutes(app2) {
           }
           console.log(`\u2705 New user created on admin payment confirmation: ${user.id} - Phone: ${order.phone}`);
           userCreated = true;
-          await db.update(orders2).set({ userId: user.id }).where(eq4(orders2.id, orderId));
+          await db.update(orders2).set({ userId: user.id }).where(eq5(orders2.id, orderId));
           order.userId = user.id;
           accessToken = generateAccessToken2(user);
           refreshToken = generateRefreshToken2(user);
@@ -9194,7 +9389,7 @@ function registerAdminRoutes(app2) {
           }
         } else {
           console.log(`\u{1F464} User already exists with phone ${order.phone}, linking to order`);
-          await db.update(orders2).set({ userId: user.id }).where(eq4(orders2.id, orderId));
+          await db.update(orders2).set({ userId: user.id }).where(eq5(orders2.id, orderId));
           order.userId = user.id;
           accessToken = generateAccessToken2(user);
           refreshToken = generateRefreshToken2(user);
@@ -9941,7 +10136,7 @@ Please prepare this order.`;
       }
       if (lunchEnabled !== void 0 || dinnerEnabled !== void 0) {
         const existingSettings = await db.query.chefPreorderSettings.findFirst({
-          where: eq4(chefPreorderSettings.chefId, id)
+          where: eq5(chefPreorderSettings.chefId, id)
         });
         if (existingSettings) {
           await db.update(chefPreorderSettings).set({
@@ -9950,7 +10145,7 @@ Please prepare this order.`;
             dinnerEnabled: dinnerEnabled ?? existingSettings.dinnerEnabled,
             dinnerMinNoticeHours: dinnerMinNoticeHours ?? existingSettings.dinnerMinNoticeHours,
             updatedAt: /* @__PURE__ */ new Date()
-          }).where(eq4(chefPreorderSettings.chefId, id));
+          }).where(eq5(chefPreorderSettings.chefId, id));
         } else {
           await db.insert(chefPreorderSettings).values({
             chefId: id,
@@ -10626,7 +10821,7 @@ Please prepare this order.`;
       const { id } = req.params;
       console.log("Admin verifying subscription payment:", id);
       const subscription = await db.query.subscriptions.findFirst({
-        where: eq4(subscriptions.id, id)
+        where: eq5(subscriptions.id, id)
       });
       if (!subscription) {
         console.error("Subscription not found for verification:", id);
@@ -10657,7 +10852,7 @@ Please prepare this order.`;
         chefId,
         chefAssignedAt,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq4(subscriptions.id, id));
+      }).where(eq5(subscriptions.id, id));
       console.log("Subscription payment verified successfully:", id);
       res.json({
         message: "Payment verified and subscription activated"
@@ -12353,7 +12548,7 @@ Please prepare this order.`;
       }).returning();
       console.log("[ADMIN WALLET SETTINGS] Successfully saved to walletSettings:", newWalletSettings);
       const existingRewards = await db.query.referralRewards.findFirst({
-        where: (rr, { eq: eq11 }) => eq11(rr.isActive, true)
+        where: (rr, { eq: eq13 }) => eq13(rr.isActive, true)
       });
       if (existingRewards) {
         console.log("[ADMIN WALLET SETTINGS] Updating existing referralRewards...");
@@ -12366,7 +12561,7 @@ Please prepare this order.`;
           expiryDays: expiryDays || 0,
           isActive,
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq4(referralRewards2.id, existingRewards.id)).returning();
+        }).where(eq5(referralRewards2.id, existingRewards.id)).returning();
         console.log("[ADMIN WALLET SETTINGS] Successfully updated referralRewards:", updatedRewards);
         res.json({ ...newWalletSettings, ...updatedRewards });
       } else {
@@ -12829,7 +13024,7 @@ Please prepare this order.`;
           enableRoadDistanceMultiplier: settings.enableRoadDistanceMultiplier === void 0 ? true : !!settings.enableRoadDistanceMultiplier,
           roadDistanceMultiplier: settings.roadDistanceMultiplier || "1.50",
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq4(paymentSettings2.id, existing.id)).returning();
+        }).where(eq5(paymentSettings2.id, existing.id)).returning();
         result = updated[0];
         console.log("[PAYMENT-SETTINGS-WRITE] \u2705 UPDATE successful, result:", {
           id: result?.id,
@@ -13254,9 +13449,9 @@ Please prepare this order.`;
       const thirtyDaysAgo = /* @__PURE__ */ new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
       const allLogs = await db.query.subscriptionDeliveryLogs.findMany({
-        where: (logs, { and: and7, eq: eq11, gte: gte3 }) => and7(
-          eq11(logs.deliveryPersonId, chefId),
-          gte3(logs.date, thirtyDaysAgo)
+        where: (logs, { and: and9, eq: eq13, gte: gte4 }) => and9(
+          eq13(logs.deliveryPersonId, chefId),
+          gte4(logs.date, thirtyDaysAgo)
         )
       });
       const delivered = allLogs.filter((log3) => log3.status === "delivered").length;
@@ -13297,9 +13492,9 @@ Please prepare this order.`;
       const performanceData = await Promise.all(
         allChefs.map(async (chef) => {
           const logs = await db.query.subscriptionDeliveryLogs.findMany({
-            where: (l, { and: and7, eq: eq11, gte: gte3 }) => and7(
-              eq11(l.deliveryPersonId, chef.id),
-              gte3(l.date, thirtyDaysAgo)
+            where: (l, { and: and9, eq: eq13, gte: gte4 }) => and9(
+              eq13(l.deliveryPersonId, chef.id),
+              gte4(l.date, thirtyDaysAgo)
             )
           });
           const delivered = logs.filter((log3) => log3.status === "delivered").length;
@@ -13443,8 +13638,163 @@ var init_adminRoutes = __esm({
   }
 });
 
+// server/services/customerOtp.ts
+import axios2 from "axios";
+function normalizeCustomerPhone(value) {
+  if (typeof value !== "string") throw new OtpError(400, "Enter a valid Indian mobile number.");
+  const phone = value.trim().replace(/^\+91/, "");
+  if (!/^[6-9][0-9]{9}$/.test(phone)) throw new OtpError(400, "Enter a valid Indian mobile number.");
+  return phone;
+}
+function otpCodeLength() {
+  const length = Number(process.env.TWILIO_VERIFY_CODE_LENGTH || 6);
+  if (!Number.isInteger(length) || length < 4 || length > 10) throw new OtpError(503, "Phone verification is not configured.");
+  return length;
+}
+async function verifyRequest(resource, values) {
+  const account = process.env.TWILIO_ACCOUNT_SID;
+  const secret = process.env.TWILIO_AUTH_TOKEN;
+  const service = process.env.TWILIO_VERIFY_SERVICE_SID;
+  if (!account || !secret || !service || !/^VA[a-fA-F0-9]{32}$/.test(service) || !process.env.JWT_SECRET) {
+    throw new OtpError(503, "Phone verification is not configured.");
+  }
+  try {
+    const response = await axios2.post(
+      `https://verify.twilio.com/v2/Services/${service}/${resource}`,
+      new URLSearchParams(values).toString(),
+      {
+        auth: { username: account, password: secret },
+        timeout: 15e3,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }
+      }
+    );
+    return response.data.status;
+  } catch (error) {
+    if (axios2.isAxiosError(error)) {
+      if (error.response?.status === 429) throw new OtpError(429, "Too many attempts. Please try again later.");
+      if (resource === "VerificationCheck" && [400, 404].includes(error.response?.status || 0)) {
+        throw new OtpError(400, "The code is invalid or expired. Request a new code.");
+      }
+    }
+    throw new OtpError(502, "Phone verification is temporarily unavailable. Please try again.");
+  }
+}
+async function sendCustomerOtp(phone) {
+  const codeLength = otpCodeLength();
+  const status = await verifyRequest("Verifications", { To: `+91${phone}`, Channel: "sms" });
+  if (status !== "pending") throw new OtpError(502, "Could not send a verification code. Please try again.");
+  return { codeLength, retryAfterSeconds: 60 };
+}
+async function checkCustomerOtp(phone, code) {
+  if (typeof code !== "string" || !new RegExp(`^[0-9]{${otpCodeLength()}}$`).test(code)) {
+    throw new OtpError(400, "Enter the complete verification code.");
+  }
+  const status = await verifyRequest("VerificationCheck", { To: `+91${phone}`, Code: code });
+  if (status !== "approved") throw new OtpError(400, "The code is invalid or expired. Please try again.");
+}
+var OtpError;
+var init_customerOtp = __esm({
+  "server/services/customerOtp.ts"() {
+    "use strict";
+    OtpError = class extends Error {
+      constructor(status, message) {
+        super(message);
+        this.status = status;
+      }
+    };
+  }
+});
+
+// server/customerOtpRoutes.ts
+import { randomBytes } from "node:crypto";
+function consume(key, maximum, windowMs) {
+  const now = Date.now();
+  for (const [k, value2] of limits) if (value2.until <= now) limits.delete(k);
+  const value = limits.get(key) || { count: 0, until: now + windowMs };
+  if (value.count >= maximum || limits.size >= 2e4) throw new OtpError(429, "Too many attempts. Please try again later.");
+  value.count += 1;
+  limits.set(key, value);
+}
+function replyError(res, error) {
+  const status = error instanceof OtpError ? error.status : 500;
+  if (status === 429) res.setHeader("Retry-After", "60");
+  res.status(status).json({ message: error instanceof OtpError ? error.message : "Unable to sign in. Please request a new code and try again." });
+}
+function registerCustomerOtpRoutes(app2) {
+  app2.post("/api/user/otp/send", async (req, res) => {
+    try {
+      consume(`send-ip:${req.ip}`, 10, 10 * 6e4);
+      const phone = normalizeCustomerPhone(req.body?.phone);
+      consume(`send-phone:${phone}`, 5, 60 * 6e4);
+      consume(`cooldown:${phone}`, 1, 6e4);
+      res.json(await sendCustomerOtp(phone));
+    } catch (error) {
+      replyError(res, error);
+    }
+  });
+  app2.post("/api/user/otp/verify", async (req, res) => {
+    try {
+      consume(`verify-ip:${req.ip}`, 30, 10 * 6e4);
+      const phone = normalizeCustomerPhone(req.body?.phone);
+      consume(`verify-phone:${phone}`, 10, 10 * 6e4);
+      await checkCustomerOtp(phone, req.body?.code);
+      let user = await storage.getUserByPhone(phone);
+      let isNewUser = false;
+      if (!user) {
+        const passwordHash = await hashPassword2(randomBytes(32).toString("hex"));
+        try {
+          user = await storage.createUser({
+            name: "Customer",
+            phone,
+            email: null,
+            address: null,
+            passwordHash,
+            referralCode: null,
+            walletBalance: 0,
+            latitude: null,
+            longitude: null
+          });
+          isNewUser = true;
+        } catch (error) {
+          user = await storage.getUserByPhone(phone);
+          if (!user) throw error;
+        }
+      }
+      await storage.updateUserLastLogin(user.id);
+      res.json({
+        user: {
+          id: user.id,
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          address: user.address,
+          latitude: user.latitude,
+          longitude: user.longitude,
+          walletBalance: user.walletBalance,
+          referralCode: user.referralCode
+        },
+        accessToken: generateAccessToken2(user),
+        refreshToken: generateRefreshToken2(user),
+        isNewUser: isNewUser || user.name === "Customer"
+      });
+    } catch (error) {
+      replyError(res, error);
+    }
+  });
+}
+var limits;
+var init_customerOtpRoutes = __esm({
+  "server/customerOtpRoutes.ts"() {
+    "use strict";
+    init_storage();
+    init_userAuth();
+    init_customerOtp();
+    limits = /* @__PURE__ */ new Map();
+  }
+});
+
 // server/partnerRoutes.ts
-import { eq as eq5 } from "drizzle-orm";
+import { eq as eq6 } from "drizzle-orm";
 import { z as z3 } from "zod";
 function registerPartnerRoutes(app2) {
   function isDeliveryDay3(date2, frequency, deliveryDays) {
@@ -13603,7 +13953,7 @@ function registerPartnerRoutes(app2) {
         status: "accepted_by_chef",
         approvedBy: partnerId,
         approvedAt: /* @__PURE__ */ new Date()
-      }).where(eq5(orders2.id, orderId)).returning();
+      }).where(eq6(orders2.id, orderId)).returning();
       if (updatedOrder) {
         console.log(`\u2705 Chef accepted order ${orderId}, status: ${updatedOrder.status} (auto-preparing)`);
         broadcastOrderUpdate(updatedOrder);
@@ -14227,10 +14577,10 @@ function registerPartnerRoutes(app2) {
       const chefId = req.partner?.chefId;
       if (!chefId) return res.status(401).json({ message: "Unauthorized" });
       const pending = await db.query.pendingBroadcasts.findMany({
-        where: (pb, { eq: eq11, and: and7 }) => and7(
-          eq11(pb.recipientId, String(chefId)),
-          eq11(pb.recipientType, "chef"),
-          eq11(pb.isDelivered, false)
+        where: (pb, { eq: eq13, and: and9 }) => and9(
+          eq13(pb.recipientId, String(chefId)),
+          eq13(pb.recipientType, "chef"),
+          eq13(pb.isDelivered, false)
         ),
         orderBy: (pb, { asc: asc2 }) => [asc2(pb.createdAt)]
       });
@@ -14248,12 +14598,12 @@ function registerPartnerRoutes(app2) {
       if (!Array.isArray(ids) || ids.length === 0) {
         return res.json({ success: true });
       }
-      const { eq: eq11, inArray: inArray3, and: and7 } = await import("drizzle-orm");
+      const { eq: eq13, inArray: inArray3, and: and9 } = await import("drizzle-orm");
       const { pendingBroadcasts: pendingBroadcasts3 } = await Promise.resolve().then(() => (init_db(), db_exports));
       await db.update(pendingBroadcasts3).set({ isDelivered: true }).where(
-        and7(
-          eq11(pendingBroadcasts3.recipientId, String(chefId)),
-          eq11(pendingBroadcasts3.recipientType, "chef"),
+        and9(
+          eq13(pendingBroadcasts3.recipientId, String(chefId)),
+          eq13(pendingBroadcasts3.recipientType, "chef"),
           inArray3(pendingBroadcasts3.id, ids)
         )
       );
@@ -14269,7 +14619,7 @@ function registerPartnerRoutes(app2) {
       if (!chefId) {
         return res.status(401).json({ message: "Unauthorized" });
       }
-      const chef = await db.query.chefs.findFirst({ where: eq5(chefs.id, chefId) });
+      const chef = await db.query.chefs.findFirst({ where: eq6(chefs.id, chefId) });
       if (!chef) {
         return res.status(404).json({ message: "Chef not found" });
       }
@@ -14355,7 +14705,7 @@ var init_partnerRoutes = __esm({
 });
 
 // server/deliveryRoutes.ts
-import { eq as eq6, and as and4, sql as sql5 } from "drizzle-orm";
+import { eq as eq7, and as and5, sql as sql5 } from "drizzle-orm";
 function registerDeliveryRoutes(app2) {
   function isDeliveryDay3(date2, frequency, deliveryDays) {
     if (!deliveryDays || deliveryDays.length === 0) return false;
@@ -14637,7 +14987,7 @@ function registerDeliveryRoutes(app2) {
         await db.update(orders2).set({
           deliveryPersonName: deliveryPerson.name,
           deliveryPersonPhone: deliveryPerson.phone
-        }).where(eq6(orders2.id, orderId));
+        }).where(eq7(orders2.id, orderId));
       }
       const updatedOrder = await storage.updateOrderStatus(orderId, "accepted_by_delivery");
       if (updatedOrder) {
@@ -14682,8 +15032,8 @@ function registerDeliveryRoutes(app2) {
           assignedAt: null,
           deliveryPersonName: null,
           deliveryPersonPhone: null
-        }).where(eq6(orders2.id, orderId)).returning();
-        await tx.update(deliveryPersonnel2).set({ status: "available" }).where(eq6(deliveryPersonnel2.id, deliveryPersonId));
+        }).where(eq7(orders2.id, orderId)).returning();
+        await tx.update(deliveryPersonnel2).set({ status: "available" }).where(eq7(deliveryPersonnel2.id, deliveryPersonId));
         return updatedOrder;
       });
       if (!result) {
@@ -15077,19 +15427,19 @@ function registerDeliveryRoutes(app2) {
       const limit = Math.min(100, parseInt(req.query.limit) || 50);
       const offset = (page - 1) * limit;
       const pending = await db.query.pendingBroadcasts.findMany({
-        where: (pb, { eq: eq11, and: and7 }) => and7(
-          eq11(pb.recipientId, String(deliveryPersonId)),
-          eq11(pb.recipientType, "delivery"),
-          eq11(pb.isDelivered, false)
+        where: (pb, { eq: eq13, and: and9 }) => and9(
+          eq13(pb.recipientId, String(deliveryPersonId)),
+          eq13(pb.recipientType, "delivery"),
+          eq13(pb.isDelivered, false)
         ),
         orderBy: (pb, { asc: asc2 }) => [asc2(pb.createdAt)],
         limit,
         offset
       });
-      const countResult = await db.select({ count: sql5`count(*)::int` }).from(pendingBroadcasts2).where(and4(
-        eq6(pendingBroadcasts2.recipientId, String(deliveryPersonId)),
-        eq6(pendingBroadcasts2.recipientType, "delivery"),
-        eq6(pendingBroadcasts2.isDelivered, false)
+      const countResult = await db.select({ count: sql5`count(*)::int` }).from(pendingBroadcasts2).where(and5(
+        eq7(pendingBroadcasts2.recipientId, String(deliveryPersonId)),
+        eq7(pendingBroadcasts2.recipientType, "delivery"),
+        eq7(pendingBroadcasts2.isDelivered, false)
       ));
       const total = countResult[0]?.count || 0;
       const totalPages = Math.ceil(total / limit);
@@ -15116,12 +15466,12 @@ function registerDeliveryRoutes(app2) {
       if (!Array.isArray(ids) || ids.length === 0) {
         return res.json({ success: true });
       }
-      const { eq: eq11, inArray: inArray3, and: and7 } = await import("drizzle-orm");
+      const { eq: eq13, inArray: inArray3, and: and9 } = await import("drizzle-orm");
       const { pendingBroadcasts: pendingBroadcasts3 } = await Promise.resolve().then(() => (init_db(), db_exports));
       await db.update(pendingBroadcasts3).set({ isDelivered: true }).where(
-        and7(
-          eq11(pendingBroadcasts3.recipientId, String(deliveryPersonId)),
-          eq11(pendingBroadcasts3.recipientType, "delivery"),
+        and9(
+          eq13(pendingBroadcasts3.recipientId, String(deliveryPersonId)),
+          eq13(pendingBroadcasts3.recipientType, "delivery"),
           inArray3(pendingBroadcasts3.id, ids)
         )
       );
@@ -15145,8 +15495,203 @@ var init_deliveryRoutes = __esm({
   }
 });
 
+// server/services/offerService.ts
+import { eq as eq8, and as and6, lte as lte2, gte as gte2, sql as sql6 } from "drizzle-orm";
+function calculateEffectivePrice(basePrice, offerPercentage) {
+  return Math.round(basePrice * (1 - offerPercentage / 100));
+}
+async function getActiveOfferForProduct(productId, atTime = /* @__PURE__ */ new Date()) {
+  const result = await db.query.productOffers.findFirst({
+    where: and6(
+      eq8(productOffers.productId, productId),
+      eq8(productOffers.isActive, true),
+      lte2(productOffers.validFrom, atTime),
+      gte2(productOffers.validUntil, atTime)
+    )
+  });
+  if (!result) return null;
+  return {
+    id: result.id,
+    productId: result.productId,
+    name: result.name,
+    promotionalPrice: result.promotionalPrice,
+    maxDiscountedQuantity: result.maxDiscountedQuantity,
+    maxOrderQuantity: result.maxOrderQuantity || void 0,
+    validFrom: result.validFrom,
+    validUntil: result.validUntil
+  };
+}
+async function calculateOfferPricing(productId, quantity, atTime = /* @__PURE__ */ new Date()) {
+  const product = await db.query.products.findFirst({
+    where: eq8(products.id, productId)
+  });
+  if (!product) {
+    throw new Error(`Product not found: ${productId}`);
+  }
+  const offer = await getActiveOfferForProduct(productId, atTime);
+  if (!offer) {
+    return null;
+  }
+  const effectivePrice = calculateEffectivePrice(
+    product.price,
+    product.offerPercentage || 0
+  );
+  const discountedQuantity = Math.min(quantity, offer.maxDiscountedQuantity);
+  const regularQuantity = quantity - discountedQuantity;
+  const discountedTotal = discountedQuantity * offer.promotionalPrice;
+  const regularTotal = regularQuantity * effectivePrice;
+  const lineTotal = discountedTotal + regularTotal;
+  const totalIfNoOffer = quantity * effectivePrice;
+  const lineDiscount = totalIfNoOffer - lineTotal;
+  const breakdown = regularQuantity > 0 ? `${discountedQuantity}\xD7\u20B9${offer.promotionalPrice / 100} + ${regularQuantity}\xD7\u20B9${effectivePrice / 100}` : `${discountedQuantity}\xD7\u20B9${offer.promotionalPrice / 100}`;
+  return {
+    offerId: offer.id,
+    productId,
+    originalPrice: product.price,
+    effectivePrice,
+    promotionalPrice: offer.promotionalPrice,
+    maxDiscountedQuantity: offer.maxDiscountedQuantity,
+    quantity,
+    discountedQuantity,
+    regularQuantity,
+    lineTotal,
+    lineDiscount,
+    breakdown
+  };
+}
+async function getOffers(status = "all", limit = 50, offset = 0) {
+  const now = /* @__PURE__ */ new Date();
+  let whereCondition = void 0;
+  if (status === "active") {
+    whereCondition = and6(
+      eq8(productOffers.isActive, true),
+      lte2(productOffers.validFrom, now),
+      gte2(productOffers.validUntil, now)
+    );
+  } else if (status === "expired") {
+    whereCondition = sql6`${productOffers.validUntil} < ${now}`;
+  } else if (status === "scheduled") {
+    whereCondition = sql6`${productOffers.validFrom} > ${now}`;
+  }
+  const query = db.query.productOffers.findMany({
+    where: whereCondition,
+    limit,
+    offset,
+    orderBy: (table) => [sql6`${table.createdAt} DESC`]
+  });
+  return await query;
+}
+async function validateOfferConfig(productId, promotionalPrice, maxDiscountedQuantity, validFrom, validUntil, isCreating = true, existingOfferId) {
+  const product = await db.query.products.findFirst({
+    where: eq8(products.id, productId)
+  });
+  if (!product) {
+    return { valid: false, error: `Product not found: ${productId}` };
+  }
+  if (promotionalPrice < 0) {
+    return { valid: false, error: "Promotional price cannot be negative" };
+  }
+  if (promotionalPrice >= product.price) {
+    return {
+      valid: false,
+      error: `Promotional price (\u20B9${promotionalPrice}) must be less than original price (\u20B9${product.price})`
+    };
+  }
+  if (maxDiscountedQuantity < 1) {
+    return { valid: false, error: "Max discounted quantity must be at least 1" };
+  }
+  if (validFrom >= validUntil) {
+    return {
+      valid: false,
+      error: "Valid from date must be before valid until date"
+    };
+  }
+  if (isCreating) {
+    const existingActive = await db.query.productOffers.findFirst({
+      where: and6(
+        eq8(productOffers.productId, productId),
+        eq8(productOffers.isActive, true)
+      )
+    });
+    if (existingActive) {
+      return {
+        valid: false,
+        error: `Product already has an active offer: ${existingActive.name}. Deactivate it first.`
+      };
+    }
+  } else if (existingOfferId) {
+    const existingActive = await db.query.productOffers.findFirst({
+      where: and6(
+        eq8(productOffers.productId, productId),
+        eq8(productOffers.isActive, true),
+        sql6`id != ${existingOfferId}`
+      )
+    });
+    if (existingActive) {
+      return {
+        valid: false,
+        error: `Another offer is already active for this product: ${existingActive.name}`
+      };
+    }
+  }
+  return { valid: true };
+}
+async function deactivateOffer(offerId) {
+  await db.update(productOffers).set({
+    isActive: false,
+    deactivatedAt: /* @__PURE__ */ new Date()
+  }).where(eq8(productOffers.id, offerId));
+}
+async function activateOffer(offerId) {
+  const offer = await db.query.productOffers.findFirst({
+    where: eq8(productOffers.id, offerId)
+  });
+  if (!offer) {
+    throw new Error(`Offer not found: ${offerId}`);
+  }
+  const validation = await validateOfferConfig(
+    offer.productId,
+    offer.promotionalPrice,
+    offer.maxDiscountedQuantity,
+    offer.validFrom,
+    offer.validUntil,
+    false,
+    offerId
+  );
+  if (!validation.valid) {
+    throw new Error(`Cannot activate offer: ${validation.error}`);
+  }
+  await db.update(productOffers).set({
+    isActive: true,
+    activatedAt: /* @__PURE__ */ new Date()
+  }).where(eq8(productOffers.id, offerId));
+}
+async function getOfferUsageStats(offerId) {
+  const stats = await db.select({
+    totalRedemptions: sql6`COUNT(*)`,
+    totalDiscountGiven: sql6`SUM(line_discount)`,
+    totalQuantitySold: sql6`SUM(ordered_quantity)`,
+    totalUnitsAtPromo: sql6`SUM(discounted_quantity)`,
+    avgOrderValue: sql6`AVG(line_total)`
+  }).from(offerUsages).where(eq8(offerUsages.offerId, offerId));
+  return stats[0] || {
+    totalRedemptions: 0,
+    totalDiscountGiven: 0,
+    totalQuantitySold: 0,
+    totalUnitsAtPromo: 0,
+    avgOrderValue: 0
+  };
+}
+var init_offerService = __esm({
+  "server/services/offerService.ts"() {
+    "use strict";
+    init_db();
+    init_schema();
+  }
+});
+
 // server/services/gpayVerificationService.ts
-import { eq as eq7, desc as desc2 } from "drizzle-orm";
+import { eq as eq9, desc as desc2 } from "drizzle-orm";
 var GPayVerificationService, gpayVerificationService;
 var init_gpayVerificationService = __esm({
   "server/services/gpayVerificationService.ts"() {
@@ -15167,7 +15712,7 @@ var init_gpayVerificationService = __esm({
         try {
           console.log(`[GPAY-VERIFY] Starting verification for Order#${orderId}, Phone: ${expectedPhone}, Amount: \u20B9${expectedAmount}`);
           const order = await db.query.orders.findFirst({
-            where: eq7(orders.id, orderId)
+            where: eq9(orders.id, orderId)
           });
           if (!order) {
             console.warn(`[GPAY-VERIFY] \u274C Order not found: ${orderId}`);
@@ -15410,7 +15955,7 @@ var init_gpayVerificationService = __esm({
       async getLastVerificationLog(orderId) {
         try {
           const log3 = await db.query.paymentVerificationLog.findFirst({
-            where: eq7(paymentVerificationLog.orderId, orderId),
+            where: eq9(paymentVerificationLog.orderId, orderId),
             orderBy: desc2(paymentVerificationLog.checkedAt)
           });
           return log3;
@@ -15426,7 +15971,7 @@ var init_gpayVerificationService = __esm({
 
 // server/routes/gpay-verification.ts
 import { Router } from "express";
-import { eq as eq8 } from "drizzle-orm";
+import { eq as eq10 } from "drizzle-orm";
 var router, gpay_verification_default;
 var init_gpay_verification = __esm({
   "server/routes/gpay-verification.ts"() {
@@ -15455,7 +16000,7 @@ var init_gpay_verification = __esm({
             paymentStatus: "confirmed",
             paymentVerifiedBy: "manual-check",
             gpayTransactionId: result.transactionId
-          }).where(eq8(orders.id, orderId));
+          }).where(eq10(orders.id, orderId));
           console.log(`\u2705 [GPAY-API] Order#${orderId} manually verified`);
           return res.json({
             success: true,
@@ -15482,7 +16027,7 @@ var init_gpay_verification = __esm({
       try {
         const { orderId } = req.params;
         const order = await db.query.orders.findFirst({
-          where: eq8(orders.id, orderId)
+          where: eq10(orders.id, orderId)
         });
         if (!order) {
           return res.status(404).json({
@@ -15577,7 +16122,7 @@ var init_gpay_verification = __esm({
       try {
         const { orderId } = req.params;
         const order = await db.query.orders.findFirst({
-          where: eq8(orders.id, orderId)
+          where: eq10(orders.id, orderId)
         });
         if (!order) {
           return res.status(404).json({
@@ -15601,7 +16146,7 @@ var init_gpay_verification = __esm({
             paymentStatus: "confirmed",
             paymentVerifiedBy: "manual-retry",
             gpayTransactionId: result.transactionId
-          }).where(eq8(orders.id, orderId));
+          }).where(eq10(orders.id, orderId));
           return res.json({
             success: true,
             message: "Payment verified on retry",
@@ -15610,7 +16155,7 @@ var init_gpay_verification = __esm({
         }
         await db.update(orders).set({
           verificationAttempts: (order.verificationAttempts || 0) + 1
-        }).where(eq8(orders.id, orderId));
+        }).where(eq10(orders.id, orderId));
         return res.status(400).json({
           success: false,
           message: `Verification failed: ${result.reason}`,
@@ -15786,7 +16331,7 @@ var evolutionGoService_exports = {};
 __export(evolutionGoService_exports, {
   sendEvolutionTextMessage: () => sendEvolutionTextMessage
 });
-import axios2 from "axios";
+import axios3 from "axios";
 async function sendEvolutionTextMessage(phone, text2) {
   try {
     const baseUrl = process.env.EVOLUTION_GO_BASE_URL;
@@ -15799,7 +16344,7 @@ async function sendEvolutionTextMessage(phone, text2) {
     const cleanPhone = phone.replace(/\D/g, "");
     const url = `${baseUrl.replace(/\/$/, "")}/message/sendText/${instance}`;
     console.log(`[EVOLUTION-GO] Sending message to ${cleanPhone}...`);
-    const response = await axios2.post(
+    const response = await axios3.post(
       url,
       {
         number: cleanPhone,
@@ -15842,8 +16387,8 @@ __export(routes_exports, {
   registerRoutes: () => registerRoutes
 });
 import { createServer } from "http";
-import { eq as eq9 } from "drizzle-orm";
-import axios3 from "axios";
+import { eq as eq11 } from "drizzle-orm";
+import axios4 from "axios";
 async function resolveRoadDistanceMultiplier() {
   let roadDistanceMultiplier = ROAD_DISTANCE_MULTIPLIER;
   try {
@@ -16093,6 +16638,8 @@ async function generateSubscriptionDeliveryLogs(subscription, plan, startDate, e
   }
 }
 async function registerRoutes(app2) {
+  registerCustomerOtpRoutes(app2);
+  registerCustomerMobilePush(app2);
   registerAdminRoutes(app2);
   registerPartnerRoutes(app2);
   registerDeliveryRoutes(app2);
@@ -16690,13 +17237,13 @@ async function registerRoutes(app2) {
       }
       const db2 = (await Promise.resolve().then(() => (init_db(), db_exports))).db;
       const userOrders = await db2.query.orders.findMany({
-        where: (o, { eq: eq11 }) => eq11(o.userId, user.id)
+        where: (o, { eq: eq13 }) => eq13(o.userId, user.id)
       });
       const deliveredOrders = userOrders.filter((order) => order.status === "delivered");
       const hasCompletedFirstOrder = deliveredOrders.length > 0;
       let pendingBonus = null;
       const referral = await db2.query.referrals.findFirst({
-        where: (r, { eq: eq11 }) => eq11(r.referredId, user.id)
+        where: (r, { eq: eq13 }) => eq13(r.referredId, user.id)
       });
       if (referral && referral.status === "pending" && hasCompletedFirstOrder) {
         const settings = await storage.getActiveReferralReward();
@@ -16710,10 +17257,10 @@ async function registerRoutes(app2) {
       let earnedReferralBonuses = 0;
       const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1e3);
       const recentBonusTransactions = await db2.query.walletTransactions.findMany({
-        where: (wt, { eq: eq11, and: andOp, gte: gte3 }) => andOp(
-          eq11(wt.userId, user.id),
-          eq11(wt.type, "referral_bonus"),
-          gte3(wt.createdAt, twentyFourHoursAgo)
+        where: (wt, { eq: eq13, and: andOp, gte: gte4 }) => andOp(
+          eq13(wt.userId, user.id),
+          eq13(wt.type, "referral_bonus"),
+          gte4(wt.createdAt, twentyFourHoursAgo)
         )
       });
       if (recentBonusTransactions.length > 0) {
@@ -16864,7 +17411,7 @@ async function registerRoutes(app2) {
         return res.status(400).json({ valid: false, message: "Invalid referral code" });
       }
       const firstReferrerOrder = await db.query.orders.findFirst({
-        where: (o, { and: and7, eq: eqOp }) => and7(
+        where: (o, { and: and9, eq: eqOp }) => and9(
           eqOp(o.userId, referrer.id),
           eqOp(o.status, "delivered")
         )
@@ -17328,6 +17875,96 @@ async function registerRoutes(app2) {
       res.status(500).json({ message: "Failed to fetch product" });
     }
   });
+  app2.get("/api/products/:productId/offer", async (req, res) => {
+    try {
+      const { productId } = req.params;
+      const product = await storage.getProductById(productId);
+      if (!product) {
+        return res.status(404).json({ message: "Product not found" });
+      }
+      const offer = await getActiveOfferForProduct(productId);
+      if (!offer) {
+        return res.json({ offer: null });
+      }
+      res.json({ offer });
+    } catch (error) {
+      console.error("Error fetching product offer:", error);
+      res.status(500).json({ message: "Failed to fetch product offer" });
+    }
+  });
+  app2.get("/api/products/with-offers", async (req, res) => {
+    try {
+      const categoryId = req.query.categoryId;
+      const includeOfferDetails = req.query.includeOfferDetails === "true";
+      let rawProducts = [];
+      if (categoryId) {
+        rawProducts = await storage.getProductsByCategoryId(categoryId);
+      } else {
+        rawProducts = await storage.getAllProducts();
+      }
+      const sizePatterns = ["\\(half\\)", "\\(full\\)", "\\(large\\)", "\\(medium\\)", "\\(small\\)", "\\(regular\\)", " half$", " full$", " large$", " medium$", " small$", " regular$"];
+      const parentProductsByBaseName = /* @__PURE__ */ new Map();
+      for (const p of rawProducts) {
+        if (p.hasVariants) {
+          const baseNameLower = p.name.toLowerCase().trim();
+          parentProductsByBaseName.set(baseNameLower, p);
+        }
+      }
+      const filteredProducts = rawProducts.filter((p) => {
+        if (!p.isAvailable) return false;
+        if (p.hasVariants) return true;
+        const nameLower = p.name.toLowerCase().trim();
+        for (const pattern of sizePatterns) {
+          const regex = new RegExp(pattern, "i");
+          if (regex.test(nameLower)) {
+            let baseNameLower = nameLower;
+            for (const pat of sizePatterns) {
+              baseNameLower = baseNameLower.replace(new RegExp(pat, "i"), "").trim();
+            }
+            let foundParent = null;
+            if (parentProductsByBaseName.has(baseNameLower)) {
+              foundParent = parentProductsByBaseName.get(baseNameLower);
+            } else {
+              for (const [parentBase, parentProd] of parentProductsByBaseName) {
+                let parentBaseClean = parentBase;
+                for (const pat of sizePatterns) {
+                  parentBaseClean = parentBaseClean.replace(new RegExp(pat, "i"), "").trim();
+                }
+                if (parentBaseClean === baseNameLower) {
+                  foundParent = parentProd;
+                  break;
+                }
+              }
+            }
+            if (foundParent && foundParent.id !== p.id) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
+      const productsWithOffers = await Promise.all(
+        filteredProducts.map(async (p) => {
+          const offer = await getActiveOfferForProduct(p.id);
+          const offerData = offer ? includeOfferDetails ? offer : {
+            id: offer.id,
+            name: offer.name,
+            promotionalPrice: offer.promotionalPrice,
+            maxDiscountedQuantity: offer.maxDiscountedQuantity,
+            validUntil: offer.validUntil
+          } : null;
+          return {
+            ...p,
+            offer: offerData
+          };
+        })
+      );
+      res.json({ products: productsWithOffers });
+    } catch (error) {
+      console.error("Error fetching products with offers:", error);
+      res.status(500).json({ message: "Failed to fetch products with offers" });
+    }
+  });
   app2.post("/api/orders/validate-preorder", async (req, res) => {
     try {
       const { chefId, deliverySlotId, deliveryDate } = req.body;
@@ -17419,6 +18056,9 @@ async function registerRoutes(app2) {
         addressArea: body.addressArea?.trim() || "",
         addressCity: body.addressCity?.trim() || "Mumbai",
         addressPincode: body.addressPincode?.trim() || "",
+        // 🆕 Customer coordinates (for accurate delivery calculations and admin map display)
+        customerLatitude: sanitizeNumber(body.customerLatitude),
+        customerLongitude: sanitizeNumber(body.customerLongitude),
         items: Array.isArray(body.items) ? body.items.map((i) => ({
           id: i.id,
           name: i.name,
@@ -17464,7 +18104,7 @@ async function registerRoutes(app2) {
         });
       }
       const chef = await db.query.chefs.findFirst({
-        where: (c, { eq: eq11 }) => eq11(c.id, sanitized.chefId)
+        where: (c, { eq: eq13 }) => eq13(c.id, sanitized.chefId)
       });
       if (!chef) {
         return res.status(404).json({
@@ -17591,17 +18231,33 @@ async function registerRoutes(app2) {
           appliedMultiplier: roadDistanceMultiplier
         });
         sanitized.deliveryFee = expectedDeliveryFee;
+        sanitized.distance = parseFloat(addressDistance.toFixed(2));
         const { getRoadAdjustedDistance: getAdjustedDist } = await Promise.resolve().then(() => (init_deliveryUtils(), deliveryUtils_exports));
         const adjustedDistance = getAdjustedDist(addressDistance, roadDistanceMultiplier);
-        const distanceForPayout = roadDistanceMultiplier === 1 ? addressDistance : adjustedDistance;
-        sanitized.distance = distanceForPayout.toFixed(2);
-        console.log(`[DISTANCE-ADJUSTED] Raw Haversine: ${addressDistance}km (exact), Multiplier: ${roadDistanceMultiplier}x, Adjusted: ${adjustedDistance}km (exact)`);
-        console.log(`[DISTANCE-ADJUSTED] Distance used for payout slab matching: ${distanceForPayout}km`);
+        sanitized.adjustedDistance = parseFloat(adjustedDistance.toFixed(2));
+        console.log(`[DISTANCE-STORAGE] Storing raw Haversine distance: ${addressDistance}km`);
+        console.log(`[DISTANCE-STORAGE] Storing adjusted distance: ${adjustedDistance}km (multiplier: ${roadDistanceMultiplier}x)`);
+        console.log(`[DISTANCE-CONFIG] Road multiplier setting: ${roadDistanceMultiplier}x (${roadDistanceMultiplier === 1 ? "DISABLED" : "ENABLED"})`);
+        console.log("%c\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557", "color: #00aa00;");
+        console.log("%c\u2551 [SERVER] DISTANCE CALCULATION & STORAGE            \u2551", "color: #00aa00; font-weight: bold;");
+        console.log("%c\u255A\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255D", "color: #00aa00;");
+        console.log("\u{1F4CD} RAW DISTANCE (Haversine formula):");
+        console.log(`   Chef Coordinates: lat=${chefLat.toFixed(4)}, lon=${chefLon.toFixed(4)}`);
+        console.log("%c\u{1F6E3}\uFE0F  ADJUSTED DISTANCE (with road multiplier):", "color: #ff8800; font-weight: bold;");
+        console.log(`   Raw Distance: ${addressDistance.toFixed(2)} km`);
+        console.log(`   Road Multiplier: ${roadDistanceMultiplier}x (${roadDistanceMultiplier === 1 ? "DISABLED - no adjustment" : "ENABLED"})`);
+        console.log(`   Formula: ${addressDistance.toFixed(2)} \xD7 ${roadDistanceMultiplier} = ${adjustedDistance.toFixed(2)} km`);
+        console.log(`   \u279C Final Adjusted: ${adjustedDistance.toFixed(2)} km`);
+        console.log("%c\u2705 SAVING TO DATABASE:", "color: #00cc00; font-weight: bold;");
+        console.log(`   orders.distance = ${addressDistance.toFixed(2)}`);
+        console.log(`   orders.adjusted_distance = ${adjustedDistance.toFixed(2)}`);
+        console.log("\u2501".repeat(50));
         const deliveryPartnerPayout = await storage.calculateDeliveryPartnerPayout(
-          distanceForPayout,
+          adjustedDistance,
           sanitized.addressPincode
           // Pass pincode for regional rate matching
         );
+        console.log(`[DELIVERY-CALC] Raw distance: ${addressDistance}km, Adjusted: ${adjustedDistance}km, Multiplier: ${roadDistanceMultiplier}x`);
         sanitized.deliveryPartnerPayout = deliveryPartnerPayout;
         console.log("[DELIVERY-PARTNER-PAYOUT] Calculated payout:", {
           distance: addressDistance.toFixed(2),
@@ -17789,6 +18445,12 @@ async function registerRoutes(app2) {
       if (sanitized.deliverySlotId === void 0) {
         delete sanitized.deliverySlotId;
       }
+      console.log("[ZOD-DEBUG] sanitized object before parsing:", {
+        adjustedDistance: sanitized.adjustedDistance,
+        adjustedDistanceType: typeof sanitized.adjustedDistance,
+        distance: sanitized.distance,
+        distanceType: typeof sanitized.distance
+      });
       const result = insertOrderSchema.safeParse(sanitized);
       if (!result.success) {
         console.error("\u274C Order validation failed:", result.error.flatten());
@@ -17868,6 +18530,12 @@ async function registerRoutes(app2) {
         // ✅ Set payment expiry (30 minutes from now) - CRITICAL for reliable expiry logic
         expiresAt: new Date(Date.now() + 30 * 60 * 1e3)
       };
+      console.log("[PAYLOAD-DEBUG] orderPayload distance fields:", {
+        distance: orderPayload.distance,
+        adjustedDistance: orderPayload.adjustedDistance,
+        distanceType: typeof orderPayload.distance,
+        adjustedDistanceType: typeof orderPayload.adjustedDistance
+      });
       console.log("\u{1F4E6} Creating order with userId:", userId, "accountCreated:", accountCreated);
       if (!orderPayload.chefId && orderPayload.items.length > 0) {
         const firstProduct = await storage.getProductById(orderPayload.items[0].id);
@@ -18066,15 +18734,15 @@ async function registerRoutes(app2) {
             } else {
               await db.transaction(async (tx) => {
                 const { deliveryTimeSlots: deliveryTimeSlots3, orders: orders3 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-                const { eq: eq11, and: and7, not, sql: sql7 } = await import("drizzle-orm");
-                const [lockedSlot] = await tx.select().from(deliveryTimeSlots3).where(eq11(deliveryTimeSlots3.id, orderPayload.deliverySlotId)).for("update");
+                const { eq: eq13, and: and9, not, sql: sql8 } = await import("drizzle-orm");
+                const [lockedSlot] = await tx.select().from(deliveryTimeSlots3).where(eq13(deliveryTimeSlots3.id, orderPayload.deliverySlotId)).for("update");
                 if (!lockedSlot || !lockedSlot.isActive) {
                   throw new Error("Invalid or inactive delivery slot.");
                 }
-                const [result2] = await tx.select({ count: sql7`count(*)` }).from(orders3).where(and7(
-                  eq11(orders3.deliveryDate, requestedDateStr),
-                  eq11(orders3.deliverySlotId, lockedSlot.id),
-                  not(eq11(orders3.status, "cancelled"))
+                const [result2] = await tx.select({ count: sql8`count(*)` }).from(orders3).where(and9(
+                  eq13(orders3.deliveryDate, requestedDateStr),
+                  eq13(orders3.deliverySlotId, lockedSlot.id),
+                  not(eq13(orders3.status, "cancelled"))
                 ));
                 if (result2.count >= lockedSlot.capacity) {
                   throw new Error("This delivery slot is fully booked. Please select another slot.");
@@ -18134,11 +18802,11 @@ async function registerRoutes(app2) {
             console.log(`\u{1F50D} [REFERRAL-COMPLETION] Looking for pending referral for userId: ${userId}`);
             const { db: database } = await Promise.resolve().then(() => (init_db(), db_exports));
             const { referrals: referralsTable } = await Promise.resolve().then(() => (init_db(), db_exports));
-            const { eq: eq11, and: and7 } = await import("drizzle-orm");
+            const { eq: eq13, and: and9 } = await import("drizzle-orm");
             const pendingReferral = await database.query.referrals.findFirst({
-              where: (r, { eq: eq12, and: and8 }) => and8(
-                eq12(r.referredId, userId),
-                eq12(r.status, "pending")
+              where: (r, { eq: eq14, and: and10 }) => and10(
+                eq14(r.referredId, userId),
+                eq14(r.status, "pending")
               )
             });
             console.log(`\u{1F4CA} [REFERRAL-COMPLETION] Pending referral lookup:`, {
@@ -18150,13 +18818,13 @@ async function registerRoutes(app2) {
               console.log(`\u2705 [REFERRAL-COMPLETION] Found pending referral, completing...`);
               await database.transaction(async (tx) => {
                 const referredUser = await tx.query.users.findFirst({
-                  where: (u, { eq: eq12 }) => eq12(u.id, userId)
+                  where: (u, { eq: eq14 }) => eq14(u.id, userId)
                 });
                 await tx.update(referralsTable).set({
                   status: "completed",
                   referredOrderCompleted: true,
                   completedAt: /* @__PURE__ */ new Date()
-                }).where(eq11(referralsTable.id, pendingReferral.id));
+                }).where(eq13(referralsTable.id, pendingReferral.id));
                 await storage.createWalletTransaction({
                   userId: pendingReferral.referrerId,
                   amount: pendingReferral.referrerBonus,
@@ -18523,7 +19191,7 @@ ${itemsText}
           } else if (order.email) {
             console.log(`\u{1F4E7} Subscription email disabled. Order confirmation skipped for ${order.email}`);
           }
-          await db.update(orders2).set({ userId: user.id }).where(eq9(orders2.id, id));
+          await db.update(orders2).set({ userId: user.id }).where(eq11(orders2.id, id));
           order.userId = user.id;
           accessToken = generateAccessToken2(user);
           refreshToken = generateRefreshToken2(user);
@@ -18534,10 +19202,10 @@ ${itemsText}
             hasReferralCode: !!order.referralCode,
             referralCode: order.referralCode || "NULL"
           });
-          const userOrderCount = await db.select().from(orders2).where(eq9(orders2.userId, user.id)).then((rows) => rows.length);
+          const userOrderCount = await db.select().from(orders2).where(eq11(orders2.userId, user.id)).then((rows) => rows.length);
           const isFirstLoginAfterAdminCreation = userOrderCount === 0 && user.createdAt && Date.now() - new Date(user.createdAt).getTime() < 36e5;
           console.log(`[DROPDOWN USER] User order count: ${userOrderCount}, isFirstLogin: ${isFirstLoginAfterAdminCreation}`);
-          await db.update(orders2).set({ userId: user.id }).where(eq9(orders2.id, id));
+          await db.update(orders2).set({ userId: user.id }).where(eq11(orders2.id, id));
           order.userId = user.id;
           accessToken = generateAccessToken2(user);
           refreshToken = generateRefreshToken2(user);
@@ -18790,7 +19458,7 @@ Please accept and start preparation.`;
         });
       }
       const txResult = await db.transaction(async (tx) => {
-        const [existing] = await tx.select().from(orders2).where(eq9(orders2.id, id)).limit(1);
+        const [existing] = await tx.select().from(orders2).where(eq11(orders2.id, id)).limit(1);
         if (!existing) return null;
         const prevAssignedTo2 = existing.assignedTo;
         const [updatedOrder2] = await tx.update(orders2).set({
@@ -18799,9 +19467,9 @@ Please accept and start preparation.`;
           assignedAt: null,
           deliveryPersonName: null,
           deliveryPersonPhone: null
-        }).where(eq9(orders2.id, id)).returning();
+        }).where(eq11(orders2.id, id)).returning();
         if (prevAssignedTo2) {
-          await tx.update(deliveryPersonnel2).set({ status: "available" }).where(eq9(deliveryPersonnel2.id, prevAssignedTo2));
+          await tx.update(deliveryPersonnel2).set({ status: "available" }).where(eq11(deliveryPersonnel2.id, prevAssignedTo2));
         }
         return { updatedOrder: updatedOrder2, prevAssignedTo: prevAssignedTo2 };
       });
@@ -18925,7 +19593,7 @@ Please accept and start preparation.`;
     try {
       const { id } = req.params;
       console.log(`[PENDING-CHECKOUT] Cancelling checkout: ${id}`);
-      const updatedOrders = await db.update(orders2).set({ status: "cancelled" }).where(eq9(orders2.pendingCheckoutId, id)).returning();
+      const updatedOrders = await db.update(orders2).set({ status: "cancelled" }).where(eq11(orders2.pendingCheckoutId, id)).returning();
       if (updatedOrders.length > 0) {
         console.log(`[PENDING-CHECKOUT] \u2705 Associated order ${updatedOrders[0].id} also cancelled.`);
       }
@@ -19002,14 +19670,14 @@ Please accept and start preparation.`;
                 Number(orderData.customerLongitude)
               );
               const roadDistanceMultiplier = await resolveRoadDistanceMultiplier();
+              orderData.distance = parseFloat(addressDistance.toFixed(2));
               const adjustedDistance = getRoadAdjustedDistance(addressDistance, roadDistanceMultiplier);
-              const distanceForPayout = roadDistanceMultiplier === 1 ? addressDistance : adjustedDistance;
-              orderData.distance = distanceForPayout.toFixed(2);
+              orderData.adjustedDistance = parseFloat(adjustedDistance.toFixed(2));
               orderData.deliveryPartnerPayout = await storage.calculateDeliveryPartnerPayout(
-                distanceForPayout,
+                adjustedDistance,
                 orderData.addressPincode
               );
-              console.log(`[PENDING-CHECKOUT] Computed order distance: ${orderData.distance}km, payout: \u20B9${orderData.deliveryPartnerPayout}`);
+              console.log(`[PENDING-CHECKOUT] Computed order distance: raw=${orderData.distance}km, adjusted=${orderData.adjustedDistance}km, payout: \u20B9${orderData.deliveryPartnerPayout}`);
             }
           }
         } catch (err) {
@@ -20657,10 +21325,10 @@ Please accept and start preparation.`;
       const updates = req.body;
       const operations = Object.entries(updates).map(async ([key, value]) => {
         const existing = await db.query.adminSettings.findFirst({
-          where: eq9(adminSettings2.key, key)
+          where: eq11(adminSettings2.key, key)
         });
         if (existing) {
-          await db.update(adminSettings2).set({ value: String(value), updatedAt: /* @__PURE__ */ new Date() }).where(eq9(adminSettings2.key, key));
+          await db.update(adminSettings2).set({ value: String(value), updatedAt: /* @__PURE__ */ new Date() }).where(eq11(adminSettings2.key, key));
         } else {
           await db.insert(adminSettings2).values({
             key,
@@ -20717,7 +21385,7 @@ Please accept and start preparation.`;
   app2.get("/api/wallet-settings", async (req, res) => {
     try {
       const walletSetting = await db.query.walletSettings.findFirst({
-        where: (ws, { eq: eq11 }) => eq11(ws.isActive, true)
+        where: (ws, { eq: eq13 }) => eq13(ws.isActive, true)
       });
       const defaultWallet = {
         maxUsagePerOrder: 0,
@@ -21054,7 +21722,7 @@ Please accept and start preparation.`;
       console.log(`[GEOCODE] Attempting to geocode: "${query}"`);
       const geocodeQuery = async (searchQuery) => {
         try {
-          const response = await axios3.get("https://nominatim.openstreetmap.org/search", {
+          const response = await axios4.get("https://nominatim.openstreetmap.org/search", {
             params: {
               q: searchQuery,
               format: "json",
@@ -21332,7 +22000,7 @@ Please accept and start preparation.`;
       console.log(`[PINCODE-VALIDATION] Pincode ${pincodeStr} not found in admin-configured pincodes, falling back to geocoding...`);
       const query = `${pincodeStr}, Mumbai, India`;
       try {
-        const response = await axios3.get("https://nominatim.openstreetmap.org/search", {
+        const response = await axios4.get("https://nominatim.openstreetmap.org/search", {
           params: {
             q: query,
             format: "json",
@@ -21433,7 +22101,7 @@ Please accept and start preparation.`;
           const addressParts = [building, street, area, pincode, "Mumbai", "India"].filter(Boolean);
           const fullAddress = addressParts.join(", ");
           console.log(`[GEOCODE-FULL] 1. Requesting Google API: "${fullAddress}"`);
-          let response = await axios3.get("https://maps.googleapis.com/maps/api/geocode/json", {
+          let response = await axios4.get("https://maps.googleapis.com/maps/api/geocode/json", {
             params: {
               address: fullAddress,
               key: apiKey
@@ -21446,7 +22114,7 @@ Please accept and start preparation.`;
             const fallbackParts = [street, area, pincode, "Mumbai", "India"].filter(Boolean);
             const fallbackAddress = fallbackParts.join(", ");
             console.log(`\u26A0\uFE0F [GEOCODE-FULL] Google API returned ${status} for full address. Trying fallback without building detail: "${fallbackAddress}"`);
-            response = await axios3.get("https://maps.googleapis.com/maps/api/geocode/json", {
+            response = await axios4.get("https://maps.googleapis.com/maps/api/geocode/json", {
               params: {
                 address: fallbackAddress,
                 key: apiKey
@@ -21497,7 +22165,7 @@ Please accept and start preparation.`;
           const addressParts = [building, street, area, pincode, "Mumbai", "India"].filter(Boolean);
           const textQuery = addressParts.join(", ");
           console.log(`[GEOCODE-FULL] 2. Trying Google Places New API Fallback: "${textQuery}"`);
-          let response = await axios3.post(
+          let response = await axios4.post(
             "https://places.googleapis.com/v1/places:searchText",
             { textQuery },
             {
@@ -21514,7 +22182,7 @@ Please accept and start preparation.`;
             const fallbackParts = [street, area, pincode, "Mumbai", "India"].filter(Boolean);
             const fallbackQuery = fallbackParts.join(", ");
             console.log(`\u26A0\uFE0F [GEOCODE-FULL] Google Places returned no results for textQuery. Trying fallback query without building detail: "${fallbackQuery}"`);
-            response = await axios3.post(
+            response = await axios4.post(
               "https://places.googleapis.com/v1/places:searchText",
               { textQuery: fallbackQuery },
               {
@@ -21551,7 +22219,7 @@ Please accept and start preparation.`;
       };
       const tryGeocode = async (query) => {
         try {
-          const response = await axios3.get("https://nominatim.openstreetmap.org/search", {
+          const response = await axios4.get("https://nominatim.openstreetmap.org/search", {
             params: {
               q: query,
               format: "json",
@@ -21846,14 +22514,14 @@ Please accept and start preparation.`;
       console.log("[PUSH-SUBSCRIBE] \u2705 Validation passed, importing db...");
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { pushSubscriptions: pushSubscriptions2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq11, and: and7 } = await import("drizzle-orm");
+      const { eq: eq13, and: and9 } = await import("drizzle-orm");
       console.log("[PUSH-SUBSCRIBE] \u2705 Modules imported, checking for existing subscription...");
       let existing;
       try {
         existing = await db2.select().from(pushSubscriptions2).where(
-          and7(
-            eq11(pushSubscriptions2.userId, userId),
-            eq11(pushSubscriptions2.userType, userType)
+          and9(
+            eq13(pushSubscriptions2.userId, userId),
+            eq13(pushSubscriptions2.userType, userType)
           )
         ).limit(1);
         console.log(`[PUSH-SUBSCRIBE] \u2705 DB query for existing subscription completed: ${existing.length} found`);
@@ -21868,7 +22536,7 @@ Please accept and start preparation.`;
             subscription,
             isActive: true,
             lastActivatedAt: /* @__PURE__ */ new Date()
-          }).where(eq11(pushSubscriptions2.id, existing[0].id));
+          }).where(eq13(pushSubscriptions2.id, existing[0].id));
           console.log(`\u2705 [PUSH-SUBSCRIBE] Push subscription updated for ${userType} ${userId}`);
         } catch (updateError) {
           console.error("[PUSH-SUBSCRIBE] \u274C Update failed:", updateError.message, updateError.stack);
@@ -21926,11 +22594,11 @@ Please accept and start preparation.`;
       }
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { pushSubscriptions: pushSubscriptions2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq11, and: and7 } = await import("drizzle-orm");
+      const { eq: eq13, and: and9 } = await import("drizzle-orm");
       await db2.update(pushSubscriptions2).set({ isActive: false }).where(
-        and7(
-          eq11(pushSubscriptions2.userId, userId),
-          eq11(pushSubscriptions2.userType, userType)
+        and9(
+          eq13(pushSubscriptions2.userId, userId),
+          eq13(pushSubscriptions2.userType, userType)
         )
       );
       console.log(`\u{1F5D1}\uFE0F Push subscriptions removed for ${userType} ${userId}`);
@@ -21951,14 +22619,14 @@ Please accept and start preparation.`;
       const { sendPushToAllAdmins: sendPushToAllAdmins2, isPushConfiguredAsync: isPushConfiguredAsync2, getVapidPublicKeyAsync: getVapidPublicKeyAsync2 } = await Promise.resolve().then(() => (init_pushService(), pushService_exports));
       const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
       const { pushSubscriptions: pushSubscriptions2 } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-      const { eq: eq11, and: and7 } = await import("drizzle-orm");
+      const { eq: eq13, and: and9 } = await import("drizzle-orm");
       const configured = await isPushConfiguredAsync2();
       const publicKey = await getVapidPublicKeyAsync2();
       const activeSubs = await db2.select({
         id: pushSubscriptions2.id,
         userType: pushSubscriptions2.userType,
         endpointPrefix: pushSubscriptions2.subscription
-      }).from(pushSubscriptions2).where(and7(eq11(pushSubscriptions2.userType, "admin"), eq11(pushSubscriptions2.isActive, true)));
+      }).from(pushSubscriptions2).where(and9(eq13(pushSubscriptions2.userType, "admin"), eq13(pushSubscriptions2.isActive, true)));
       if (!configured) {
         return res.json({
           configured: false,
@@ -22024,12 +22692,12 @@ Please accept and start preparation.`;
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({ success: false, message: "Please enter a valid email address." });
       }
-      const existing = await db.select().from(newsletterSubscribers2).where(eq9(newsletterSubscribers2.email, email.toLowerCase().trim())).limit(1);
+      const existing = await db.select().from(newsletterSubscribers2).where(eq11(newsletterSubscribers2.email, email.toLowerCase().trim())).limit(1);
       if (existing.length > 0) {
         if (existing[0].isActive) {
           return res.json({ success: true, message: "You're already subscribed!" });
         }
-        await db.update(newsletterSubscribers2).set({ isActive: true, unsubscribedAt: null }).where(eq9(newsletterSubscribers2.email, email.toLowerCase().trim()));
+        await db.update(newsletterSubscribers2).set({ isActive: true, unsubscribedAt: null }).where(eq11(newsletterSubscribers2.email, email.toLowerCase().trim()));
         return res.json({ success: true, message: "Welcome back! You've been re-subscribed." });
       }
       await db.insert(newsletterSubscribers2).values({
@@ -22121,6 +22789,369 @@ If you received this, WhatsApp integration is working! \u2705
       }
     }
   }, 60 * 1e3);
+  app2.post("/api/admin/offers", requireAdmin(), async (req, res) => {
+    try {
+      const {
+        productId,
+        name,
+        description,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        maxOrderQuantity,
+        validFrom,
+        validUntil,
+        isActive,
+        notes
+      } = req.body;
+      console.log("\u2705 [ADMIN/OFFERS CREATE] Raw request body:", JSON.stringify(req.body, null, 2));
+      console.log("\u2705 [ADMIN/OFFERS CREATE] Destructured isActive:", { isActive, type: typeof isActive });
+      if (!productId || !name || promotionalPrice === void 0 || maxDiscountedQuantity === void 0) {
+        console.error("\u274C [ADMIN/OFFERS CREATE] Missing fields");
+        return res.status(400).json({
+          message: "Missing required fields: productId, name, promotionalPrice, maxDiscountedQuantity"
+        });
+      }
+      const validation = await validateOfferConfig(
+        productId,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        new Date(validFrom),
+        new Date(validUntil),
+        true
+        // isCreating
+      );
+      if (!validation.valid) {
+        return res.status(400).json({ message: validation.error });
+      }
+      let isActiveBoolean = false;
+      if (isActive === true || isActive === "true" || isActive === 1 || isActive === "1") {
+        isActiveBoolean = true;
+      }
+      console.log("\u{1F527} [ADMIN/OFFERS CREATE] Converting isActive:", {
+        input: isActive,
+        inputType: typeof isActive,
+        output: isActiveBoolean,
+        willSave: isActiveBoolean ? "TRUE \u2705" : "FALSE \u274C"
+      });
+      const result = await db.insert(productOffers).values({
+        productId,
+        name,
+        description: description || null,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        maxOrderQuantity: maxOrderQuantity || null,
+        validFrom: new Date(validFrom),
+        validUntil: new Date(validUntil),
+        isActive: isActiveBoolean,
+        // Use converted boolean
+        createdByAdminId: req.user?.id,
+        notes: notes || null
+      }).returning();
+      console.log("\u2705 [ADMIN/OFFERS CREATE] Offer created:", {
+        id: result[0]?.id,
+        promotionalPrice: result[0]?.promotional_price || result[0]?.promotionalPrice,
+        isActive: result[0]?.is_active !== void 0 ? result[0]?.is_active : result[0]?.isActive,
+        rawData: { promotionalPrice, isActive, isActiveType: typeof isActive }
+      });
+      res.json({
+        success: true,
+        message: "Offer created successfully",
+        offer: result[0]
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS CREATE]", error.message);
+      res.status(500).json({ message: error.message || "Failed to create offer" });
+    }
+  });
+  function convertOfferToCamelCase(offer) {
+    if (!offer) return offer;
+    return {
+      id: offer.id,
+      productId: offer.product_id ?? offer.productId,
+      name: offer.name,
+      description: offer.description,
+      promotionalPrice: offer.promotional_price ?? offer.promotionalPrice,
+      maxDiscountedQuantity: offer.max_discounted_quantity ?? offer.maxDiscountedQuantity,
+      maxOrderQuantity: offer.max_order_quantity ?? offer.maxOrderQuantity,
+      validFrom: offer.valid_from ?? offer.validFrom,
+      validUntil: offer.valid_until ?? offer.validUntil,
+      isActive: offer.is_active ?? offer.isActive,
+      maxRedemptions: offer.max_redemptions ?? offer.maxRedemptions,
+      redemptionCount: offer.redemption_count ?? offer.redemptionCount,
+      createdAt: offer.created_at ?? offer.createdAt,
+      updatedAt: offer.updated_at ?? offer.updatedAt,
+      activatedAt: offer.activated_at ?? offer.activatedAt,
+      deactivatedAt: offer.deactivated_at ?? offer.deactivatedAt,
+      createdByAdminId: offer.created_by_admin_id ?? offer.createdByAdminId,
+      notes: offer.notes
+    };
+  }
+  app2.get("/api/admin/offers", requireAdmin(), async (req, res) => {
+    try {
+      const { status = "all", limit = "50", offset = "0" } = req.query;
+      const offers = await getOffers(
+        status,
+        parseInt(limit),
+        parseInt(offset)
+      );
+      const enriched = await Promise.all(
+        offers.map(async (offer) => {
+          const convertedOffer = convertOfferToCamelCase(offer);
+          const product = await db.query.products.findFirst({
+            where: (p, { eq: eq13 }) => eq13(p.id, convertedOffer.productId)
+          });
+          return {
+            ...convertedOffer,
+            productName: product?.name,
+            productPrice: product?.price,
+            productOfferPercentage: product?.offerPercentage
+          };
+        })
+      );
+      res.json({
+        success: true,
+        offers: enriched
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS LIST]", error);
+      res.status(500).json({ message: error.message || "Failed to fetch offers" });
+    }
+  });
+  app2.get("/api/admin/offers/:offerId", requireAdmin(), async (req, res) => {
+    try {
+      const { offerId } = req.params;
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq: eq13 }) => eq13(o.id, offerId)
+      });
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+      const product = await db.query.products.findFirst({
+        where: (p, { eq: eq13 }) => eq13(p.id, offer.productId)
+      });
+      const stats = await getOfferUsageStats(offerId);
+      res.json({
+        success: true,
+        offer,
+        product,
+        stats
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS GET]", error);
+      res.status(500).json({ message: error.message || "Failed to fetch offer" });
+    }
+  });
+  app2.put("/api/admin/offers/:offerId", requireAdmin(), async (req, res) => {
+    try {
+      const { offerId } = req.params;
+      const {
+        name,
+        description,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        maxOrderQuantity,
+        validUntil,
+        notes
+      } = req.body;
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq: eq13 }) => eq13(o.id, offerId)
+      });
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+      const convertedOffer = convertOfferToCamelCase(offer);
+      if (convertedOffer.isActive) {
+        return res.status(400).json({
+          message: "Cannot edit active offers. Deactivate first."
+        });
+      }
+      if (promotionalPrice !== void 0 || maxDiscountedQuantity !== void 0 || validUntil) {
+        const validation = await validateOfferConfig(
+          convertedOffer.productId,
+          promotionalPrice ?? convertedOffer.promotionalPrice,
+          maxDiscountedQuantity ?? convertedOffer.maxDiscountedQuantity,
+          convertedOffer.validFrom,
+          validUntil ? new Date(validUntil) : convertedOffer.validUntil,
+          false,
+          // isCreating
+          offerId
+        );
+        if (!validation.valid) {
+          return res.status(400).json({ message: validation.error });
+        }
+      }
+      const result = await db.update(productOffers).set({
+        name: name ?? convertedOffer.name,
+        description: description ?? convertedOffer.description,
+        promotionalPrice: promotionalPrice ?? convertedOffer.promotionalPrice,
+        maxDiscountedQuantity: maxDiscountedQuantity ?? convertedOffer.maxDiscountedQuantity,
+        maxOrderQuantity: maxOrderQuantity ?? convertedOffer.maxOrderQuantity,
+        validUntil: validUntil ? new Date(validUntil) : convertedOffer.validUntil,
+        notes: notes ?? convertedOffer.notes,
+        updatedAt: /* @__PURE__ */ new Date()
+      }).where(eq11(productOffers.id, offerId)).returning();
+      const updatedOffer = convertOfferToCamelCase(result[0]);
+      res.json({
+        success: true,
+        message: "Offer updated successfully",
+        offer: updatedOffer
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS UPDATE]", error);
+      res.status(500).json({ message: error.message || "Failed to update offer" });
+    }
+  });
+  app2.post("/api/admin/offers/:offerId/activate", requireAdmin(), async (req, res) => {
+    try {
+      const { offerId } = req.params;
+      await activateOffer(offerId);
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq: eq13 }) => eq13(o.id, offerId)
+      });
+      res.json({
+        success: true,
+        message: "Offer activated successfully",
+        offer
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS ACTIVATE]", error);
+      res.status(400).json({ message: error.message || "Failed to activate offer" });
+    }
+  });
+  app2.post("/api/admin/offers/:offerId/deactivate", requireAdmin(), async (req, res) => {
+    try {
+      const { offerId } = req.params;
+      await deactivateOffer(offerId);
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq: eq13 }) => eq13(o.id, offerId)
+      });
+      res.json({
+        success: true,
+        message: "Offer deactivated successfully",
+        offer
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS DEACTIVATE]", error);
+      res.status(500).json({ message: error.message || "Failed to deactivate offer" });
+    }
+  });
+  app2.delete("/api/admin/offers/:offerId", requireAdmin(), async (req, res) => {
+    try {
+      const { offerId } = req.params;
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq: eq13 }) => eq13(o.id, offerId)
+      });
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+      if (offer.isActive) {
+        return res.status(400).json({ message: "Cannot delete active offers" });
+      }
+      if (offer.redemptionCount > 0) {
+        return res.status(400).json({
+          message: `Cannot delete offer that has been used (${offer.redemptionCount} redemptions)`
+        });
+      }
+      await db.delete(productOffers).where(eq11(productOffers.id, offerId));
+      res.json({
+        success: true,
+        message: "Offer deleted successfully"
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS DELETE]", error);
+      res.status(500).json({ message: error.message || "Failed to delete offer" });
+    }
+  });
+  app2.get("/api/admin/products", requireAdmin(), async (req, res) => {
+    try {
+      console.log("\u{1F50D} [ADMIN/PRODUCTS] Fetching all products...");
+      const allProducts = await db.query.products.findMany({
+        orderBy: (p) => [p.name]
+      });
+      console.log("\u2705 [ADMIN/PRODUCTS] Database query executed, found:", allProducts.length, "products");
+      if (allProducts.length === 0) {
+        console.warn("\u26A0\uFE0F [ADMIN/PRODUCTS] No products found in database!");
+        return res.json({
+          success: true,
+          products: []
+        });
+      }
+      console.log("\u{1F4E6} First product:", allProducts[0]);
+      const enriched = await Promise.all(
+        allProducts.map(async (product) => {
+          try {
+            const activeOffer = await getActiveOfferForProduct(product.id);
+            return {
+              id: product.id,
+              name: product.name,
+              price: product.price,
+              hotelPrice: product.hotelPrice,
+              offerPercentage: product.offerPercentage,
+              chefId: product.chefId,
+              categoryId: product.categoryId,
+              effectivePrice: Math.round(product.price * (1 - (product.offerPercentage || 0) / 100)),
+              hasActiveOffer: !!activeOffer,
+              activeOffer
+            };
+          } catch (err) {
+            console.error(`\u26A0\uFE0F Error enriching product ${product.id}:`, err.message);
+            return {
+              id: product.id,
+              name: product.name,
+              price: product.price,
+              hotelPrice: product.hotelPrice,
+              offerPercentage: product.offerPercentage,
+              chefId: product.chefId,
+              categoryId: product.categoryId,
+              effectivePrice: Math.round(product.price * (1 - (product.offerPercentage || 0) / 100)),
+              hasActiveOffer: false,
+              activeOffer: null
+            };
+          }
+        })
+      );
+      console.log("\u2705 [ADMIN/PRODUCTS] Enriched", enriched.length, "products");
+      res.json({
+        success: true,
+        products: enriched
+      });
+    } catch (error) {
+      console.error("[ADMIN/PRODUCTS] Error:", error.message, error.stack);
+      res.status(500).json({ message: error.message || "Failed to fetch products" });
+    }
+  });
+  app2.post("/api/admin/offers/:offerId/pricing-preview", requireAdmin(), async (req, res) => {
+    try {
+      const { offerId } = req.params;
+      const { quantity: previewQuantity = 10 } = req.body;
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq: eq13 }) => eq13(o.id, offerId)
+      });
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+      const preview = [];
+      for (let qty = 1; qty <= previewQuantity; qty++) {
+        const calculation = await calculateOfferPricing(
+          offer.productId,
+          qty
+        );
+        if (calculation) {
+          preview.push({
+            qty,
+            ...calculation
+          });
+        }
+      }
+      res.json({
+        success: true,
+        preview
+      });
+    } catch (error) {
+      console.error("[ADMIN/OFFERS PREVIEW]", error);
+      res.status(500).json({ message: error.message || "Failed to generate preview" });
+    }
+  });
   return httpServer;
 }
 var DEFAULT_DELIVERY_TIME, WEEKDAY_NAMES, PAYMENT_INITIATED_ADMIN_NOTIFY_TTL_MS, paymentInitiatedAdminNotifications, rateLimitStore, REFERRAL_RATE_LIMIT, SEND_SUBSCRIPTION_EMAILS, SUBSCRIPTION_STATUS, DELIVERY_LOG_STATUS;
@@ -22131,8 +23162,11 @@ var init_routes = __esm({
     init_cache();
     init_schema();
     init_adminRoutes();
+    init_customerOtpRoutes();
+    init_customerMobilePush();
     init_partnerRoutes();
     init_deliveryRoutes();
+    init_offerService();
     init_gpay_verification();
     init_websocket();
     init_userAuth();
@@ -22259,7 +23293,7 @@ var init_vite_config = __esm({
         }
       },
       server: {
-        host: "0.0.0.0",
+        host: "localhost",
         port: 5173,
         fs: {
           strict: false
@@ -22268,7 +23302,7 @@ var init_vite_config = __esm({
         middlewareMode: false,
         proxy: {
           "/api": {
-            target: process.env.VITE_API_URL || "http://localhost:5000",
+            target: process.env.VITE_API_URL || "http://localhost:5001",
             changeOrigin: true,
             secure: false
           }
@@ -22456,16 +23490,16 @@ __export(cronJobs_exports, {
   updateNextDeliveryDates: () => updateNextDeliveryDates,
   verifyPendingGPayPayments: () => verifyPendingGPayPayments
 });
-import { eq as eq10 } from "drizzle-orm";
+import { eq as eq12 } from "drizzle-orm";
 async function verifyPendingGPayPayments() {
   try {
     console.log("[GPAY-POLLING] Starting Google Pay payment verification...");
     const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1e3);
     const pendingOrders = await db.query.orders.findMany({
-      where: (o, { and: and7, eq: eq11, gte: gte3, isNull: isNull4, lte: lte2, lt: lt2 }) => and7(
-        eq11(o.paymentStatus, "pending"),
-        eq11(o.paymentSource, "google-pay"),
-        gte3(o.createdAt, fifteenMinutesAgo),
+      where: (o, { and: and9, eq: eq13, gte: gte4, isNull: isNull4, lte: lte3, lt: lt2 }) => and9(
+        eq13(o.paymentStatus, "pending"),
+        eq13(o.paymentSource, "google-pay"),
+        gte4(o.createdAt, fifteenMinutesAgo),
         isNull4(o.paymentVerifiedBy)
       )
     });
@@ -22492,10 +23526,10 @@ async function verifyPendingGPayPayments() {
             phoneMatch: true,
             amountMatch: true,
             referenceMatch: true
-          }).where(eq10(orders.id, order.id));
+          }).where(eq12(orders.id, order.id));
           try {
             const existingUser = await db.query.users.findFirst({
-              where: (u, { eq: eq11 }) => eq11(u.phone, order.phone)
+              where: (u, { eq: eq13 }) => eq13(u.phone, order.phone)
             });
             if (!existingUser) {
               console.log(`[GPAY-POLLING] \u{1F464} Creating account for new user: ${order.phone}`);
@@ -22527,7 +23561,7 @@ async function verifyPendingGPayPayments() {
           console.log(`[GPAY-POLLING] \u274C Verification failed: ${result.reason}`);
           await db.update(orders).set({
             verificationAttempts: (order.verificationAttempts || 0) + 1
-          }).where(eq10(orders.id, order.id));
+          }).where(eq12(orders.id, order.id));
           failedCount++;
         }
       } catch (error) {
@@ -22571,10 +23605,10 @@ async function autoResumeSubscriptions() {
   try {
     const now = /* @__PURE__ */ new Date();
     const pausedSubscriptions = await db.query.subscriptions.findMany({
-      where: (s, { and: and7, eq: eq11, lte: lte2, isNotNull: isNotNull2 }) => and7(
-        eq11(s.status, "paused"),
+      where: (s, { and: and9, eq: eq13, lte: lte3, isNotNull: isNotNull2 }) => and9(
+        eq13(s.status, "paused"),
         isNotNull2(s.pauseResumeDate),
-        lte2(s.pauseResumeDate, now)
+        lte3(s.pauseResumeDate, now)
       )
     });
     for (const subscription of pausedSubscriptions) {
@@ -22583,7 +23617,7 @@ async function autoResumeSubscriptions() {
         pauseStartDate: null,
         pauseResumeDate: null,
         updatedAt: now
-      }).where(eq10(subscriptions.id, subscription.id));
+      }).where(eq12(subscriptions.id, subscription.id));
       console.log(`\u25B6\uFE0F Auto-resumed subscription ${subscription.id} (scheduled for ${subscription.pauseResumeDate})`);
       try {
         const { broadcastSubscriptionUpdate: broadcastSubscriptionUpdate3 } = await Promise.resolve().then(() => (init_websocket(), websocket_exports));
@@ -22607,9 +23641,9 @@ async function generateDailyDeliveryLogs() {
     const today = /* @__PURE__ */ new Date();
     today.setHours(0, 0, 0, 0);
     const allSubscriptions = await db.query.subscriptions.findMany({
-      where: (s, { and: and7, eq: eq11 }) => and7(
-        eq11(s.status, "active"),
-        eq11(s.isPaid, true)
+      where: (s, { and: and9, eq: eq13 }) => and9(
+        eq13(s.status, "active"),
+        eq13(s.isPaid, true)
       )
     });
     let logsCreated = 0;
@@ -22651,10 +23685,10 @@ async function updateNextDeliveryDates() {
     const today = /* @__PURE__ */ new Date();
     today.setHours(0, 0, 0, 0);
     const subscriptionsToUpdate = await db.query.subscriptions.findMany({
-      where: (s, { and: and7, eq: eq11, lte: lte2 }) => and7(
-        eq11(s.status, "active"),
-        eq11(s.isPaid, true),
-        lte2(s.nextDeliveryDate, today)
+      where: (s, { and: and9, eq: eq13, lte: lte3 }) => and9(
+        eq13(s.status, "active"),
+        eq13(s.isPaid, true),
+        lte3(s.nextDeliveryDate, today)
       )
     });
     for (const subscription of subscriptionsToUpdate) {
@@ -22666,7 +23700,7 @@ async function updateNextDeliveryDates() {
         nextDeliveryDate: nextDate,
         lastDeliveryDate: today,
         updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq10(subscriptions.id, subscription.id));
+      }).where(eq12(subscriptions.id, subscription.id));
     }
     if (subscriptionsToUpdate.length > 0) {
       console.log(`\u{1F4C5} Updated next delivery date for ${subscriptionsToUpdate.length} subscription(s)`);
@@ -22679,8 +23713,8 @@ async function sendScheduledOrder2HourNotifications() {
   try {
     const now = /* @__PURE__ */ new Date();
     const allScheduledOrders = await db.query.orders.findMany({
-      where: (o, { and: and7, eq: eq11, isNotNull: isNotNull2 }) => and7(
-        eq11(o.status, "approved"),
+      where: (o, { and: and9, eq: eq13, isNotNull: isNotNull2 }) => and9(
+        eq13(o.status, "approved"),
         isNotNull2(o.deliveryTime),
         isNotNull2(o.deliveryDate)
       )
@@ -22697,7 +23731,7 @@ async function sendScheduledOrder2HourNotifications() {
         const items = Array.isArray(order.items) ? order.items.map((item) => item.name || item.title || "Item").join(", ") : "Order items";
         if (order.chefId) {
           const chef = await db.query.chefs.findFirst({
-            where: eq10(chefs.id, order.chefId)
+            where: eq12(chefs.id, order.chefId)
           });
           if (chef && chef.phone) {
             const success = await sendScheduledOrder2HourReminder(
@@ -22775,11 +23809,11 @@ async function markStaleDeliveriesAsMissed() {
         console.log(`  \u2705 Marked delivery log ${log3.id} (subscription ${log3.subscriptionId}) as MISSED`);
         try {
           const subscription = await db.query.subscriptions.findFirst({
-            where: (s, { eq: eq11 }) => eq11(s.id, log3.subscriptionId)
+            where: (s, { eq: eq13 }) => eq13(s.id, log3.subscriptionId)
           });
           if (subscription) {
             const user = await db.query.users.findFirst({
-              where: (u, { eq: eq11 }) => eq11(u.id, subscription.userId)
+              where: (u, { eq: eq13 }) => eq13(u.id, subscription.userId)
             });
             if (user) {
               const deliveryDate = log3.date.toLocaleDateString("en-IN");
@@ -22823,8 +23857,8 @@ async function expirePendingPaymentOrders() {
     const now = /* @__PURE__ */ new Date();
     console.log(`[EXPIRY-CHECK] Checking for pending payment orders with expiresAt <= ${now.toISOString()}...`);
     const expiredOrders = await db.query.orders.findMany({
-      where: (o, { and: and7, eq: eq11, lt: lt2, isNull: isNull4 }) => and7(
-        eq11(o.paymentStatus, "pending"),
+      where: (o, { and: and9, eq: eq13, lt: lt2, isNull: isNull4 }) => and9(
+        eq13(o.paymentStatus, "pending"),
         lt2(o.expiresAt, now),
         // ✅ Using expiresAt column (not createdAt calculation)
         isNull4(o.paymentVerifiedBy)
@@ -22924,12 +23958,12 @@ function startCronJobs() {
         const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1e3);
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         const { orders: ordersTable } = await Promise.resolve().then(() => (init_schema(), schema_exports));
-        const { and: and7, eq: eq11, gte: gte3, isNull: isNull4 } = await import("drizzle-orm");
+        const { and: and9, eq: eq13, gte: gte4, isNull: isNull4 } = await import("drizzle-orm");
         const pending = await db2.select({ id: ordersTable.id }).from(ordersTable).where(
-          and7(
-            eq11(ordersTable.paymentStatus, "pending"),
-            eq11(ordersTable.paymentSource, "google-pay"),
-            gte3(ordersTable.createdAt, fifteenMinutesAgo),
+          and9(
+            eq13(ordersTable.paymentStatus, "pending"),
+            eq13(ordersTable.paymentSource, "google-pay"),
+            gte4(ordersTable.createdAt, fifteenMinutesAgo),
             isNull4(ordersTable.paymentVerifiedBy)
           )
         ).limit(1);
@@ -23006,7 +24040,7 @@ dotenv.config();
 init_routes();
 init_partnerAuth();
 import express2 from "express";
-import { sql as sql6 } from "drizzle-orm";
+import { sql as sql7 } from "drizzle-orm";
 import cookieParser from "cookie-parser";
 import multer from "multer";
 
@@ -23506,7 +24540,7 @@ app.use((req, res, next) => {
     if (req.query.db_check === "true") {
       try {
         const { db: db2 } = await Promise.resolve().then(() => (init_db(), db_exports));
-        await db2.execute(sql6`SELECT 1`);
+        await db2.execute(sql7`SELECT 1`);
         dbStatus = "connected";
       } catch (err) {
         dbStatus = "unreachable";

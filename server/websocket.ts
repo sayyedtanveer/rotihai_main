@@ -611,7 +611,7 @@ export function broadcastOrderUpdate(order: Order) {
           title: "🚴 Your Order is On the Way!",
           body: `Order ${orderRef} is out for delivery`,
           tag: `customer-delivery-${order.id}`,
-          data: { url: "/" },
+          data: { url: "/", orderId: order.id, userId: String(order.userId) },
         });
       } catch (err) {
         console.warn("⚠️ Push notification error in broadcastOrderUpdate:", err);

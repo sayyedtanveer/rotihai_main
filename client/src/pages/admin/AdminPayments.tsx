@@ -524,7 +524,12 @@ export default function AdminPayments() {
                         <TableCell>
                           <div className="text-sm">
                             <p className="font-medium text-slate-700 dark:text-slate-300">
-                              {formatDistance(order.distance)}
+                              {formatDistance(order.distance)} (Raw)
+                              {order.distance && (order as any).adjustedDistance && parseFloat((order as any).adjustedDistance as string) !== parseFloat(order.distance as string) && (
+                                <span className="text-xs bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-100 px-1.5 py-0.5 rounded ml-1" title="Multiplier applied">
+                                  → {formatDistance(parseFloat((order as any).adjustedDistance as string))} ✅
+                                </span>
+                              )}
                             </p>
                             {directionsUrl ? (
                               <a

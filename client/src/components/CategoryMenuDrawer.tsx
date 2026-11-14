@@ -1,4 +1,4 @@
-import { X, Star, Plus, Minus, Leaf, BadgeCheck, ChevronDown, Search, Menu } from "lucide-react";
+import { X, Star, Plus, Minus, Leaf, BadgeCheck, ChevronDown, Search, Menu, Clock, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +8,9 @@ import { getImageUrl, handleImageError } from "@/lib/imageUrl";
 import { groupProductsBySection } from "@/utils/productGrouping";
 import { formatTime12Hour } from "@shared/timeFormatter";
 import { VariantSelectorDialog } from "@/components/VariantSelectorDialog";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
+import { useProductsWithOffers, hasActiveOffer, isOfferExpiring } from "@/hooks/useOffers";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 const hasImage = (url: string | null | undefined): url is string =>
   typeof url === "string" && url.trim().length > 0;
@@ -45,6 +47,25 @@ export default function CategoryMenuDrawer({
   const [variantDialogOpen, setVariantDialogOpen] = useState(false);
   const [selectedProductForVariant, setSelectedProductForVariant] = useState<Product | null>(null);
   const sectionRefsMap = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // 🆕 Fetch products with offers
+  const { data: offersData, isLoading: offersLoading } = useProductsWithOffers(
+    category?.id || null,
+    false // Don't need full details, just id, name, promotionalPrice, maxDiscountedQuantity, validUntil
+  );
+
+  // 🆕 Create a map of product ID to offer for quick lookup
+  const offersMap = useRef<Record<string, any>>({});
+  useEffect(() => {
+    if (offersData?.products) {
+      offersMap.current = {};
+      offersData.products.forEach((p: any) => {
+        if (p.offer) {
+          offersMap.current[p.id] = p.offer;
+        }
+      });
+    }
+  }, [offersData]);
 
   if (!isOpen || !category || !chef) return null;
 
@@ -350,27 +371,88 @@ export default function CategoryMenuDrawer({
                                             </div>
                                           </div>
                                       <div className="flex flex-col items-end gap-1">
-                                            {product.offerPercentage && product.offerPercentage > 0 ? (
-                                              <>
-                                                <span className="text-xs font-semibold text-red-600 bg-red-100 px-2 py-1 rounded">
-                                                  {product.offerPercentage}% OFF
-                                                </span>
-                                                <span className="text-sm text-muted-foreground line-through">
-                                                  ₹{product.price}
-                                                </span>
-                                                <p className="font-bold text-lg text-green-600" data-testid={`text-price-${product.id}`}>
-                                                  ₹{Math.round(product.price * (1 - product.offerPercentage / 100))}
-                                                </p>
-                                              </>
-                                            ) : (
-                                              <p className="font-bold text-lg" data-testid={`text-price-${product.id}`}>
-                                                {/* 🆕 Show "From ₹X" for multi-variant products */}
-                                                {(product as any).hasVariants && (product as any).variants && (product as any).variants.length > 0 
-                                                  ? `From ₹${Math.min(...(product as any).variants.map((v: any) => v.price))}`
-                                                  : `₹${product.price}`
-                                                }
-                                              </p>
-                                            )}
+                                            {/* 🆕 Check for real offer first, fall back to offerPercentage */}
+                                            {(() => {
+                                              const realOffer = offersMap.current[product.id];
+                                              const hasRealOffer = hasActiveOffer(realOffer);
+                                              
+                                              if (hasRealOffer && realOffer) {
+                                                const discountPercentage = Math.round(
+                                                  ((product.price - realOffer.promotionalPrice) / product.price) * 100
+                                                );
+                                                const isExpiring = isOfferExpiring(realOffer);
+                                                
+                                                return (
+                                                  <>
+                                                    {/* Offer Badge with Expiration Warning */}
+                                                    <div className="flex items-center gap-1">
+                                                      <span className="text-xs font-semibold text-white bg-red-600 px-2 py-1 rounded">
+                                                        {discountPercentage}% OFF
+                                                      </span>
+                                                      {isExpiring && (
+                                                        <TooltipProvider>
+                                                          <Tooltip>
+                                                            <TooltipTrigger asChild>
+                                                              <Clock className="h-3 w-3 text-amber-600 animate-pulse" />
+                                                            </TooltipTrigger>
+                                                            <TooltipContent side="left" className="max-w-xs">
+                                                              <p className="text-xs">Limited time offer - expires soon!</p>
+                                                            </TooltipContent>
+                                                          </Tooltip>
+                                                        </TooltipProvider>
+                                                      )}
+                                                    </div>
+
+                                                    {/* Tiered Pricing Info */}
+                                                    <TooltipProvider>
+                                                      <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                          <div className="cursor-help">
+                                                            <span className="text-xs text-muted-foreground line-through">
+                                                              ₹{product.price}
+                                                            </span>
+                                                            <p className="font-bold text-lg text-green-600">
+                                                              ₹{realOffer.promotionalPrice}
+                                                            </p>
+                                                          </div>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent side="left" className="max-w-xs">
+                                                          <p className="text-xs font-medium">Tiered Pricing:</p>
+                                                          <p className="text-xs">
+                                                            First {realOffer.maxDiscountedQuantity} units @ ₹{realOffer.promotionalPrice}, then ₹{product.price}
+                                                          </p>
+                                                        </TooltipContent>
+                                                      </Tooltip>
+                                                    </TooltipProvider>
+                                                  </>
+                                                );
+                                              } else if (product.offerPercentage && product.offerPercentage > 0) {
+                                                // Fallback to offerPercentage if no real offer
+                                                return (
+                                                  <>
+                                                    <span className="text-xs font-semibold text-red-600 bg-red-100 px-2 py-1 rounded">
+                                                      {product.offerPercentage}% OFF
+                                                    </span>
+                                                    <span className="text-sm text-muted-foreground line-through">
+                                                      ₹{product.price}
+                                                    </span>
+                                                    <p className="font-bold text-lg text-green-600" data-testid={`text-price-${product.id}`}>
+                                                      ₹{Math.round(product.price * (1 - product.offerPercentage / 100))}
+                                                    </p>
+                                                  </>
+                                                );
+                                              } else {
+                                                // No offer
+                                                return (
+                                                  <p className="font-bold text-lg" data-testid={`text-price-${product.id}`}>
+                                                    {(product as any).hasVariants && (product as any).variants && (product as any).variants.length > 0 
+                                                      ? `From ₹${Math.min(...(product as any).variants.map((v: any) => v.price))}`
+                                                      : `₹${product.price}`
+                                                    }
+                                                  </p>
+                                                );
+                                              }
+                                            })()}
                                           </div>
                                         </div>
                                         <p className="text-sm text-muted-foreground mt-2" data-testid={`text-description-${product.id}`}>

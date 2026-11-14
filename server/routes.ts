@@ -2,10 +2,13 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { getCache, setCache, invalidateCache, invalidateCachePrefix } from "./cache";
-import { insertOrderSchema, userLoginSchema, insertUserSchema, insertCustomSubscriptionRequestSchema } from "@shared/schema";
+import { insertOrderSchema, userLoginSchema, insertUserSchema, insertCustomSubscriptionRequestSchema, productOffers, offerUsages } from "@shared/schema";
 import { registerAdminRoutes } from "./adminRoutes";
+import { registerCustomerOtpRoutes } from "./customerOtpRoutes";
+import { registerCustomerMobilePush } from "./customerMobilePush";
 import { registerPartnerRoutes } from "./partnerRoutes";
 import { registerDeliveryRoutes } from "./deliveryRoutes";
+import * as offerService from "./services/offerService";
 import gpayVerificationRoutes from "./routes/gpay-verification";
 import { setupWebSocket, broadcastNewOrder, broadcastOrderUpdate, broadcastSubscriptionDelivery, broadcastNewSubscriptionToAdmin, broadcastSubscriptionAssignmentToPartner, broadcastWalletUpdate, broadcastOrderCancelledToDelivery, broadcastPreparedOrderToAvailableDelivery, broadcastPaymentInitiated } from "./websocket";
 import { hashPassword, verifyPassword, generateAccessToken, generateRefreshToken, requireUser, type AuthenticatedUserRequest } from "./userAuth";
@@ -401,6 +404,8 @@ export async function generateSubscriptionDeliveryLogs(
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  registerCustomerOtpRoutes(app);
+  registerCustomerMobilePush(app);
   registerAdminRoutes(app);
   registerPartnerRoutes(app);
   registerDeliveryRoutes(app);
@@ -2034,6 +2039,145 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  /**
+   * 🆕 CUSTOMER OFFER APIs
+   * 
+   * Phase 1 Implementation: Fetch active offers for products
+   * No authentication required - offers are publicly visible
+   */
+
+  /**
+   * GET /api/products/:productId/offer
+   * Get active offer for a specific product (if any)
+   * 
+   * Response:
+   * - offer: { id, name, promotionalPrice, maxDiscountedQuantity, validFrom, validUntil, ... }
+   * - null if no active offer
+   */
+  app.get("/api/products/:productId/offer", async (req, res) => {
+    try {
+      const { productId } = req.params;
+
+      // Validate product exists
+      const product = await storage.getProductById(productId);
+      if (!product) {
+        return res.status(404).json({ message: "Product not found" });
+      }
+
+      // Get active offer
+      const offer = await offerService.getActiveOfferForProduct(productId);
+      if (!offer) {
+        return res.json({ offer: null });
+      }
+
+      // Return offer details
+      res.json({ offer });
+    } catch (error) {
+      console.error("Error fetching product offer:", error);
+      res.status(500).json({ message: "Failed to fetch product offer" });
+    }
+  });
+
+  /**
+   * GET /api/products/with-offers
+   * List all products with their active offers (if any)
+   * 
+   * Query params:
+   * - categoryId (optional): Filter by category
+   * - includeOfferDetails (optional): Include full offer details (default: false)
+   * 
+   * Response:
+   * - products: Array of { id, name, price, hotelPrice, offer: {...} or null, ... }
+   */
+  app.get("/api/products/with-offers", async (req, res) => {
+    try {
+      const categoryId = req.query.categoryId as string | undefined;
+      const includeOfferDetails = req.query.includeOfferDetails === "true";
+
+      // Get all products (same logic as /api/products)
+      let rawProducts = [];
+      if (categoryId) {
+        rawProducts = await storage.getProductsByCategoryId(categoryId);
+      } else {
+        rawProducts = await storage.getAllProducts();
+      }
+
+      // Filter out legacy variants and unavailable products (same as /api/products)
+      const sizePatterns = ['\\(half\\)', '\\(full\\)', '\\(large\\)', '\\(medium\\)', '\\(small\\)', '\\(regular\\)', ' half$', ' full$', ' large$', ' medium$', ' small$', ' regular$'];
+      
+      const parentProductsByBaseName = new Map<string, any>();
+      for (const p of rawProducts) {
+        if (p.hasVariants) {
+          const baseNameLower = p.name.toLowerCase().trim();
+          parentProductsByBaseName.set(baseNameLower, p);
+        }
+      }
+      
+      const filteredProducts = rawProducts.filter((p) => {
+        if (!p.isAvailable) return false;
+        if (p.hasVariants) return true;
+        
+        const nameLower = p.name.toLowerCase().trim();
+        for (const pattern of sizePatterns) {
+          const regex = new RegExp(pattern, 'i');
+          if (regex.test(nameLower)) {
+            let baseNameLower = nameLower;
+            for (const pat of sizePatterns) {
+              baseNameLower = baseNameLower.replace(new RegExp(pat, 'i'), '').trim();
+            }
+            
+            let foundParent = null;
+            if (parentProductsByBaseName.has(baseNameLower)) {
+              foundParent = parentProductsByBaseName.get(baseNameLower);
+            } else {
+              for (const [parentBase, parentProd] of parentProductsByBaseName) {
+                let parentBaseClean = parentBase;
+                for (const pat of sizePatterns) {
+                  parentBaseClean = parentBaseClean.replace(new RegExp(pat, 'i'), '').trim();
+                }
+                if (parentBaseClean === baseNameLower) {
+                  foundParent = parentProd;
+                  break;
+                }
+              }
+            }
+            
+            if (foundParent && foundParent.id !== p.id) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
+
+      // Fetch active offers for each product in parallel
+      const productsWithOffers = await Promise.all(
+        filteredProducts.map(async (p) => {
+          const offer = await offerService.getActiveOfferForProduct(p.id);
+          
+          // If offer exists and includeOfferDetails is false, return minimal offer info
+          const offerData = offer ? (includeOfferDetails ? offer : {
+            id: offer.id,
+            name: offer.name,
+            promotionalPrice: offer.promotionalPrice,
+            maxDiscountedQuantity: offer.maxDiscountedQuantity,
+            validUntil: offer.validUntil,
+          }) : null;
+
+          return {
+            ...p,
+            offer: offerData,
+          };
+        })
+      );
+
+      res.json({ products: productsWithOffers });
+    } catch (error) {
+      console.error("Error fetching products with offers:", error);
+      res.status(500).json({ message: "Failed to fetch products with offers" });
+    }
+  });
+
   app.post("/api/orders/validate-preorder", async (req: any, res) => {
     try {
       const { chefId, deliverySlotId, deliveryDate } = req.body;
@@ -2158,6 +2302,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         addressArea: body.addressArea?.trim() || "",
         addressCity: body.addressCity?.trim() || "Mumbai",
         addressPincode: body.addressPincode?.trim() || "",
+        // 🆕 Customer coordinates (for accurate delivery calculations and admin map display)
+        customerLatitude: sanitizeNumber(body.customerLatitude),
+        customerLongitude: sanitizeNumber(body.customerLongitude),
         items: Array.isArray(body.items)
           ? body.items.map((i: any) => ({
             id: i.id,
@@ -2383,24 +2530,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Overwrite any client-supplied deliveryFee with server-calculated value
         (sanitized as any).deliveryFee = expectedDeliveryFee;
 
-        // Apply road distance multiplier for accurate display and payout
-        // This matches the adjusted distance used in fee calculation
+        // ✅ IMPORTANT: Always store RAW (unadjusted) distance in database
+        // This ensures consistency regardless of multiplier settings changes
+        // Multiplier is applied ONLY at calculation time (delivery fee, payout)
+        (sanitized as any).distance = parseFloat(addressDistance.toFixed(2));
+
+        // 🆕 Also store ADJUSTED distance (after multiplier) for admin transparency
         const { getRoadAdjustedDistance: getAdjustedDist } = await import("@shared/deliveryUtils");
         const adjustedDistance = getAdjustedDist(addressDistance, roadDistanceMultiplier);
-        const distanceForPayout = roadDistanceMultiplier === 1.0 ? addressDistance : adjustedDistance;
+        (sanitized as any).adjustedDistance = parseFloat(adjustedDistance.toFixed(2));
 
-        // Store final distance used for payout calculation (as string for DECIMAL type)
-        (sanitized as any).distance = distanceForPayout.toFixed(2);
-
-        console.log(`[DISTANCE-ADJUSTED] Raw Haversine: ${addressDistance}km (exact), Multiplier: ${roadDistanceMultiplier}x, Adjusted: ${adjustedDistance}km (exact)`);
-        console.log(`[DISTANCE-ADJUSTED] Distance used for payout slab matching: ${distanceForPayout}km`);
-
-        // Calculate distance-based delivery partner payout (fetches from database)
-        // Use final distance determined by admin configuration
+        console.log(`[DISTANCE-STORAGE] Storing raw Haversine distance: ${addressDistance}km`);
+        console.log(`[DISTANCE-STORAGE] Storing adjusted distance: ${adjustedDistance}km (multiplier: ${roadDistanceMultiplier}x)`);
+        console.log(`[DISTANCE-CONFIG] Road multiplier setting: ${roadDistanceMultiplier}x (${roadDistanceMultiplier === 1.0 ? 'DISABLED' : 'ENABLED'})`);
+        
+        // 🔍 DETAILED DEBUG LOG
+        console.log("%c╔════════════════════════════════════════════════════╗", "color: #00aa00;");
+        console.log("%c║ [SERVER] DISTANCE CALCULATION & STORAGE            ║", "color: #00aa00; font-weight: bold;");
+        console.log("%c╚════════════════════════════════════════════════════╝", "color: #00aa00;");
+        console.log("📍 RAW DISTANCE (Haversine formula):");
+        console.log(`   Chef Coordinates: lat=${chefLat.toFixed(4)}, lon=${chefLon.toFixed(4)}`);
+                   console.log("%c🛣️  ADJUSTED DISTANCE (with road multiplier):", "color: #ff8800; font-weight: bold;");
+        console.log(`   Raw Distance: ${addressDistance.toFixed(2)} km`);
+        console.log(`   Road Multiplier: ${roadDistanceMultiplier}x (${roadDistanceMultiplier === 1.0 ? "DISABLED - no adjustment" : "ENABLED"})`);
+        console.log(`   Formula: ${addressDistance.toFixed(2)} × ${roadDistanceMultiplier} = ${adjustedDistance.toFixed(2)} km`);
+        console.log(`   ➜ Final Adjusted: ${adjustedDistance.toFixed(2)} km`);
+        console.log("%c✅ SAVING TO DATABASE:", "color: #00cc00; font-weight: bold;");
+        console.log(`   orders.distance = ${addressDistance.toFixed(2)}`);
+        console.log(`   orders.adjusted_distance = ${adjustedDistance.toFixed(2)}`);
+        console.log("━".repeat(50));
         const deliveryPartnerPayout = await storage.calculateDeliveryPartnerPayout(
-          distanceForPayout,
+          adjustedDistance,
           sanitized.addressPincode  // Pass pincode for regional rate matching
         );
+        
+        console.log(`[DELIVERY-CALC] Raw distance: ${addressDistance}km, Adjusted: ${adjustedDistance}km, Multiplier: ${roadDistanceMultiplier}x`);
         (sanitized as any).deliveryPartnerPayout = deliveryPartnerPayout;
 
         console.log("[DELIVERY-PARTNER-PAYOUT] Calculated payout:", {
@@ -2639,6 +2803,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         delete (sanitized as any).deliverySlotId;
       }
 
+      // 🔍 DEBUG: Log sanitized object before Zod parsing to check adjustedDistance type
+      console.log("[ZOD-DEBUG] sanitized object before parsing:", {
+        adjustedDistance: (sanitized as any).adjustedDistance,
+        adjustedDistanceType: typeof (sanitized as any).adjustedDistance,
+        distance: (sanitized as any).distance,
+        distanceType: typeof (sanitized as any).distance,
+      });
+
       const result = insertOrderSchema.safeParse(sanitized);
       if (!result.success) {
         console.error("❌ Order validation failed:", result.error.flatten());
@@ -2743,6 +2915,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // ✅ Set payment expiry (30 minutes from now) - CRITICAL for reliable expiry logic
         expiresAt: new Date(Date.now() + 30 * 60 * 1000),
       };
+
+      // 🔍 DEBUG: Log what's in orderPayload before insertion
+      console.log("[PAYLOAD-DEBUG] orderPayload distance fields:", {
+        distance: orderPayload.distance,
+        adjustedDistance: orderPayload.adjustedDistance,
+        distanceType: typeof orderPayload.distance,
+        adjustedDistanceType: typeof orderPayload.adjustedDistance,
+      });
 
       console.log("📦 Creating order with userId:", userId, "accountCreated:", accountCreated);
 
@@ -4244,16 +4424,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
               );
 
               const roadDistanceMultiplier = await resolveRoadDistanceMultiplier();
+              
+              // ✅ Store raw distance (never pre-adjusted)
+              (orderData as any).distance = parseFloat(addressDistance.toFixed(2));
+              
+              // 🆕 Also store ADJUSTED distance for admin transparency
               const adjustedDistance = getRoadAdjustedDistance(addressDistance, roadDistanceMultiplier);
-              const distanceForPayout = roadDistanceMultiplier === 1.0 ? addressDistance : adjustedDistance;
-
-              (orderData as any).distance = distanceForPayout.toFixed(2);
+              (orderData as any).adjustedDistance = parseFloat(adjustedDistance.toFixed(2));
+              
+              // Apply multiplier at calculation time for payout
               (orderData as any).deliveryPartnerPayout = await storage.calculateDeliveryPartnerPayout(
-                distanceForPayout,
+                adjustedDistance,
                 (orderData as any).addressPincode
               );
 
-              console.log(`[PENDING-CHECKOUT] Computed order distance: ${(orderData as any).distance}km, payout: ₹${(orderData as any).deliveryPartnerPayout}`);
+              console.log(`[PENDING-CHECKOUT] Computed order distance: raw=${(orderData as any).distance}km, adjusted=${(orderData as any).adjustedDistance}km, payout: ₹${(orderData as any).deliveryPartnerPayout}`);
             }
           }
         } catch (err) {
@@ -8256,6 +8441,491 @@ If you received this, WhatsApp integration is working! ✅
       }
     }
   }, 60 * 1000); // Check every minute
+  // ════════════════════════════════════════════════════════════════════════════════
+  // 🎁 DYNAMIC PRODUCT OFFERS ADMIN APIs
+  // ════════════════════════════════════════════════════════════════════════════════
+
+  /**
+   * POST /api/admin/offers
+   * Create a new product offer
+   */
+  app.post("/api/admin/offers", requireAdmin(), async (req: any, res) => {
+    try {
+      const {
+        productId,
+        name,
+        description,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        maxOrderQuantity,
+        validFrom,
+        validUntil,
+        isActive,
+        notes,
+      } = req.body;
+
+      console.log("✅ [ADMIN/OFFERS CREATE] Raw request body:", JSON.stringify(req.body, null, 2));
+      console.log("✅ [ADMIN/OFFERS CREATE] Destructured isActive:", { isActive, type: typeof isActive });
+
+      // Validate required fields
+      if (!productId || !name || promotionalPrice === undefined || maxDiscountedQuantity === undefined) {
+        console.error("❌ [ADMIN/OFFERS CREATE] Missing fields");
+        return res.status(400).json({
+          message: "Missing required fields: productId, name, promotionalPrice, maxDiscountedQuantity",
+        });
+      }
+
+      // Validate offer configuration
+      const validation = await offerService.validateOfferConfig(
+        productId,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        new Date(validFrom),
+        new Date(validUntil),
+        true  // isCreating
+      );
+
+      if (!validation.valid) {
+        return res.status(400).json({ message: validation.error });
+      }
+
+      // Create offer
+      // Handle isActive as boolean, string, or number
+      let isActiveBoolean = false;
+      if (isActive === true || isActive === 'true' || isActive === 1 || isActive === '1') {
+        isActiveBoolean = true;
+      }
+      console.log("🔧 [ADMIN/OFFERS CREATE] Converting isActive:", { 
+        input: isActive, 
+        inputType: typeof isActive, 
+        output: isActiveBoolean,
+        willSave: isActiveBoolean ? 'TRUE ✅' : 'FALSE ❌'
+      });
+
+      const result = await db.insert(productOffers).values({
+        productId,
+        name,
+        description: description || null,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        maxOrderQuantity: maxOrderQuantity || null,
+        validFrom: new Date(validFrom),
+        validUntil: new Date(validUntil),
+        isActive: isActiveBoolean,  // Use converted boolean
+        createdByAdminId: req.user?.id,
+        notes: notes || null,
+      }).returning();
+
+      console.log("✅ [ADMIN/OFFERS CREATE] Offer created:", {
+        id: result[0]?.id,
+        promotionalPrice: result[0]?.promotional_price || result[0]?.promotionalPrice,
+        isActive: result[0]?.is_active !== undefined ? result[0]?.is_active : result[0]?.isActive,
+        rawData: { promotionalPrice, isActive, isActiveType: typeof isActive },
+      });
+
+      res.json({
+        success: true,
+        message: "Offer created successfully",
+        offer: result[0],
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS CREATE]", error.message);
+      res.status(500).json({ message: error.message || "Failed to create offer" });
+    }
+  });
+
+/**
+ * Convert offer from database snake_case to camelCase
+ */
+function convertOfferToCamelCase(offer: any): any {
+  if (!offer) return offer;
+  
+  return {
+    id: offer.id,
+    productId: offer.product_id ?? offer.productId,
+    name: offer.name,
+    description: offer.description,
+    promotionalPrice: offer.promotional_price ?? offer.promotionalPrice,
+    maxDiscountedQuantity: offer.max_discounted_quantity ?? offer.maxDiscountedQuantity,
+    maxOrderQuantity: offer.max_order_quantity ?? offer.maxOrderQuantity,
+    validFrom: offer.valid_from ?? offer.validFrom,
+    validUntil: offer.valid_until ?? offer.validUntil,
+    isActive: offer.is_active ?? offer.isActive,
+    maxRedemptions: offer.max_redemptions ?? offer.maxRedemptions,
+    redemptionCount: offer.redemption_count ?? offer.redemptionCount,
+    createdAt: offer.created_at ?? offer.createdAt,
+    updatedAt: offer.updated_at ?? offer.updatedAt,
+    activatedAt: offer.activated_at ?? offer.activatedAt,
+    deactivatedAt: offer.deactivated_at ?? offer.deactivatedAt,
+    createdByAdminId: offer.created_by_admin_id ?? offer.createdByAdminId,
+    notes: offer.notes,
+  };
+}
+
+/**
+ * GET /api/admin/offers
+ * List offers with filtering
+ */
+  app.get("/api/admin/offers", requireAdmin(), async (req: any, res) => {
+    try {
+      const { status = "all", limit = "50", offset = "0" } = req.query;
+
+      const offers = await offerService.getOffers(
+        status as "active" | "expired" | "scheduled" | "all",
+        parseInt(limit),
+        parseInt(offset)
+      );
+
+      // Convert to camelCase and enrich with product names
+      const enriched = await Promise.all(
+        offers.map(async (offer: any) => {
+          const convertedOffer = convertOfferToCamelCase(offer);
+          const product = await db.query.products.findFirst({
+            where: (p, { eq }) => eq(p.id, convertedOffer.productId),
+          });
+          return {
+            ...convertedOffer,
+            productName: product?.name,
+            productPrice: product?.price,
+            productOfferPercentage: product?.offerPercentage,
+          };
+        })
+      );
+
+      res.json({
+        success: true,
+        offers: enriched,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS LIST]", error);
+      res.status(500).json({ message: error.message || "Failed to fetch offers" });
+    }
+  });
+
+  /**
+   * GET /api/admin/offers/:offerId
+   * Get offer details with product info
+   */
+  app.get("/api/admin/offers/:offerId", requireAdmin(), async (req: any, res) => {
+    try {
+      const { offerId } = req.params;
+
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq }) => eq(o.id, offerId),
+      });
+
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+
+      const product = await db.query.products.findFirst({
+        where: (p, { eq }) => eq(p.id, offer.productId),
+      });
+
+      // Get usage statistics
+      const stats = await offerService.getOfferUsageStats(offerId);
+
+      res.json({
+        success: true,
+        offer,
+        product,
+        stats,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS GET]", error);
+      res.status(500).json({ message: error.message || "Failed to fetch offer" });
+    }
+  });
+
+  /**
+   * PUT /api/admin/offers/:offerId
+   * Update an offer (only inactive offers or non-active fields)
+   */
+  app.put("/api/admin/offers/:offerId", requireAdmin(), async (req: any, res) => {
+    try {
+      const { offerId } = req.params;
+      const {
+        name,
+        description,
+        promotionalPrice,
+        maxDiscountedQuantity,
+        maxOrderQuantity,
+        validUntil,
+        notes,
+      } = req.body;
+
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq }) => eq(o.id, offerId),
+      });
+
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+
+      // Convert offer to camelCase
+      const convertedOffer = convertOfferToCamelCase(offer);
+
+      // Only allow updates if offer is not currently active
+      // (You can modify this logic based on business requirements)
+      if (convertedOffer.isActive) {
+        return res.status(400).json({
+          message: "Cannot edit active offers. Deactivate first.",
+        });
+      }
+
+      // Validate new configuration if pricing changed
+      if (promotionalPrice !== undefined || maxDiscountedQuantity !== undefined || validUntil) {
+        const validation = await offerService.validateOfferConfig(
+          convertedOffer.productId,
+          promotionalPrice ?? convertedOffer.promotionalPrice,
+          maxDiscountedQuantity ?? convertedOffer.maxDiscountedQuantity,
+          convertedOffer.validFrom,
+          validUntil ? new Date(validUntil) : convertedOffer.validUntil,
+          false,  // isCreating
+          offerId
+        );
+
+        if (!validation.valid) {
+          return res.status(400).json({ message: validation.error });
+        }
+      }
+
+      // Update offer
+      const result = await db
+        .update(productOffers)
+        .set({
+          name: name ?? convertedOffer.name,
+          description: description ?? convertedOffer.description,
+          promotionalPrice: promotionalPrice ?? convertedOffer.promotionalPrice,
+          maxDiscountedQuantity: maxDiscountedQuantity ?? convertedOffer.maxDiscountedQuantity,
+          maxOrderQuantity: maxOrderQuantity ?? convertedOffer.maxOrderQuantity,
+          validUntil: validUntil ? new Date(validUntil) : convertedOffer.validUntil,
+          notes: notes ?? convertedOffer.notes,
+          updatedAt: new Date(),
+        })
+        .where(eq(productOffers.id, offerId))
+        .returning();
+
+      const updatedOffer = convertOfferToCamelCase(result[0]);
+
+      res.json({
+        success: true,
+        message: "Offer updated successfully",
+        offer: updatedOffer,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS UPDATE]", error);
+      res.status(500).json({ message: error.message || "Failed to update offer" });
+    }
+  });
+
+  /**
+   * POST /api/admin/offers/:offerId/activate
+   * Activate an offer
+   */
+  app.post("/api/admin/offers/:offerId/activate", requireAdmin(), async (req: any, res) => {
+    try {
+      const { offerId } = req.params;
+
+      await offerService.activateOffer(offerId);
+
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq }) => eq(o.id, offerId),
+      });
+
+      res.json({
+        success: true,
+        message: "Offer activated successfully",
+        offer,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS ACTIVATE]", error);
+      res.status(400).json({ message: error.message || "Failed to activate offer" });
+    }
+  });
+
+  /**
+   * POST /api/admin/offers/:offerId/deactivate
+   * Deactivate an offer
+   */
+  app.post("/api/admin/offers/:offerId/deactivate", requireAdmin(), async (req: any, res) => {
+    try {
+      const { offerId } = req.params;
+
+      await offerService.deactivateOffer(offerId);
+
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq }) => eq(o.id, offerId),
+      });
+
+      res.json({
+        success: true,
+        message: "Offer deactivated successfully",
+        offer,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS DEACTIVATE]", error);
+      res.status(500).json({ message: error.message || "Failed to deactivate offer" });
+    }
+  });
+
+  /**
+   * DELETE /api/admin/offers/:offerId
+   * Delete an offer (only if not active and not used)
+   */
+  app.delete("/api/admin/offers/:offerId", requireAdmin(), async (req: any, res) => {
+    try {
+      const { offerId } = req.params;
+
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq }) => eq(o.id, offerId),
+      });
+
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+
+      if (offer.isActive) {
+        return res.status(400).json({ message: "Cannot delete active offers" });
+      }
+
+      if (offer.redemptionCount > 0) {
+        return res.status(400).json({
+          message: `Cannot delete offer that has been used (${offer.redemptionCount} redemptions)`,
+        });
+      }
+
+      await db.delete(productOffers).where(eq(productOffers.id, offerId));
+
+      res.json({
+        success: true,
+        message: "Offer deleted successfully",
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS DELETE]", error);
+      res.status(500).json({ message: error.message || "Failed to delete offer" });
+    }
+  });
+
+  /**
+   * GET /api/admin/products
+   * Get all products for offer creation dropdown
+   * (Reuse existing /api/products but add admin context)
+   */
+  app.get("/api/admin/products", requireAdmin(), async (req: any, res) => {
+    try {
+      console.log("🔍 [ADMIN/PRODUCTS] Fetching all products...");
+      
+      const allProducts = await db.query.products.findMany({
+        orderBy: (p) => [p.name],
+      });
+
+      console.log("✅ [ADMIN/PRODUCTS] Database query executed, found:", allProducts.length, "products");
+      
+      if (allProducts.length === 0) {
+        console.warn("⚠️ [ADMIN/PRODUCTS] No products found in database!");
+        return res.json({
+          success: true,
+          products: [],
+        });
+      }
+
+      console.log("📦 First product:", allProducts[0]);
+
+      // Enrich with existing offer info
+      const enriched = await Promise.all(
+        allProducts.map(async (product) => {
+          try {
+            const activeOffer = await offerService.getActiveOfferForProduct(product.id);
+            return {
+              id: product.id,
+              name: product.name,
+              price: product.price,
+              hotelPrice: product.hotelPrice,
+              offerPercentage: product.offerPercentage,
+              chefId: product.chefId,
+              categoryId: product.categoryId,
+              effectivePrice: Math.round(product.price * (1 - (product.offerPercentage || 0) / 100)),
+              hasActiveOffer: !!activeOffer,
+              activeOffer,
+            };
+          } catch (err: any) {
+            console.error(`⚠️ Error enriching product ${product.id}:`, err.message);
+            // Return without offer info if error
+            return {
+              id: product.id,
+              name: product.name,
+              price: product.price,
+              hotelPrice: product.hotelPrice,
+              offerPercentage: product.offerPercentage,
+              chefId: product.chefId,
+              categoryId: product.categoryId,
+              effectivePrice: Math.round(product.price * (1 - (product.offerPercentage || 0) / 100)),
+              hasActiveOffer: false,
+              activeOffer: null,
+            };
+          }
+        })
+      );
+
+      console.log("✅ [ADMIN/PRODUCTS] Enriched", enriched.length, "products");
+
+      res.json({
+        success: true,
+        products: enriched,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/PRODUCTS] Error:", error.message, error.stack);
+      res.status(500).json({ message: error.message || "Failed to fetch products" });
+    }
+  });
+
+  /**
+   * POST /api/admin/offers/:offerId/pricing-preview
+   * Get pricing preview for an offer (for admin UI)
+   */
+  app.post("/api/admin/offers/:offerId/pricing-preview", requireAdmin(), async (req: any, res) => {
+    try {
+      const { offerId } = req.params;
+      const { quantity: previewQuantity = 10 } = req.body;
+
+      const offer = await db.query.productOffers.findFirst({
+        where: (o, { eq }) => eq(o.id, offerId),
+      });
+
+      if (!offer) {
+        return res.status(404).json({ message: "Offer not found" });
+      }
+
+      // Generate preview for quantities 1 to requested quantity
+      const preview = [];
+      for (let qty = 1; qty <= previewQuantity; qty++) {
+        const calculation = await offerService.calculateOfferPricing(
+          offer.productId,
+          qty
+        );
+
+        if (calculation) {
+          preview.push({
+            qty,
+            ...calculation,
+          });
+        }
+      }
+
+      res.json({
+        success: true,
+        preview,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN/OFFERS PREVIEW]", error);
+      res.status(500).json({ message: error.message || "Failed to generate preview" });
+    }
+  });
+
+  // ════════════════════════════════════════════════════════════════════════════════
+  // End of Dynamic Product Offers Admin APIs
+  // ════════════════════════════════════════════════════════════════════════════════
 
   return httpServer;
-}
+};

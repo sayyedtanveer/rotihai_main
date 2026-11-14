@@ -50,6 +50,8 @@ import AdminDeliveryTimeSlots from "@/pages/admin/AdminDeliveryTimeSlots";
 import InviteEarn from "@/pages/InviteEarn";
 import AdminReferrals from "@/pages/admin/AdminReferrals";
 import AdminCoupons from "@/pages/admin/AdminCoupons";
+import AdminOffers from "@/pages/admin/AdminOffers";
+import AdminOffersDemo from "@/pages/admin/AdminOffersDemo";
 import AdminWalletLogs from "@/pages/admin/AdminWalletLogs";
 import AdminVisitorAnalytics from "@/pages/admin/AdminVisitorAnalytics";
 import AdminNotificationSettings from "@/pages/admin/AdminNotificationSettings";
@@ -128,6 +130,8 @@ function Router() {
       <Route path="/admin/delivery-time-slots" component={AdminDeliveryTimeSlots} />
       <Route path="/admin/referrals" component={AdminReferrals} />
       <Route path="/admin/coupons" component={AdminCoupons} />
+      <Route path="/admin/offers" component={AdminOffers} />
+      <Route path="/admin/offers-demo" component={AdminOffersDemo} />
       <Route path="/admin/wallet-logs" component={AdminWalletLogs} />
       <Route path="/admin/visitor-analytics" component={AdminVisitorAnalytics} />
       <Route path="/admin/notification-settings" component={AdminNotificationSettings} />

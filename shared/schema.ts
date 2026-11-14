@@ -271,7 +271,8 @@ export const orders = pgTable("orders", {
   paymentVerifiedBy: varchar("payment_verified_by", { length: 50 }),
   verificationAttempts: integer("verification_attempts").notNull().default(0),
   // Delivery partner payout tracking
-  distance: decimal("distance", { precision: 5, scale: 2 }), // Distance in km (nullable for old orders)
+  distance: decimal("distance", { precision: 5, scale: 2 }), // Raw Haversine distance in km (nullable for old orders)
+  adjustedDistance: decimal("adjusted_distance", { precision: 5, scale: 2 }), // Distance after multiplier applied (nullable for old orders)
   deliveryPartnerPayout: integer("delivery_partner_payout"), // Distance-slab based payout (nullable for old orders)
 });
 
@@ -658,6 +659,10 @@ export const insertOrderSchema = createInsertSchema(orders, {
   categoryName: z.string().optional(),
   deliveryTime: z.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, "Invalid time format").optional(),
   deliverySlotId: z.string().optional(),
+  customerLatitude: z.number().optional().nullable(), // 🆕 Customer coordinates for map and delivery calc
+  customerLongitude: z.number().optional().nullable(), // 🆕 Customer coordinates for map and delivery calc
+  distance: z.number().optional().nullable(), // Raw Haversine distance in km
+  adjustedDistance: z.number().optional().nullable(), // 🆕 Distance after road multiplier applied (for admin transparency)
 }).omit({
   id: true,
   createdAt: true,
@@ -1297,3 +1302,174 @@ export const insertCustomSubscriptionRequestSchema = createInsertSchema(customSu
 export type CustomSubscriptionRequest = typeof customSubscriptionRequests.$inferSelect;
 export type InsertCustomSubscriptionRequest = z.infer<typeof insertCustomSubscriptionRequestSchema>;
 
+
+
+// ════════════════════════════════════════════════════════════════════════════════
+// 🎁 DYNAMIC PRODUCT OFFERS - Phase 2 Implementation
+// ════════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Product Offers Table
+ * 
+ * Stores quantity-based promotional offers for products.
+ * 
+ * Business Model:
+ * - Admin creates offer: promotional price + max discounted quantity
+ * - Example: Butter Roti ₹10 → ₹5 for first 5 units
+ * - Applies to ALL chefs selling that product (unless chef-specific overrides added in future)
+ * - One active offer per product at a time (enforced by unique constraint)
+ * - Platform funds the discount (not deducted from chef payout)
+ * 
+ * Pricing Rules:
+ * - First maxDiscountedQuantity units: use promotionalPrice
+ * - Additional units: use product's regular effective selling price (with existing discount applied)
+ * - No double-discounting: promotional price is absolute
+ * 
+ * Validation:
+ * - promotionalPrice < original product price (enforced at application level)
+ * - maxDiscountedQuantity >= 1
+ * - validFrom <= validUntil
+ * - Only one ACTIVE offer per product (enforced by unique constraint)
+ */
+export const productOffers = pgTable("product_offers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  
+  // Offer Identity
+  productId: text("product_id").notNull(),              // FK to products.id
+  name: text("name").notNull(),                         // Offer name: "Weekend Special", "Flash Sale", etc.
+  description: text("description"),                     // Optional: Offer description for admin
+  
+  // Promotional Pricing
+  promotionalPrice: integer("promotional_price").notNull(),      // Rupees: ₹5 = 5
+  maxDiscountedQuantity: integer("max_discounted_quantity").notNull(), // How many units at promo price
+  maxOrderQuantity: integer("max_order_quantity"),               // Optional: Max qty per order (enforced at checkout)
+  
+  // Timeline
+  validFrom: timestamp("valid_from", { withTimezone: true }).notNull(),
+  validUntil: timestamp("valid_until", { withTimezone: true }).notNull(),
+  
+  // Status
+  isActive: boolean("is_active").notNull().default(false),      // Admin must explicitly activate
+  
+  // Redemption Limits (Platform-funded discount tracking)
+  maxRedemptions: integer("max_redemptions"),                    // Optional: How many times offer can be used (e.g., 100 redemptions max)
+  redemptionCount: integer("redemption_count").notNull().default(0), // Current redemption count
+  
+  // Audit & Tracking
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  activatedAt: timestamp("activated_at"),               // When offer was activated
+  deactivatedAt: timestamp("deactivated_at"),           // When offer was deactivated/expired
+  
+  // Admin Context
+  createdByAdminId: varchar("created_by_admin_id"),    // Admin who created offer
+  notes: text("notes"),                                 // Internal admin notes
+  
+}, (table) => [
+  // Unique constraint: only ONE ACTIVE offer per product (Phase 1 requirement)
+  // Allows multiple inactive/expired offers for historical tracking
+  uniqueIndex("UQ_product_offers_active_product")
+    .on(table.productId, table.isActive)
+    .where(sql`${table.isActive} = true`),
+  
+  // Indexes for common queries
+  index("IDX_product_offers_product_id").on(table.productId),
+  index("IDX_product_offers_active").on(table.isActive),
+  index("IDX_product_offers_validity").on(table.validFrom, table.validUntil),
+  index("IDX_product_offers_created").on(table.createdAt),
+]);
+
+/**
+ * Offer Usages Table
+ * 
+ * Tracks every redemption of an offer (when order is created using offer pricing).
+ * 
+ * Used for:
+ * - Redemption limit enforcement (maxRedemptions)
+ * - Platform cost reporting (how much discount was given)
+ * - Order-to-offer linkage (which offer applied to which order?)
+ * - Historical audit trail
+ * 
+ * Note: Snapshot of offer data stored in order.items JSONB for historical accuracy
+ * This table tracks the relationship for analytics/reporting
+ */
+export const offerUsages = pgTable("offer_usages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  
+  // Relationship
+  offerId: varchar("offer_id").notNull(),              // FK to productOffers.id
+  orderId: varchar("order_id").notNull(),              // FK to orders.id
+  productId: text("product_id").notNull(),             // Denormalized for easier querying
+  
+  // Offer Application Details
+  orderedQuantity: integer("ordered_quantity").notNull(),        // How many units customer ordered
+  discountedQuantity: integer("discounted_quantity").notNull(),  // How many at promo price (min(orderQty, maxDiscountedQty))
+  regularQuantity: integer("regular_quantity").notNull(),        // How many at regular price
+  
+  // Pricing Snapshot (for historical accuracy)
+  promotionalPrice: integer("promotional_price").notNull(),      // Snapshot of offer promo price at time of order (Rupees)
+  regularPrice: integer("regular_price").notNull(),              // Snapshot of product regular price at time of order (Rupees)
+  lineDiscount: integer("line_discount").notNull(),              // Platform cost: (regularPrice × regularQty) - (promoPrice × discountedQty + regularPrice × regularQty)
+  lineTotal: integer("line_total").notNull(),                    // Final line total: (promoPrice × discountedQty) + (regularPrice × regularQty)
+  
+  // Audit
+  usedAt: timestamp("used_at").notNull().defaultNow(),
+}, (table) => [
+  // Indexes for queries
+  index("IDX_offer_usages_offer_id").on(table.offerId),
+  index("IDX_offer_usages_order_id").on(table.orderId),
+  index("IDX_offer_usages_product_id").on(table.productId),
+  index("IDX_offer_usages_created").on(table.usedAt),
+  
+  // Unique: one offer per order (one product can't have two offers applied)
+  uniqueIndex("UQ_offer_usages_offer_order").on(table.offerId, table.orderId),
+]);
+
+// Type exports for TypeScript
+export type ProductOffer = typeof productOffers.$inferSelect;
+export type InsertProductOffer = typeof productOffers.$inferInsert;
+
+export type OfferUsage = typeof offerUsages.$inferSelect;
+export type InsertOfferUsage = typeof offerUsages.$inferInsert;
+
+// Zod validation schemas
+export const insertProductOfferSchema = createInsertSchema(productOffers, {
+  productId: z.string().min(1),
+  name: z.string().min(1).max(255),
+  description: z.string().optional(),
+  promotionalPrice: z.number().int().min(1),
+  maxDiscountedQuantity: z.number().int().min(1),
+  maxOrderQuantity: z.number().int().min(1).optional(),
+  validFrom: z.date().or(z.string().datetime()),
+  validUntil: z.date().or(z.string().datetime()),
+  isActive: z.boolean().default(false),
+  maxRedemptions: z.number().int().positive().optional(),
+}).omit({
+  id: true,
+  redemptionCount: true,
+  createdAt: true,
+  updatedAt: true,
+  activatedAt: true,
+  deactivatedAt: true,
+  createdByAdminId: true,
+  notes: true,
+});
+
+export const updateProductOfferSchema = createInsertSchema(productOffers, {
+  promotionalPrice: z.number().int().min(1),
+  maxDiscountedQuantity: z.number().int().min(1),
+  maxOrderQuantity: z.number().int().min(1).optional(),
+  validUntil: z.date().or(z.string().datetime()),
+  isActive: z.boolean(),
+}).omit({
+  id: true,
+  productId: true,  // Cannot change product
+  createdAt: true,
+  updatedAt: true,
+  activatedAt: true,
+  deactivatedAt: true,
+  createdByAdminId: true,
+}).partial();
+
+export type InsertProductOfferSchema = z.infer<typeof insertProductOfferSchema>;
+export type UpdateProductOfferSchema = z.infer<typeof updateProductOfferSchema>;

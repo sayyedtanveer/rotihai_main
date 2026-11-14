@@ -499,7 +499,14 @@ export default function AdminOrders() {
                         </TableCell>
                         <TableCell>
                           <div className="text-sm space-y-1">
-                            <div>{formatDistance(order.distance)}</div>
+                            <div className="flex items-center gap-2">
+                              <span>{formatDistance(order.distance)} (Raw)</span>
+                              {order.distance && (order as any).adjustedDistance && parseFloat((order as any).adjustedDistance as string) !== parseFloat(order.distance as string) && (
+                                <span className="text-xs bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-100 px-2 py-0.5 rounded" title="Multiplier applied">
+                                  → {formatDistance(parseFloat((order as any).adjustedDistance as string))} ✅
+                                </span>
+                              )}
+                            </div>
                             {(() => {
                               const directionsUrl = getDirectionsUrl(order);
                               return directionsUrl ? (

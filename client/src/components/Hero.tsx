@@ -90,7 +90,7 @@ export default function Hero() {
     if (legacy) {
       restorePincodeState(legacy.pincode, legacy.area, legacy.latitude, legacy.longitude);
     }
-  }, [setUserLocation, setDeliveryLocation]);
+  }, []);  // ✅ RUN ONCE on mount only - dependencies caused re-runs that overwrote restoration
 
   const handleValidatePincode = async () => {
     setPincodeError("");

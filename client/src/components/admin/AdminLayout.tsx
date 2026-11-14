@@ -30,6 +30,7 @@ import {
   MapPin, // Import MapPin icon for delivery areas
   TrendingUp, // PHASE 4: Chef Performance icon
   CalendarClock, // Pre-order Settings icon
+  Tag, // New: Tag icon for offers
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
@@ -246,6 +247,12 @@ export function AdminLayout({ children }: AdminLayoutProps) {
               <div className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${location === "/admin/coupons" ? "bg-primary text-primary-foreground" : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"}`}>
                 <ShoppingCart className="w-5 h-5" />
                 <span>Coupons</span>
+              </div>
+            </Link>
+            <Link href="/admin/offers">
+              <div className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer ${location === "/admin/offers" ? "bg-primary text-primary-foreground" : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"}`}>
+                <Tag className="w-5 h-5" />
+                <span>Product Offers</span>
               </div>
             </Link>
             <Link href="/admin/wallet-logs">

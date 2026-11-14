@@ -18,6 +18,7 @@ interface OrderSummaryCardProps {
   total: number;
   defaultExpanded?: boolean;
   deliveryDistance?: number | null;
+  adjustedDeliveryDistance?: number | null; // 🆕 Show both raw and adjusted distances
   isBelowDeliveryMinimum?: boolean;
   deliveryMinOrderAmount?: number;
   cartHasPreorder?: boolean;
@@ -40,6 +41,7 @@ export default function OrderSummaryCard({
   total,
   defaultExpanded = false,
   deliveryDistance = null,
+  adjustedDeliveryDistance = null,
   isBelowDeliveryMinimum = false,
   deliveryMinOrderAmount = 0,
   cartHasPreorder = false,
@@ -60,18 +62,43 @@ export default function OrderSummaryCard({
   // ✅ FIX: Prioritize deliveryDistance (from checkout address validation)
   // Only fall back to cart.distance if deliveryDistance is not available
   const resolvedDistance = deliveryDistance !== null ? deliveryDistance : (cart.distance ?? null);
-  const distance = resolvedDistance !== null ? `${resolvedDistance.toFixed(2)} km` : "Distance unavailable";
   
-  // 📊 LOG: Display what distance and fee we received
-  console.log("[ORDER-SUMMARY] Distance & Fee Display:", {
-    deliveryDistance,
-    cartDistance: cart.distance,
-    resolvedDistance,
-    deliveryFee,
-    cartDeliveryFee: cart.deliveryFee,
-    displayDistance: distance,
-    isBelowMinimum: isBelowDeliveryMinimum,
-    timestamp: new Date().toLocaleTimeString(),
+  // 🆕 SMART DISTANCE DISPLAY:
+  // ✅ ONLY show adjusted distance if:
+  //    1. Adjusted distance exists AND
+  //    2. Is different from raw distance (meaning multiplier WAS applied/enabled)
+  // Otherwise show raw distance only
+  const isMultiplierApplied = adjustedDeliveryDistance !== null && adjustedDeliveryDistance !== resolvedDistance;
+  const displayedDistance = isMultiplierApplied 
+    ? adjustedDeliveryDistance  // Show adjusted (1.20 km when multiplier enabled)
+    : resolvedDistance;         // Show raw (0.80 km when multiplier disabled or no adjustment)
+  
+  const distance = displayedDistance !== null ? `${displayedDistance.toFixed(2)} km` : "Distance unavailable";
+  
+  // 📊 COMPREHENSIVE LOGGING - Raw & Adjusted Distances
+  console.log("%c╔════ [ORDER-SUMMARY] DISTANCE ANALYSIS ════╗", "color: #00aa00; font-weight: bold; font-size: 12px;");
+  console.log("%c║ RAW DISTANCE (Haversine)                  ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ " + (resolvedDistance !== null ? `${resolvedDistance.toFixed(2)} km` : "NULL").padEnd(37) + " ║", "color: #0088ff; font-family: monospace;");
+  console.log("%c║                                          ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ ADJUSTED DISTANCE (with multiplier)      ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ " + (adjustedDeliveryDistance !== null ? `${adjustedDeliveryDistance.toFixed(2)} km` : "NULL").padEnd(37) + " ║", "color: #ff8800; font-family: monospace;");
+  console.log("%c║                                          ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ MULTIPLIER APPLIED?                      ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ " + (isMultiplierApplied ? "YES ✅" : "NO ❌").padEnd(37) + " ║", "color: " + (isMultiplierApplied ? "#00ff00" : "#ff0000") + "; font-family: monospace; font-weight: bold;");
+  console.log("%c║                                          ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ DISPLAYED DISTANCE (to customer)         ║", "color: #00aa00; font-weight: bold;");
+  console.log("%c║ " + distance.padEnd(37) + " ║", "color: #ff00ff; font-weight: bold; font-family: monospace;");
+  console.log("%c╚════════════════════════════════════════════╝", "color: #00aa00; font-weight: bold; font-size: 12px;");
+  
+  console.log("[ORDER-SUMMARY] Raw Details:", {
+    "Raw Distance (props)": deliveryDistance,
+    "Raw Distance (cart)": cart.distance,
+    "Resolved Raw": resolvedDistance,
+    "Adjusted Distance (props)": adjustedDeliveryDistance,
+    "Is Different (multiplier applied)?": isMultiplierApplied,
+    "Final Displayed": distance,
+    "Delivery Fee": `₹${deliveryFee}`,
+    "Below Minimum?": isBelowDeliveryMinimum,
   });
 
   return (
