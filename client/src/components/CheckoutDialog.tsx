@@ -37,7 +37,7 @@ import { useApplyReferral } from "@/hooks/useApplyReferral";
 import { useValidateReferralCode } from "@/hooks/useValidateReferralCode";
 import { Loader2, Clock, MapPin, CheckCircle2, CalendarClock, AlertCircle } from "lucide-react";
 import { getDeliveryMessage, calculateDistance as calculateDistanceLoc } from "@/lib/locationUtils";
-import { calculateDistance, calculateDelivery } from "@shared/deliveryUtils";
+import { calculateDistance } from "@shared/deliveryUtils";
 import { getBusinessTomorrow, getBusinessDateStringFromDate } from "@shared/timeFormatter";
 import api from "@/lib/apiClient";
 import { getApiUrl } from "@/lib/apiBase";
@@ -163,7 +163,7 @@ export default function CheckoutDialog({
   } | null>(null);
   const [subtotal, setSubtotal] = useState(0);
   const [originalSubtotal, setOriginalSubtotal] = useState(0); // Original price before item discounts
-  const [deliveryFee, setDeliveryFee] = useState(0);
+  const [pricedQuote, setPricedQuote] = useState<{ deliveryFee: number; distance: number; shortfall: number }>();
   const [deliveryDistance, setDeliveryDistance] = useState<number | null>(null);
   const [platformFee, setPlatformFee] = useState(0); // 🆕 Convenience fee
   const [platformFeeConfig, setPlatformFeeConfig] = useState<any>(null); // 🆕 Platform fee config
@@ -214,9 +214,6 @@ export default function CheckoutDialog({
   const [minOrderAmountForWallet, setMinOrderAmountForWallet] = useState<number>(0);
 
   // Delivery minimum order flexibility states
-  const [deliveryMinOrderAmount, setDeliveryMinOrderAmount] = useState<number>(0);
-  const [isBelowDeliveryMinimum, setIsBelowDeliveryMinimum] = useState<boolean>(false);
-  const [amountNeededForFreeDelivery, setAmountNeededForFreeDelivery] = useState<number>(0);
 
   // Late Preorder states
   const [latePreorderWarning, setLatePreorderWarning] = useState<string>("");
@@ -845,9 +842,6 @@ export default function CheckoutDialog({
               } else {
                 setAddressInDeliveryZone(true);
                 setAddressZoneDistance(distance);
-                // Calculate estimated fee for display
-                const fee = calculateDynamicDeliveryFee(latitude, longitude, chef.latitude, chef.longitude);
-                setDeliveryFee(fee);
                 setDeliveryDistance(distance);
               }
             }
@@ -1142,24 +1136,37 @@ export default function CheckoutDialog({
     nextAvailableDate: string;
   }>(null);
 
-  // 🔧 CRITICAL: Single source of truth for delivery minimum order logic
-  // This ensures display and calculation stay synchronized (prevents flickering)
-  const deliveryMinimumLogic = useMemo(() => {
-    const minAmount = cart?.minOrderAmount || 0;
-    const isBelow = minAmount > 0 && subtotal < minAmount;
-    const shortfall = isBelow ? minAmount - subtotal : 0;
-    return {
-      deliveryMin: minAmount,
-      isBelowMin: isBelow,
-      amountShortfall: shortfall,
-      chargeAmount: isBelow ? deliveryFee : 0,
-    };
-  }, [cart?.minOrderAmount, subtotal, deliveryFee]);
+  const quoteChefId = cart?.chefId || cart?.items[0]?.chefId;
+  const quoteSubtotal = cart?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
+  const canQuote = Boolean(isOpen && addressConfirmed && addressZoneValidated && addressInDeliveryZone &&
+    !isEditingAddress && !isGeocodingAddress && !isReValidatingPincode && quoteChefId && cart?.items.length &&
+    customerLatitude != null && customerLongitude != null && hasUsableCoordinates(customerLatitude, customerLongitude));
+  const quote = useQuery({
+    queryKey: ["/api/calculate-delivery", quoteChefId, customerLatitude, customerLongitude, quoteSubtotal],
+    enabled: canQuote,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.post("/api/calculate-delivery", {
+        chefId: quoteChefId, latitude: customerLatitude, longitude: customerLongitude, subtotal: quoteSubtotal,
+      }, { signal });
+      if (!Number.isFinite(data?.deliveryFee) || data.deliveryFee < 0 ||
+          !Number.isFinite(data.distance) || data.distance < 0) {
+        throw new Error("Invalid delivery quote");
+      }
+      return { deliveryFee: Number(data.deliveryFee), distance: Number(data.distance),
+        shortfall: Number(data.amountForFreeDelivery) || 0 };
+    },
+  });
+  const deliveryFee = quote.data?.deliveryFee ?? 0;
+  // The bill total is calculated in an effect. Do not enable Pay a render before it includes this quote.
+  const billReady = canQuote && quote.isSuccess && !quote.isFetching && pricedQuote === quote.data;
 
   // Determine if wallet checkbox should be disabled
   const isWalletCheckboxDisabled = useMemo(() => {
     // Calculate if delivery fee should actually be charged
-    const actualFeeForCalc = deliveryMinimumLogic.chargeAmount;
+    const actualFeeForCalc = deliveryFee;
     const disabled = minOrderAmountForWallet > 0 && (subtotal + actualFeeForCalc - discount) < minOrderAmountForWallet;
     console.log("[WALLET CHECKBOX] Disabled state calculation:", {
       minOrderAmountForWallet,
@@ -1171,7 +1178,7 @@ export default function CheckoutDialog({
       isDisabled: disabled,
     });
     return disabled;
-  }, [minOrderAmountForWallet, subtotal, discount, deliveryMinimumLogic]);
+  }, [minOrderAmountForWallet, subtotal, discount, deliveryFee]);
 
   useEffect(() => {
     if (cart) {
@@ -1205,29 +1212,7 @@ export default function CheckoutDialog({
       setSubtotal(calculatedSubtotal);
       setItemDiscountSavings(itemSavings);
 
-      // ✅ CRITICAL: Use checkout's deliveryFee as source of truth during checkout
-      // NEVER use cart.deliveryFee because it's calculated from stale userLatitude/userLongitude in cart hook
-      // During checkout:
-      // - If deliveryFee > 0: User validated address → use checkout's accurate fee
-      // - If deliveryFee = 0: Address not validated yet → use cart default
-      const calculatedDeliveryFee = deliveryFee > 0 ? deliveryFee : (cart.deliveryFee ?? 20);
-      const calculatedDeliveryDistance = deliveryDistance;
-
-      console.log("[CHECKOUT-CALC-FEE] Choosing delivery fee source:", {
-        checkoutDeliveryFee: deliveryFee,
-        cartDeliveryFee: cart.deliveryFee,
-        selectedFee: calculatedDeliveryFee,
-        reason: deliveryFee > 0 ? "Using checkout-validated fee" : "Using cart default (not validated yet)"
-      });
-
-      // 🔧 CRITICAL: Use consolidated minimum order logic (prevents race condition)
-      // This ensures display and total calculation stay in sync
-      const isBelowMin = deliveryMinimumLogic.isBelowMin;
-
-      // ⚠️ CRITICAL FIX: Charge delivery fee ONLY if BELOW minimum order amount
-      // If order meets minimum threshold, delivery is FREE (deliveryFee = 0)
-      // If order is below minimum, user MUST pay delivery fee
-      const actualDeliveryFee = isBelowMin ? calculatedDeliveryFee : 0;
+      const actualDeliveryFee = deliveryFee;
 
       const calculatedDiscount = appliedCoupon
         ? Math.min(
@@ -1243,25 +1228,11 @@ export default function CheckoutDialog({
           newDiscount: calculatedDiscount,
           appliedCoupon: appliedCoupon ? { code: appliedCoupon.code, discountAmount: appliedCoupon.discountAmount } : null,
           subtotal: calculatedSubtotal,
-          calculatedDeliveryFee: calculatedDeliveryFee,
           actualDeliveryFee: actualDeliveryFee,
           maxApplicableDiscount: calculatedSubtotal + actualDeliveryFee,
         });
       }
       setDiscount(calculatedDiscount);
-
-      // ✅ DISPLAY shows calculatedDeliveryFee (the calculated amount like ₹20)
-      // ✅ TOTAL uses actualDeliveryFee (what user pays - ₹0 if minimum met)
-      // This ensures display shows "₹20 FREE" while total is correctly ₹0 delivery charge
-      // ✅ CRITICAL: Only update deliveryFee if checkout has validated (> 0), never from stale cart values
-      if (deliveryFee > 0) {
-        // Checkout validated address → keep the accurate fee
-        // Don't overwrite with cart's stale fee even if they differ
-        console.log("[CHECKOUT-CALC] Retaining checkout-validated fee during cart changes:", { deliveryFee });
-      } else {
-        // Address not validated yet → can use any fee as placeholder
-        setDeliveryFee(calculatedDeliveryFee);
-      }
 
       // 🆕 Calculate platform fee based on subtotal and config
       let calculatedPlatformFee = 0;
@@ -1300,10 +1271,7 @@ export default function CheckoutDialog({
 
       console.log("[WALLET DISABLE CHECK] Calculation Values:", {
         calculatedSubtotal,
-        calculatedDeliveryFee,
         actualDeliveryFee,
-        deliveryMin: deliveryMinimumLogic.deliveryMin,
-        isBelowMinimum: deliveryMinimumLogic.isBelowMin,
         calculatedDiscount,
         baseTotal,
         minOrderAmountForWallet,
@@ -1359,13 +1327,9 @@ export default function CheckoutDialog({
 
       setTotal(baseTotal);
 
-      // 🔧 CRITICAL: Use consolidated minimum order logic states
-      // This ensures display matches calculation (prevents flickering)
-      setDeliveryMinOrderAmount(deliveryMinimumLogic.deliveryMin);
-      setIsBelowDeliveryMinimum(deliveryMinimumLogic.isBelowMin);
-      setAmountNeededForFreeDelivery(deliveryMinimumLogic.amountShortfall);
+      setPricedQuote(quote.data);
     }
-  }, [cart, address, appliedCoupon, useBonusAtCheckout, bonusEligible, pendingBonus, maxBonusUsagePerOrder, bonusAmountToUse, useWalletBalance, user?.walletBalance, maxWalletUsagePerOrder, minOrderAmountForWallet, deliveryFee, deliveryMinimumLogic, customerLatitude, customerLongitude, platformFeeConfig]);
+  }, [cart, address, appliedCoupon, useBonusAtCheckout, bonusEligible, pendingBonus, maxBonusUsagePerOrder, bonusAmountToUse, useWalletBalance, user?.walletBalance, maxWalletUsagePerOrder, minOrderAmountForWallet, deliveryFee, quote.data, customerLatitude, customerLongitude, platformFeeConfig]);
   const profileInitializedRef = useRef(false);
 
   useEffect(() => {
@@ -2294,21 +2258,10 @@ export default function CheckoutDialog({
             return;
           }
 
-          // STEP 5: Recalculate delivery fee with refined coordinates
-          console.log("[PINCODE-CHANGE] Step 5: Recalculating delivery fee...");
-          // Pass chef data to calculate fee using chef-specific fee parameters
-          const newDeliveryFee = calculateDynamicDeliveryFee(
-            finalLat,
-            finalLon,
-            chefLat,
-            chefLon
-          );
-
           console.log("[PINCODE-CHANGE] ✅ ALL VALIDATIONS PASSED!", {
             pincode: newPincode,
             area: pincodeData.area,
             distance: newDistance.toFixed(3) + " km",
-            deliveryFee: "₹" + newDeliveryFee,
             coordinateSource: finalLat === pincodeData.latitude ? 'pincode-center' : 'geocoded',
             userCoords: { lat: finalLat, lon: finalLon },
             timestamp: new Date().toLocaleTimeString(),
@@ -2320,13 +2273,11 @@ export default function CheckoutDialog({
           setCustomerLongitude(finalLon);
           setAddressZoneDistance(newDistance);
           setDeliveryDistance(newDistance); // ✅ FIX: Ensure payment screen shows same distance as validation
-          setDeliveryFee(newDeliveryFee);
           
           console.log("[PINCODE-CHANGE] 🔄 STATE UPDATED WITH NEW COORDINATES:", {
             setCustomerLatitude: finalLat.toFixed(5),
             setCustomerLongitude: finalLon.toFixed(5),
             setDeliveryDistance: newDistance.toFixed(5),
-            setDeliveryFee: newDeliveryFee,
             timestamp: new Date().toLocaleTimeString(),
           });
 
@@ -2590,35 +2541,11 @@ export default function CheckoutDialog({
         note: "Address geocoding preferred over GPS for accuracy",
       });
       
-      // ✅ CRITICAL: Calculate delivery fee with the geocoded coordinates
-      console.log("[AUTO-GEOCODE-FEE-CALC] 📍 About to calculate fee with coordinates:", {
-        latitude: data.latitude.toFixed(5),
-        longitude: data.longitude.toFixed(5),
-        chefLat: chefLat.toFixed(5),
-        chefLon: chefLon.toFixed(5),
-        distanceFromChef: distanceFromChef.toFixed(5),
-        timestamp: new Date().toLocaleTimeString(),
-      });
-      
-      const calculatedFee = calculateDynamicDeliveryFee(
-        data.latitude,
-        data.longitude,
-        chefLat,
-        chefLon
-      );
-      
-      console.log("[AUTO-GEOCODE-FEE-RESULT] 💰 Fee calculated:", {
-        calculatedFee,
-        distance: distanceFromChef.toFixed(5),
-        timestamp: new Date().toLocaleTimeString(),
-      });
-      
       setCustomerLatitude(data.latitude);
       setCustomerLongitude(data.longitude);
       setHasLocationPermission(true);
       setAddressZoneDistance(distanceFromChef);
       setDeliveryDistance(distanceFromChef); // ✅ FIX: Ensure payment screen shows same distance as validation
-      setDeliveryFee(calculatedFee); // ✅ NEW: Set fee calculated from accurate coordinates
 
       if (!isInZone) {
         console.log("[DELIVERY-ZONE] ❌ OUT OF ZONE - Address blocked");
@@ -2731,72 +2658,6 @@ export default function CheckoutDialog({
     }
   };
 
-  // Calculate delivery fee using shared utility (respects Admin Settings)
-  const calculateDynamicDeliveryFee = (
-    customerLat: number,
-    customerLon: number,
-    chefLat: number,
-    chefLon: number
-  ) => {
-    const distance = calculateDistance(chefLat, chefLon, customerLat, customerLon);
-
-    console.log("[CALC-FEE-INPUT] 📍 Coordinates received in calculateDynamicDeliveryFee:", {
-      customerLat: customerLat.toFixed(5),
-      customerLon: customerLon.toFixed(5),
-      chefLat: chefLat.toFixed(5),
-      chefLon: chefLon.toFixed(5),
-      calculatedDistance: distance.toFixed(5) + " km",
-      timestamp: new Date().toLocaleTimeString(),
-    });
-
-    // Get delivery settings and admin multiplier from cart store
-    const state = useCart.getState();
-    const settings = state.deliverySettings;
-    const ps = state.paymentSettings;
-    const multiplier = ps && ps.enableRoadDistanceMultiplier === false
-      ? 1.0
-      : parseFloat(ps?.roadDistanceMultiplier ?? "1.50");
-
-    const { deliveryFee, freeDeliveryEligible, amountForFreeDelivery, minOrderAmount } = calculateDelivery(
-      distance,
-      subtotal,
-      settings,
-      multiplier
-    );
-
-    // Update state to reflect delivery constraints
-    const requiredAmount = minOrderAmount || 0;
-    const isBelowMin = subtotal < requiredAmount;
-    const amountNeeded = isBelowMin ? requiredAmount - subtotal : 0;
-
-    console.log("[DEBUG-FEE] Logic Check:", {
-      requiredAmount,
-      isBelowMin,
-      amountNeeded,
-      subtotal,
-      deliveryFeeFromSettings: deliveryFee
-    });
-
-    setAmountNeededForFreeDelivery(amountNeeded);
-    setIsBelowDeliveryMinimum(isBelowMin);
-    setMinOrderAmount(requiredAmount);
-
-    console.log("[DELIVERY-FEE] 💰 Calculated using Admin Settings:", {
-      customerCoords: { lat: customerLat, lon: customerLon },
-      chefCoords: { lat: chefLat, lon: chefLon },
-      rawDistance: distance.toFixed(5) + " km", // Show full precision
-      displayDistance: Math.max(distance, 0.5).toFixed(1) + " km (Because UI shows min 0.5km)",
-      deliveryFee: "₹" + deliveryFee,
-      freeDeliveryEligible,
-      minOrderAmount: "₹" + minOrderAmount,
-      subtotal: "₹" + subtotal,
-      multiplier: multiplier + "x",
-      timestamp: new Date().toLocaleTimeString(),
-    });
-
-    return deliveryFee;
-  };
-
   const ensureUserAuthenticated = async () => {
     if (isAuthenticated) return true;
 
@@ -2838,7 +2699,7 @@ export default function CheckoutDialog({
     e.preventDefault();
 
     // 🛡️ MULTI-CLICK PROTECTION: Prevent double submission
-    if (isProcessingCheckout) return;
+    if (isProcessingCheckout || !billReady) return;
     setIsProcessingCheckout(true);
     try {
 
@@ -3267,10 +3128,19 @@ export default function CheckoutDialog({
           }
         }
 
-        // ✅ Now show payment QR with order created
+        const savedTotal = orderResponse.data.total;
+        const paymentAmount = typeof savedTotal === "number" ||
+          (typeof savedTotal === "string" && savedTotal.trim() !== "") ? Number(savedTotal) : NaN;
+        if (!Number.isFinite(paymentAmount) || paymentAmount < 0) {
+          toast({ title: "Payment unavailable", description: "Your order was created, but its amount could not be verified. Do not pay; contact support.", variant: "destructive" });
+          return;
+        }
+        if (paymentAmount !== total) {
+          toast({ title: "Order total updated", description: `Please review the updated amount of ₹${paymentAmount} before paying.` });
+        }
         onShowPaymentQR({
-          orderData: orderResponse.data, // Pass complete order object
-          amount: total,
+          orderData: orderResponse.data,
+          amount: paymentAmount,
           customerName,
           phone,
           email,
@@ -4401,7 +4271,7 @@ export default function CheckoutDialog({
                     type="submit"
                     className="hidden"
                     disabled={
-                      isLoading ||
+                      isLoading || !billReady ||
                       !isFormValid ||
                       isChefCurrentlyClosed ||
                       isRotiOrderBlocked ||
@@ -4415,7 +4285,14 @@ export default function CheckoutDialog({
                 </form>
 
                 {/* Order Summary Card - ONLY SHOW AFTER ADDRESS CONFIRMED */}
-                {addressConfirmed && (
+                {addressConfirmed && !billReady && (
+                  <div className="mt-4 text-sm" role="status">
+                    {canQuote && quote.isError ? (
+                      <>Delivery fee unavailable. <Button type="button" variant="ghost" onClick={() => quote.refetch()}>Retry</Button></>
+                    ) : "Waiting for verified delivery fee..."}
+                  </div>
+                )}
+                {billReady && quote.data && (
                   <div className="mt-4 pt-4 border-t">
                     <OrderSummaryCard
                       cart={cart}
@@ -4423,9 +4300,9 @@ export default function CheckoutDialog({
                       subtotal={subtotal}
                       originalItemsTotal={originalSubtotal}
                       deliveryFee={deliveryFee}
-                      deliveryDistance={deliveryDistance}
-                      isBelowDeliveryMinimum={isBelowDeliveryMinimum}
-                      deliveryMinOrderAmount={deliveryMinOrderAmount}
+                      deliveryDistance={quote.data.distance}
+                      isBelowDeliveryMinimum={deliveryFee > 0}
+                      deliveryMinOrderAmount={quote.data.shortfall > 0 ? subtotal + quote.data.shortfall : 0}
                       cartHasPreorder={cartHasPreorder}
                       itemDiscountSavings={itemDiscountSavings}
                       discount={discount}
@@ -4529,7 +4406,7 @@ export default function CheckoutDialog({
                   type="button"
                   onClick={handleSubmit}
                   disabled={
-                    isLoading ||
+                    isLoading || !billReady ||
                     isValidatingReferral || // ✅ Disable while validating referral code (industry standard)
                     !isFormValid ||
                     isChefCurrentlyClosed ||
@@ -4560,6 +4437,8 @@ export default function CheckoutDialog({
                     "⚠️ Validate Delivery Address"
                   ) : addressZoneValidated && !addressInDeliveryZone ? (
                     `🚫 ${address.split(",")[0].trim()} - ${addressZoneDistance.toFixed(1)}km away`
+                  ) : !billReady ? (
+                    "Waiting for delivery fee"
                   ) : (
                     `Pay & Confirm ₹${total.toFixed(2)}`
                   )}
