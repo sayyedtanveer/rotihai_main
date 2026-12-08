@@ -1,0 +1,34 @@
+# Phase 4 hybrid delivery assignment state machine
+
+The order's existing status and assignment fields remain the operational projection. Managed orders add a single delivery route and revision. Their immutable billing snapshot carries `hybridDeliveryVersion: 1`; the matching private execution record is inserted with the order. Existing orders without the marker follow their existing dispatch paths. Home Chefs and unknown or unapproved vendor types stay in the existing platform workflow. [Order enrollment](../../server/billing.ts), [policy selection](../../server/hybridDeliveryPolicyResolver.ts), [schema and order protections](../../migrations/20261203_hybrid_delivery_runtime.sql).
+
+## Routes and transitions
+
+| Route | How the order enters it | Authorized next actions |
+| --- | --- | --- |
+| `pending` | New order enrolled from a current reviewed bill, before a delivery decision. | Owning restaurant accepts preparation after payment confirmation. Owning restaurant or authorized Admin may reject before acceptance. An authenticated customer may cancel their own pending, unpaid order under the existing cancellation entry point. |
+| `hotel_pending` | Restaurant accepts preparation and proposes eligible self-delivery. The order records server-side acceptance time and the pinned timeout. | Owning restaurant confirms its commitment before the deadline or requests platform fallback. Due-only timeout may run as an internal worker or authorized Admin action. |
+| `hotel_confirmed` | Owning restaurant submits the rider or commitment reference before expiry. The engine reserves one pending hotel entitlement. | Restaurant can mark the order ready and record pickup using the same reference. Platform fallback may be requested before pickup. Admin or Manager records verified delivery evidence after pickup to complete. |
+| `platform_offer` | Approved fallback opens through the restaurant's choice, unconfirmed-hotel timeout, released rider assignment or authorized retry. | Eligible available rider claims, or Admin or Manager assigns an eligible rider. The due-only worker or Admin expires the offer when the deadline passes. |
+| `platform_assigned` | First valid rider claim or Admin assignment commits. The assigned rider becomes busy and gets a new assignment revision. | Rider accepts, picks up once preparation is ready, then records delivery. Current rider can release before pickup. Admin can replace the rider before pickup, creating a new assignment revision. |
+| `exception` | No authorized fallback was available, or the platform offer expired without a claim. | Admin can retry an offer only if the pinned snapshot still authorizes fallback and pickup has not occurred, or close the order under the controlled exception workflow. |
+| `completed` | Current rider completes after pickup, or Admin records verified hotel delivery evidence after hotel pickup. | No new route or assignment. Financial reconciliation can record separately verified adjustments. |
+| `cancelled` | Authorized cancellation, or rejection before food acceptance. The operational order status remains `cancelled` or `rejected` as appropriate. | Pending entitlement is voided and assignment cleared. Financial reconciliation can record a separately verified delivery refund. |
+
+Marking preparation ready is separate from acceptance, assignment, and pickup. Rider acceptance alone is insufficient for pickup until preparation is ready. A restaurant's commitment is an audited operational decision. It does not earn a payout without the subsequent Admin-attested completion. In the absence of a restaurant commitment, a due worker or Admin can open only the pinned platform fallback. [Transition rules](../../shared/hybridDeliveryExecution.ts), [route authorization and worker](../../server/hybridDeliveryRoutes.ts), [existing partner actions](../../server/partnerRoutes.ts).
+
+## Deadlines and contention
+
+- The hotel window starts at `foodAcceptedAt`, using PostgreSQL's clock under the order transaction. An approved five-minute setting means a confirmation at 4:59 is eligible and an attempt at 5:00 is late. The platform offer defaults to ten minutes. The engine stores the deadline for each window, and expired offers cannot be claimed while waiting for the worker.
+- A managed write locks the order and its execution row, checks the authenticated actor, compares the execution revision, and writes the operational order projection and event in one transaction. An exact operation replay returns current saved state. A reused operation ID with a different actor or command is rejected. Pickup and delivery also require the assignment revision, which changes on replacement.
+- Claim and direct Admin assignment both lock the selected rider row and require active, available, approved pincode coverage. The nullable `hybrid_service_pincodes` column is access scope for managed work. Null grants no managed pincode access. Rider login and legacy assignment keep their existing behavior. An unavailable rider or stale assignment cannot advance the managed order.
+- Managed platform offers are published through existing delivery event mechanisms after the transaction commits. The event row carries pending publication, and the publisher checks that the offer is still current and live. Consumers must tolerate duplicate notices. The database claim path grants one assignment regardless of notification delivery or ordering.
+- On an approved rollback, stop new enrollment first and drain previously marked orders through managed actions. For a due timeout or offer expiry with the worker off, an authorized Admin action provides the same deadline and revision guard.
+
+[Engine transaction and publication](../../server/hybridDeliveryEngine.ts), [rider endpoints](../../server/deliveryRoutes.ts), [existing notification mechanisms](../../server/websocket.ts), [ordered migration and unique events](../../migrations/20261203_hybrid_delivery_runtime.sql).
+
+## Client follow-up and evidence
+
+Phase 5 Partner UI must show reviewable delivery options, prompt for the chosen delivery responsibility, carry the current revision and an operation ID, and render the server-issued deadline and exception state. Rider UI must propagate the assignment revision for its subsequent actions and refresh on conflict. Existing customer-facing statuses continue through the original projection. Private payout policies and commitment evidence are for authorized views.
+
+The pure reducer suite passed all 11 cases. It exercises the time boundary, eligible fallback, competing claims against successive state, assignment replacement, stale tokens, and cancellations. PostgreSQL row-lock races, migration constraints and live publication were outside execution in this phase. They require an authorized disposable database and simulated notifications. [Database-free tests](../../tests/hybrid-delivery-execution.test.cjs).

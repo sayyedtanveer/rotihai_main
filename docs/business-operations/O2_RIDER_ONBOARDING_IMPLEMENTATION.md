@@ -1,0 +1,7 @@
+# O2 Rider onboarding implementation
+
+**Status: BLOCKED for production release.** The existing delivery_personnel identity and login remain the operational account. An inactive applicant uses a purpose-scoped invitation, which carries no Rider session or dispatch authority.
+
+The Rider case requires identity, age/mobile review, service area, private bank matching, equipment and food/road/customer safety, commercial acceptance and independent approval. Walking/bicycle exclude motor documentation. The motor-vehicle path covers motorcycle rules through driving licence, registration, insurance and pollution-document applicability review. An additional delivery mode requires explicit legal and policy mapping before it can be presented.
+
+New active Rider records begin offline after approval/activation and can go online through the existing availability API. Subscription claim and legacy/managed order assignment recheck the current Rider. SQL guards serialize assignment with revocation. The current push service and receipt handling reuse the active flag, and the existing payout events remain the source of earnings. Updated Rider Mobile requests the exact pickup through its own order; the compatible old kitchen route checks assignment. Age review checks the declared date of birth against an approved minimum age configuration. Area review checks submitted pincodes against the active delivery area master. Authority to clear evidence, bank or licence standing, the Rider age policy and secure production rollout remain release gates.

@@ -1,0 +1,11 @@
+# Finance gap closure
+
+| Workflow | Implemented | Approval or scope remaining |
+| --- | --- | --- |
+| GST | Effective immutable dated rules, independent approval, overlap protection, supplier validation, saved-price reconciliation and exceptions. | Approved classifications, dates, offer treatment and issuer/legal basis. Tax checkout activation and statutory filing remain gated. |
+| Customer documents | One document per approved issuer for a saved order, with allocation of the original discount across eligible lines, order-wide paise reconciliation and distinct issuer series. | Cross-issuer refunds require authoritative allocation. IRP-required issuance remains blocked until a genuine IRP integration is certified. |
+| PDFs | New issuance archives the original PDF and its SHA-256. Optional configured Chromium renders tagged Latin and Devanagari text. Historical documents can still use the legacy renderer. Customer Web and signed-in mobile use authenticated downloads. | Approve the renderer and its fonts on the deployment host, verify script coverage and complete native save/share acceptance. Historical guest receipts without proof and native guest sessions lack a verified PDF route. |
+| Settlements | Existing unique liabilities feed immutable frozen statements. Eligible changed balances can be replaced through an audited chain without duplicating sources. Runs require independent approval. Reconciliation requires posted ledger evidence and independent bank reference review. | Approved deduction policies beyond the existing source adjustments, reconciliation of replacements already in a run, and real bank procedures. No transfers are initiated by this code. |
+| Reports | Actual onboarding, Finance exceptions, open statement balances, payout approvals and subscription Rider liabilities. | The statement total covers frozen statements. Full cross-ledger liability inventory, statutory GST reports and provider reconciliation remain separate release gates. |
+
+Tagged PDF printing uses the local Chromium executable from ROTIHAI_INVOICE_CHROMIUM and configured host fonts. The renderer runs without a network document and archives the bytes in the same transaction that assigns the number. See [Chrome Headless print documentation](https://developer.chrome.com/docs/automation-and-testing/headless-cli).

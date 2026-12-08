@@ -1,0 +1,86 @@
+import axios from "axios";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { sharedDevOtpEnabled } from "./sharedDevOtp";
+import { configuredCustomerJwtSecret } from "../userAuth";
+
+export class OtpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export function normalizeCustomerPhone(value: unknown): string {
+  const phone = typeof value === "string" ? value.trim().replace(/[\s()-]/g, "").replace(/^(?:\+91|91)(?=\d{10}$)/, "") : "";
+  if (!/^[6-9]\d{9}$/.test(phone)) throw new OtpError(400, "Enter a valid Indian mobile number.");
+  return phone;
+}
+
+const unavailable = () => new OtpError(503, "Phone verification is not configured.");
+const invalidCode = () => new OtpError(400, "The code is invalid or expired. Request a new code.");
+export const otpCodeLength = 6;
+
+function configuration(phone: string, local: boolean, purpose: "customer" | "partner" | "rider") {
+  if (!configuredCustomerJwtSecret()) throw unavailable();
+  if (process.env.ROTIHAI_DEV_STATIC_OTP_ENABLED === "true" && process.env.NODE_ENV !== "production") {
+    if (!local || !sharedDevOtpEnabled()) throw unavailable();
+    const code = process.env.ROTIHAI_DEV_STATIC_OTP_CODE ?? "";
+    const allowlist = (process.env.ROTIHAI_DEV_STATIC_OTP_ALLOWLIST ?? "").split(",").map(value => value.trim());
+    const numberPattern = process.env.ROTIHAI_OPS_USB_PILOT === "true" ? /^[6-9]\d{9}$/ : /^90000000\d{2}$/;
+    if (!/^\d{6}$/.test(code) || !allowlist.every(value => numberPattern.test(value)) ||
+        !allowlist.includes(phone)) throw unavailable();
+    return { mode: "mock", code } as const;
+  }
+  const partner = purpose === "partner";
+  const rider = purpose === "rider";
+  const mode = rider ? process.env.ROTIHAI_RIDER_OTP_PROVIDER : partner ? process.env.ROTIHAI_PARTNER_OTP_PROVIDER : process.env.CUSTOMER_OTP_PROVIDER;
+  if (mode === "mock") {
+    if (!local || !["development", "test"].includes(process.env.NODE_ENV || "")) throw unavailable();
+    const code = rider ? process.env.ROTIHAI_RIDER_OTP_MOCK_CODE : partner ? process.env.ROTIHAI_PARTNER_OTP_MOCK_CODE : process.env.CUSTOMER_OTP_MOCK_CODE;
+    const phones = rider ? process.env.ROTIHAI_RIDER_OTP_MOCK_PHONES : partner ? process.env.ROTIHAI_PARTNER_OTP_MOCK_PHONES : process.env.CUSTOMER_OTP_MOCK_PHONES;
+    if (!/^\d{6}$/.test(code || "") || !phones?.split(",").map(p => p.trim()).includes(phone)) throw unavailable();
+    return { mode, code: code! } as const;
+  }
+  const key = process.env.TWO_FACTOR_API_KEY?.trim();
+  const template = (rider ? process.env.ROTIHAI_RIDER_OTP_TEMPLATE : partner ? process.env.ROTIHAI_PARTNER_OTP_TEMPLATE : process.env.TWO_FACTOR_OTP_TEMPLATE)?.trim();
+  if (mode !== "2factor" || !key || !/^[a-z0-9-]{24,128}$/i.test(key) || /YOUR|REPLACE/i.test(key) ||
+      !template || !/^[\w-]{1,80}$/.test(template) || /YOUR|REPLACE/i.test(template)) throw unavailable();
+  return { mode, key, template } as const;
+}
+
+async function providerRequest(key: string, path: string, verifying = false) {
+  try {
+    const result = await axios.get<{ Status?: string; Details?: string }>(
+      `https://2factor.in/API/V1/${encodeURIComponent(key)}/SMS/${path}`,
+      { timeout: 8000, maxRedirects: 0, headers: { "Cache-Control": "no-store" } },
+    );
+    return result.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      if (error.response?.status === 429) throw new OtpError(429, "Too many attempts. Please try again later.");
+      if (verifying && error.response?.data?.Status === "Error" &&
+          /^OTP (?:Mismatch|Not Matched|Expired)$/i.test(error.response.data.Details || "")) throw invalidCode();
+    }
+    throw new OtpError(502, "Phone verification is temporarily unavailable. Please try again.");
+  }
+}
+
+export async function sendCustomerOtp(phone: string, local: boolean, purpose: "customer" | "partner" | "rider" = "customer") {
+  const config = configuration(phone, local, purpose);
+  if (config.mode === "mock") return { mode: config.mode, session: randomUUID(), mockPhone: phone, mockPurpose: purpose };
+  const result = await providerRequest(config.key, `+91${phone}/AUTOGEN/${encodeURIComponent(config.template)}`);
+  if (result?.Status !== "Success" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(result.Details || "")) {
+    throw new OtpError(502, "Could not send a verification code. Please try again.");
+  }
+  return { mode: config.mode, session: result.Details! };
+}
+
+export async function checkCustomerOtp(phone: string, code: unknown, challenge: Awaited<ReturnType<typeof sendCustomerOtp>>, local: boolean, purpose: "customer" | "partner" | "rider" = "customer") {
+  if (typeof code !== "string" || !/^\d{6}$/.test(code)) throw new OtpError(400, "Enter the complete verification code.");
+  const config = configuration(phone, local, purpose);
+  if (config.mode !== challenge.mode) throw invalidCode();
+  if (config.mode === "mock") {
+    if (challenge.mockPhone !== phone || challenge.mockPurpose !== purpose) throw invalidCode();
+    if (!timingSafeEqual(Buffer.from(config.code), Buffer.from(code))) throw invalidCode();
+    return;
+  }
+  const result = await providerRequest(config.key, `VERIFY/${encodeURIComponent(challenge.session)}/${code}`, true);
+  if (result?.Status !== "Success" || result.Details !== "OTP Matched") throw invalidCode();
+}

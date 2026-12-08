@@ -1,0 +1,6 @@
+# Rider release readiness
+
+**BLOCKED for production.** Local configuration uses `ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED`, `ROTIHAI_BUSINESS_ONBOARDING_ENABLED`, `ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED`, `JWT_SECRET`, `ROTIHAI_ONBOARDING_EVIDENCE_KEY` and `ROTIHAI_RIDER_OTP_PROVIDER`. For a separate approved origin, use `ROTIHAI_RIDER_APPLICATION_ORIGIN`. The disposable fixture sets the allowlisted `ROTIHAI_RIDER_OTP_MOCK_PHONES` and `ROTIHAI_RIDER_OTP_MOCK_CODE`. Use corresponding `VITE_ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED` and `VITE_ROTIHAI_BUSINESS_ONBOARDING_ENABLED` flags for the local web bundle. The Rider app uses `EXPO_PUBLIC_RIDER_ONBOARDING_WEB_URL` in a development build.
+
+Release needs reviewed commercial terms, mode and minimum age decisions, evidence and retention governance, provable operational dispatch coverage, a trusted HTTPS application origin, distributed rate limiting, authorized live-provider OTP, explicit native release and device sign-off. The current server and native entry fail closed outside their development allowances. Confirm how legacy dispatch applies approved PIN codes before exposing self-registered riders to live offers. Complete account recovery through an approved support procedure. The pilot ships only per-session revocation and password-based resume.
+

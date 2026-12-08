@@ -1,0 +1,9 @@
+# H4 · Partner Web and Mobile order experience
+
+A new managed order presents **Accept food preparation** when the server authorizes it. After food acceptance, the existing managed order card presents an eligible Hotel rider confirmation and/or the authorized RotiHai Rider request. Hotel compensation is displayed alongside the agreed food subtotal, the minimum, and confirmation timing. A Rider request remains in a waiting state until assignment, expiry or escalation. Hotel pickup and proof stay on the established routes.
+
+The Web and Mobile screens use server action permissions, revision checks and stable operation IDs. Existing combined `hotel` and `platform` acceptance requests remain compatible. Clients can also use `deliveryRoute: "review"`. When Hotel delivery is unavailable, review follows the authorized alternative or records an exception. Legacy Home Chef orders still use the existing Platform delivery UI.
+
+The Web profile and Mobile More section expose the same authenticated agreement endpoint. Partner consent and availability controls remain separate from operational kitchen settings. Managed order amounts and final Partner entitlement remain separate from what the customer pays. Chromium and a physical Samsung Partner debug build both persisted the authenticated acceptance through the real agreement endpoint. [H7 verification](H7_HYBRID_E2E_TEST_RESULTS.md).
+
+Source [Web profile](../../client/src/pages/partner/PartnerProfile.tsx) · [Web order actions](../../client/src/components/PartnerHybridOrderControls.tsx) · [Mobile navigation](../../../RotiHaiMobileApp/src/presentation/partner/screens/PartnerMoreScreen.tsx) · [Mobile agreement](../../../RotiHaiMobileApp/src/presentation/partner/screens/DeliveryAgreementScreen.tsx) · [Mobile order controls](../../../RotiHaiMobileApp/src/presentation/partner/ManagedDeliverySection.tsx).

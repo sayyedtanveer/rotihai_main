@@ -1,0 +1,75 @@
+# RotiHai QA environment
+
+## Status and Git
+
+The clean publication snapshot is a new root derived from the reviewed QA working tree. It does not inherit dev/main history. Database initialization and hosting are separate from source publication; deployment remains NO-GO. Keep the hosted startup quarantine in place. Historical backups, production environment files, credential-bearing migration helpers, local state, and generated outputs are excluded. No SQL was run.
+
+### Phase 4: local verification and remaining stop conditions
+
+- [Bootstrap proposal](ROTIHAI_QA_BOOTSTRAP.md): one original migration recovered, two historical journal files still missing. New schema-only SQL is review material, not executable release approval.
+- Hosted QA now checks the marker, a direct Supabase QA project identity against configured production refs, verified TLS syntax, a non-default JWT secret, explicit HTTPS origins, and rejects known provider credentials. These are offline configuration checks, not runtime controls. The startup quarantine remains unconditional for marked hosted QA, including valid configurations. Do not deploy or bypass it until storage, authentication/ingress, webhook, notification, dispatch and payout paths are isolated and tested.
+- The development environment template is held back; key names were inspected without printing values. Use only the QA placeholder template. The existing API client reads `VITE_API_URL`, and Vercel SPA fallback serves `index.html`; these are source/config checks, not hosted browser verification.
+
+- Phase 4 checks: Vite with the QA flags, TypeScript and backend bundle passed. Offline regressions: 56 passed, 1 skipped, 0 failed. Hosted preflight and Cashfree rejection: 14 passed. A separate synthetic environment-only test verified even valid settings remain quarantined. The JavaScript bundle contains the QA placeholder origin and onboarding route and had no matches for the selected private-key, token and database credential signatures; this is not full secret clearance. No live providers, PostgreSQL or browser flows were exercised.
+
+### Phase 2: Consolidated working tree (2026-12-08 IST)
+
+The branch ref remains at `8a9cdc5`. The QA **working tree** now contains 479 copied development files; the branch ref alone still does not contain them. See [source matrix](ROTIHAI_QA_SOURCE_MATRIX.md) for exact paths, staged/unstaged/untracked origin, and content hashes. The initial baseline observations below are historical. QA-only AGENTS and the deployment guide were preserved. No commit, merge, deployment or SQL was run.
+
+Included source spans Customer Web, Admin, Partner and Rider portals; business onboarding and agreements; RBAC; menu pricing; GST and invoices; server-authoritative checkout and bill UI; sandbox gateway, hybrid delivery and settlements. Inclusion does not establish workflow or provider readiness. `/business-application` now exists in the QA source under the existing onboarding flag described below.
+
+The locally known 35 production-tracking-only commits comprise 34 merge commits and standalone `c9b246d`. The standalone change switches checkout delivery pricing to a server quote, a capability already provided by `/api/checkout/quote` in QA. It was not replayed. Merge-resolution deltas still need comparison before promotion; ancestry alone is not equivalence.
+
+Excluded: compiled artifacts, logs, local captures, other non-allowlisted material, and real environment files. The changed `.env.example` was withheld by the credential-pattern check; no suspected value is reproduced here. Review excluded source dependencies before approving the release manifest, and verify the copied fixtures and SQL contain no sensitive data before staging. Production Cashfree execution is explicitly disabled in the transferred provider. General QA startup isolation and real dispatch/payout prevention remain unverified release gates.
+
+Local QA baseline: `qa` at `8a9cdc5e156d45e2cf038a3b5bbfefe0b745846a`, branched from committed `dev` on 2026-12-08 IST. Worktree: `.local/qa-worktree`. This is not a release candidate. QA docs are uncommitted. Keep the original worktree and index intact.
+
+The committed baseline includes the customer SPA, standard checkout and tracking, subscription entry points, Admin, Partner and Delivery portals, and the integrated promotional catalog/checkout commits. Do not confuse the existence of a portal with inclusion of its newer workflow.
+
+## Source gaps
+
+The following are examples of dependencies observed outside the baseline, not an approval manifest. Review the staged diff, unstaged diff, and untracked lists separately in the original worktree. Exclude generated bundles, logs, local state, credentials, and test captures. Compare local `origin/main...dev` before release: it reports 35 production-tracking-only and 5 dev-only commits; no fetch was performed.
+
+| Area | Local development sources to reconcile |
+|---|---|
+| Customer | `CheckoutDialog.tsx`, `CustomerBillCard.tsx`, `OrderGatewayCheckout.tsx`, `OrderTaxDocuments.tsx`, OTP and order lifecycle changes |
+| Admin | `adminAccessRoutes.ts`, `AdminBusinessFinance.tsx`, onboarding approval, menu pricing and hybrid delivery components |
+| Partner | `partnerAccountRoutes.ts`, `partnerSelfOnboarding.ts`, `partnerCatalogDrafts.ts`, dashboard and agreement UI |
+| Rider | `pages/onboarding/`, `riderPickup.ts`, hybrid rider execution, delivery claim and settlement changes |
+| Backend | Business GST/invoice/settlement modules, `orderGatewayRoutes.ts`, notification and authorization changes, migration prerequisites and related tests |
+
+With explicit commit approval, curate dependent changes into reviewed commits (including the pricing, Cashfree and migration docs), bring those reviewed commits into QA, and verify each group. No whole-tree copy, blanket stage, implicit merge with production, or generated fixture bundle.
+
+## Routes and builds
+
+Phase 2 checks: TypeScript and backend bundle passed. Offline billing/payment, wallet, finance, RBAC, hybrid delivery, bill card, local onboarding and settlement fixtures: 56 passed, one Android/Web parity check skipped, zero failed. No browser or PostgreSQL execution. The first Vite build exposed two missed stylesheet dependencies in the transfer filter; both were copied from dev and verified by hash.
+
+Vite builds one SPA from `client` to `dist/public`. Baseline source registers Home at `/`, account at `/profile`, tracking at `/track/:orderId`, and Admin, Partner and Rider portal logins under `/admin/login`, `/partner/login`, `/delivery/login`. Cart and checkout are customer UI flows, not assumed standalone URLs. Statically registered routes are not browser-tested. The canonical `/business-application` is absent on committed QA; the local implementation registers it only for Vite development on loopback or a build with `VITE_ROTIHAI_BUSINESS_ONBOARDING_ENABLED=true`. Both SPA fallback and the registered route are required on a direct reload. Sandbox payment return and invoice navigation require integration and browser testing.
+
+Use the lockfile with a matching Node runtime. Run `npm run build:client`, `npm run build:server`, and `tsc --noEmit` after dependencies are installed. Inspect tests before running them: no production endpoints, local PostgreSQL writes, dispatch, notifications, or real payments. Use fixtures or a disposable isolated DB only after separate approval. Smoke-test direct route reloads and role boundaries, onboarding resume/review, checkout quote vs saved receipt, failed/repeated gateway events, refunds, and disabled dispatch/payout.
+
+## Future hosting (not provisioned)
+
+| Layer | QA configuration |
+|---|---|
+| GitHub | Existing repository; only approved QA commits to `qa`. Production stays on `main`. |
+| Vercel | New project/account, repo root, `npm run build:client`, output `dist/public`; preserve asset routing and SPA fallback from `vercel.json`. Set `VITE_API_URL=https://<qa-api-host>`; no secrets in Vite variables. |
+| Render | New service/account tracking QA. Build with `npm ci && npm run build:server`; confirm start command and health endpoint from the integrated source before provisioning. Use platform PORT and an explicit HTTPS QA frontend origin, never wildcard credentialed CORS. |
+| Supabase | New isolated project/account. Use a QA-only SSL connection string in Render secrets and verify the project identity before schema operations. |
+
+Template inputs (placeholders only): `VITE_API_URL=https://<qa-api-host>`, `DATABASE_URL=<qa-postgres-ssl-url>`, `JWT_SECRET=<independent-qa-secret>`. Confirm the exact session, CORS, storage and provider variable names against the integrated source; no fallback JWT secret. Enable onboarding/GST only after reviewing their QA prerequisites. Keep Cashfree production mode off, mock by default and use sandbox only with separate sandbox credentials/webhooks. Keep SMS, email, push, real dispatch, and payout sending off; use synthetic identities and a private QA storage bucket. Do not activate proposed markup or zero-commission terms.
+
+Before release, implement and test explicit QA-mode startup validation against an allowlist of QA database/project and frontend identities, rejecting known production identifiers and unsafe provider modes before connections. Do not change ordinary development startup. Scan tracked source and deploy artifacts for production URLs and secret patterns without printing values. None of these isolation gates is attested by this document.
+
+## Database preparation (manual, no SQL executed)
+
+1. Review `migrations/meta/_journal.json`, its snapshots, and `migrations/BILLING_MANUAL_MIGRATION.md` against the integrated schema. Separate base migrations, manual addenda, patches, and diagnostic/seed SQL. Do not run files alphabetically or assume the journal includes every required migration.
+2. On a disposable empty QA database, verify supported extensions and UUID defaults from the reviewed DDL, then create base auth/roles and catalog tables before order, delivery, onboarding and finance dependencies. Apply dependent indexes/constraints only after their tables exist.
+3. Reconcile manual billing quote and receipt migrations, then the downstream GST, onboarding, hybrid delivery, settlement and sandbox gateway SQL after their owning changes are integrated. Produce an ordered manifest and prove replay from empty before approval; this is not yet a runnable manifest.
+4. Seed only synthetic catalog and coverage, delivery slabs, least-privilege QA roles, and reviewed GST/payment test settings. No production data import. Use read-only checks of `current_database()`, `information_schema.tables`, constraints and extensions to verify expected schema; test roles and reference data with synthetic fixtures.
+
+## Release and rollback
+
+2026-12-08 baseline verification: offline dependency install completed; TypeScript, Vite production build and backend esbuild bundle passed. Backend build output was redirected to an ignored local directory and was not started. Offline billing payment, wallet and Web fixture suites passed 18/18. Render baseline declares `npm start` and `/api/health`; do not add `db_check=true` to a routine health probe. Production-domain source matches were detected and need classification before deployment. No live browser, database or provider checks were performed.
+
+No-go for push/deploy until dependency install, checks, source review, isolated DB replay, provider guards and browser smoke pass. Later create the three isolated accounts/projects, configure project-specific secrets, restrict QA access, and deploy only after approval. Roll back to a previously verified QA release with a compatible schema; never point QA at production as a fallback. Native apps are out of scope; future mobile QA must use separate builds, API settings and push credentials.

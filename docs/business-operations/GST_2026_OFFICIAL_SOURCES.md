@@ -1,0 +1,16 @@
+# Official GST sources
+
+Checked on 7 December 2026. This review records public legal instruments. Approval of a RotiHai rule requires confirmed supply, issuer, registration and reporting facts.
+
+| Instrument | Dates and use |
+| --- | --- |
+| [CBIC Circular 167/23/2021-GST](https://cbic-gst.gov.in/pdf/Circular-167-17-12-2021-GST.pdf) | 17 December 2021. Discusses ECO liability, invoicing and cash discharge for qualifying restaurant services under Notification 17/2021 from 1 January 2022. |
+| [05/2025 Central Tax (Rate)](https://www.gstcouncil.gov.in/sites/default/files/2025-01/ctr05-2025.pdf) | 16 January 2025. Changed specified-premises treatment from 1 April 2025, including prior-year accommodation thresholds and election provisions. |
+| [2025 goods schedules 09/2025 Central Tax (Rate)](https://egazette.gov.in/WriteReadData/2025/266209.pdf) and [IGST schedules](https://egazette.gov.in/WriteReadData/2025/266211.pdf) | Published 17 September 2025, effective 22 September 2025 for the applicable entries. Use the actual HSN, description, packaging and amendments. |
+| [2025 service changes and ECO amendments](https://egazette.gov.in/WriteReadData/2025/266220.pdf) | Published 17 September 2025. The 2025 respective 15/2025 and 17/2025 notifications covered the original local-delivery rate and eligible ECO liability from 22 September 2025. |
+| [October 2026 Gazette, 06/2026 Central, Integrated and UT Tax (Rate)](https://egazette.gov.in/WriteReadData/2026/277456.pdf#page=6) | Published 27 October 2026. From 1 November 2026, scheduled delivery categories in heading 9968 use 2.5% central or 5% integrated, subject to the stated ITC condition. Check the statutory inclusion test, supplier and any companion state notification. |
+| [October 2026 Gazette, 09/2026 Central, Integrated and UT Tax (Rate)](https://egazette.gov.in/WriteReadData/2026/277456.pdf#page=41) | Published 27 October 2026, effective 1 November 2026. Replaces clause (v), extending scope beyond local delivery, with postal/courier and section 22(1) registration-liability exclusions. The Integrated Tax counterpart starts on page 42. |
+| [57th Council press release](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2320934&lang=1&reg=48) and [Council FAQ](https://gstcouncil.gov.in/en/faqs-recommendations-gst-council-made-its-57th-meeting-08102026) | 8 October 2026 recommendations and explanations. Use Gazette text to establish operational law. |
+| [CGST Act](https://taxinformation.cbic.gov.in/content-page/explore-act/1000309/1000001) and [IGST Act](https://cbic-gst.gov.in/hindi/IGST-bill-e.html) | CGST sections 9, 15, 31, 34 and 52. IGST sections 5, 7, 8, 10 and 12. Consult current consolidated text and relevant amendments. |
+| [CBIC invoice rules](https://cbic-gst.gov.in/gst-invoice-rules.html) | Invoice particulars, place of supply, tax components and debit/credit documentation. |
+| [GST portal GSTR-1 guidance](https://tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm) and [GSTR-3B guidance](https://tutorial.gst.gov.in/userguide/returns/Create_and_Submit_GSTR3B.htm) | Identify ECO reporting in GSTR-1 Tables 14/15 and 3B Table 3.1.1. TCS and supplier reports are separate from checkout. |

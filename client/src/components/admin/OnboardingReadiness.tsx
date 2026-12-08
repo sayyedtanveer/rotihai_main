@@ -1,0 +1,306 @@
+import { protectedProof } from "@shared/onboardingFields";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import api from "@/lib/apiClient";
+import { getApiUrl } from "@/lib/apiBase";
+import { hybridPolicyError } from "@/lib/adminHybridDelivery";
+import { OnboardingApprovalJourney, type ApprovalJourneyData } from "./OnboardingApprovalJourney";
+
+type Step = {
+  requirement: string; status: string; revision: number | null;
+  evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
+};
+type Readiness = { ready: boolean; state: string; approvalState: string; steps: Step[];
+  revision?: number; approvalJourney?: ApprovalJourneyData;
+  agreement?: {version: number; content_digest: string}; acceptedAt?: string | null;
+  activationBlockers?: string[];
+  reviewNotes?: Record<string, string>;
+  localQa?: { writable: boolean; missing: string[]; next?: string;
+    decisions: { action: string; actor: string; at: string; reference: string; agreementId: string }[] };
+  timeline?: {id: string; action: string; actor_id: string; actor?: string; created_at: string}[] };
+const label = (key: string) => key.replaceAll("_", " ");
+const evidenceExtensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
+const field = "rounded-md border bg-background px-3 py-2";
+
+export function OnboardingReadiness({ endpoint, id, writable, grants, retention, canManageAccess }: {
+  endpoint: string; id: string; writable: boolean; grants?: string[]; retention?: boolean; canManageAccess?: boolean;
+}) {
+  const queries = useQueryClient();
+  const allowed = (permission: string) => writable && (grants?.includes(permission) ?? true);
+  const route = endpoint + "/" + id;
+  const [selected, setSelected] = useState("");
+  const sectionView = useRef(0);
+  const [note, setNote] = useState("");
+  const [decision, setDecision] = useState("verified");
+  const [provenance, setProvenance] = useState("official_record");
+  const [digest, setDigest] = useState("");
+  const [hashing, setHashing] = useState(false);
+  const [bank, setBank] = useState({ beneficiary: "", account: "", ifsc: "" });
+  const [token, setToken] = useState("");
+  const [preview, setPreview] = useState<string>();
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const [message, setMessage] = useState("");
+  const [retentionReference, setRetentionReference] = useState("");
+  const [snapshot, setSnapshot] = useState<Record<string, unknown>>();
+  const view = useQuery({ queryKey: [endpoint, id, "readiness"], queryFn: async () =>
+    (await api.get<Readiness>(route + "/readiness")).data, retry: false });
+  const command = useMutation({
+    mutationFn: async (input: { suffix: string; body?: unknown }) =>
+      (await api.post<{ token?: string; reference?: string; decisionReference?: string }>(route + input.suffix, input.body)).data,
+    onSuccess: async (result, input) => {
+      if (input.suffix === "/review") setNote("");
+      if (input.suffix === "/review" || input.suffix.startsWith("/evidence/")) setDigest("");
+      if (result.token) setToken(result.token);
+      setBank({ beneficiary: "", account: "", ifsc: "" });
+      if (result.token) setMessage("Invitation created.");
+      else {
+        const reference = result.decisionReference ?? result.reference;
+        setMessage(reference ? `Decision recorded. Reference ${reference}.` : "Action recorded.");
+      }
+      await queries.invalidateQueries({ queryKey: [endpoint] });
+      void queries.invalidateQueries({ queryKey: ["/api/admin/business-operations/dashboard"] });
+    },
+  });
+  const selectedStep = view.data?.steps.find(step => step.requirement === selected);
+  const validDigest = /^[0-9a-f]{64}$/.test(digest);
+  const evidenceExtension = evidenceExtensions[selectedStep?.evidenceMedia ?? ""];
+  const completed = view.data?.steps.filter(step => step.status === "verified").length ?? 0;
+
+  const evidence = async (showPreview = false, step = selectedStep) => {
+    if (!step?.evidenceId) return;
+    const requestedView = sectionView.current;
+    try {
+      const response = await fetch(getApiUrl(route + "/evidence/" + step.evidenceId + (showPreview ? "?preview=1" : "")), {
+        cache: "no-store", headers: { Authorization: "Bearer " + localStorage.getItem("adminToken") },
+      });
+      if (!response.ok) throw new Error((await response.json()).message || "Evidence unavailable.");
+      const blob = await response.blob();
+      if (requestedView !== sectionView.current) return;
+      if (showPreview && !["image/png", "image/jpeg"].includes(blob.type)) throw new Error("A cleared image is required for preview.");
+      const url = URL.createObjectURL(blob);
+      if (showPreview) { setPreview(url); return; }
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = step.requirement.replaceAll("_", "-") + "-r" + step.revision + "." +
+        (evidenceExtensions[step.evidenceMedia ?? ""] ?? evidenceExtensions[blob.type] ?? "bin");
+      download.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      if (requestedView === sectionView.current) setMessage(error instanceof Error ? error.message : "Evidence unavailable.");
+    }
+  };
+
+  if (view.isPending) return <p role="status">Loading readiness…</p>;
+  if (view.isError) return <p role="alert">Readiness is unavailable.</p>;
+  const passport = view.data;
+  const approvalJourney = <OnboardingApprovalJourney
+    journey={passport.approvalJourney} state={passport.state} approvalState={passport.approvalState} revision={passport.revision}
+    qa={passport.localQa} canSuspend={allowed("approve") && ["active", "approved"].includes(passport.approvalState)}
+    canManageAccess={canManageAccess} pending={command.isPending} submit={command.mutateAsync} />;
+  if (passport.localQa) {
+    const qa = passport.localQa;
+    const identity = passport.steps.find(step => step.requirement === "legal_identity");
+    return <div className="min-w-0 space-y-3">
+      {approvalJourney}
+      <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5" aria-label="Local QA readiness">
+        <h3 className="font-semibold">Local QA readiness</h3>
+        {passport.agreement
+          ? <p className="text-sm">Agreement version {passport.agreement.version} · {passport.acceptedAt
+            ? "Accepted " + new Date(passport.acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+            : "Acceptance pending"}</p>
+          : <p className="text-sm">Waiting for an effective onboarding agreement before applicant acceptance can continue.</p>}
+        {!!qa.missing.length && <p className="text-sm text-muted-foreground">Remaining application steps · {qa.missing.map(label).join(", ")}</p>}
+        {identity?.evidenceId && qa.writable && allowed("read_evidence") && <Button type="button" variant="outline" onClick={() => void evidence(false, identity)}>Open local QA evidence PDF</Button>}
+        {message && <p role="status" className="break-words text-sm">{message}</p>}
+      </section>
+    </div>;
+  }
+  const supportsReviewNotes = passport.reviewNotes !== undefined;
+  const bankMatch = selected === "bank_beneficiary" && decision === "verified";
+  const exceptions = passport.steps.filter(step => ["mismatch","rejected","correction_required"].includes(step.status)).length;
+  const reviewOpen = passport.state === "under_review" && passport.approvalState === "pending";
+  const reviewBlocker = command.isPending || hashing ? "Wait for the current action to finish."
+    : decision === "verified" && protectedProof.has(selected) && selectedStep?.evidenceState !== "clean"
+      ? "Clear the supporting evidence before marking this step Verified."
+    : !validDigest ? "Choose the reference file you reviewed, or enter its SHA-256 fingerprint."
+    : bankMatch && (!bank.beneficiary.trim() || !/^\d{6,24}$/.test(bank.account) || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bank.ifsc.trim().toUpperCase()))
+      ? "Enter the account holder name, account number and IFSC from the bank record."
+    : supportsReviewNotes && !note.trim() ? "Write a short note about what you checked and what you found."
+    : "";
+  const inviteStage = ["draft", "needs_correction"].includes(passport.state);
+  const index = passport.steps.findIndex(step => step.requirement === selected);
+  const nextPending = passport.steps.find(step => step.status === "submitted" && step.requirement !== selected);
+  async function readSubmittedDetails() {
+    const requestedView = sectionView.current;
+    try {
+      const response = await api.get<{ data: Record<string, unknown> }>(route + "/steps/" + selected);
+      if (requestedView === sectionView.current) setSnapshot(response.data.data);
+    } catch (error) {
+      if (requestedView === sectionView.current) setMessage(hybridPolicyError(error, "Submitted details are unavailable."));
+    }
+  }
+  function openStep(step: Step) {
+    if (hashing || command.isPending || selected === step.requirement) return;
+    if (note.trim() && !window.confirm("Leave this section and discard the unsaved review note?")) return;
+    sectionView.current += 1;
+    setSelected(step.requirement); setSnapshot(undefined); setPreview(undefined); setDigest(""); setMessage(""); setNote("");
+    setDecision("verified");
+    setProvenance(step.requirement === "bank_beneficiary" ? "bank_statement" : "official_record");
+    setBank({ beneficiary: "", account: "", ifsc: "" });
+    requestAnimationFrame(() => document.getElementById("readiness-section")?.focus());
+  }
+  const referencePicker = <div className="min-w-0 rounded-lg border p-3">
+    <label className="grid gap-2 text-sm">Choose your reviewed reference file
+      <input key={selectedStep ? `${selectedStep.requirement}:${selectedStep.revision}:${selectedStep.evidenceState}:${selectedStep.status}` : "application"} type="file" className="w-full min-w-0" disabled={hashing} onChange={async event => {
+        const file = event.target.files?.[0];
+        setDigest("");
+        if (!file) return;
+        setHashing(true);
+        try {
+          if (file.size > 10 * 1024 * 1024) throw new Error("Choose a reference file up to 10 MB.");
+          const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+          setDigest(Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join(""));
+          setMessage("Reference fingerprint ready.");
+        } catch (error) { setMessage(error instanceof Error ? error.message : "Could not read the reference file."); }
+        finally { setHashing(false); }
+      }} />
+    </label>
+    <p className="mt-1 text-sm text-muted-foreground">Use the scan report for a scan decision, or the authoritative record for a review. Only the fingerprint is recorded. The file stays on your device.</p>
+    <details className="mt-2"><summary className="cursor-pointer text-sm">Enter an existing fingerprint</summary>
+      <input aria-label="Review reference fingerprint" className={field + " mt-2 w-full"} value={digest}
+        autoComplete="off" onChange={e => setDigest(e.target.value.trim())} />
+    </details>
+  </div>;
+  const canReference = allowed("review") || allowed("scan") || allowed("approve");
+  return <div className="min-w-0 space-y-4">
+    {approvalJourney}
+    <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><h2 className="font-semibold">Readiness Passport</h2>
+        <p className="text-sm capitalize">{label(passport.approvalState)} · {completed} / {passport.steps.length} verified</p>
+        {exceptions > 0 && <p className="text-sm text-destructive">{exceptions} steps require attention.</p>}
+      </div>
+      {allowed("invite") && inviteStage && <Button disabled={command.isPending}
+        onClick={() => command.mutate({ suffix: "/invite" })}>Issue invitation</Button>}
+    </div>
+    {Boolean(passport.activationBlockers?.length) && <ul className="space-y-1 rounded-lg bg-orange-50 p-3 text-sm text-orange-950" aria-label="Activation blockers">
+      {passport.activationBlockers?.map(reason => <li key={reason}>{reason}</li>)}
+    </ul>}
+    {!writable && <p className="text-sm text-muted-foreground">Review actions and private document access require the secured pilot configuration.</p>}
+    {writable && inviteStage && !allowed("invite") && <p className="text-sm">An operator with onboarding invitation permission must issue the link.</p>}
+    {passport.agreement && <p className="text-sm">Current agreement version {passport.agreement.version} · {passport.acceptedAt ? "Accepted " + new Date(passport.acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Acceptance pending"}</p>}
+    {!passport.agreement && <p className="text-sm">No onboarding agreement is effective yet. Ask an authorized approver to publish the reviewed terms.</p>}
+    {token && <div className="grid gap-2 rounded-md border p-3">
+      <label className="grid gap-1 text-sm">Invitation link · valid for 48 hours
+        <input className={field} readOnly value={window.location.origin + "/business-application#" + token} />
+      </label>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => void navigator.clipboard.writeText(window.location.origin + "/business-application#" + token)
+          .then(() => setMessage("Invitation copied."), () => setMessage("Select and copy the invitation link."))}>Copy link</Button>
+        <Button variant="ghost" onClick={() => setToken("")}>Hide link</Button>
+      </div>
+    </div>}
+    <div className="grid gap-2 sm:grid-cols-2">{passport.steps.map(step => <button key={step.requirement} type="button"
+      className="flex justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm capitalize aria-pressed:border-primary aria-pressed:bg-primary/10"
+      aria-pressed={selected === step.requirement}
+      disabled={hashing}
+      onClick={() => openStep(step)}>
+      <span>{label(step.requirement)}</span><strong>{label(step.status)}</strong>
+    </button>)}</div>
+    <div id="readiness-section" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+      <Button variant="outline" size="sm" disabled={index <= 0 || hashing || command.isPending}
+        onClick={() => openStep(passport.steps[index - 1])}>Previous section</Button>
+      <span className="text-sm text-muted-foreground">{index < 0 ? "Choose a section to review" : "Section " + (index + 1) + " of " + passport.steps.length}</span>
+      <Button variant="outline" size="sm" disabled={index < 0 || index + 1 >= passport.steps.length || hashing || command.isPending}
+        onClick={() => openStep(passport.steps[index + 1])}>Next section</Button>
+      {selected && <Button variant="ghost" size="sm" disabled={hashing || command.isPending}
+        onClick={() => {
+          if (note.trim() && !window.confirm("Leave this section and discard the unsaved review note?")) return;
+          sectionView.current += 1;
+          setSelected(""); setPreview(undefined); setSnapshot(undefined); setDigest(""); setNote(""); setMessage("");
+          requestAnimationFrame(() => document.getElementById("readiness-approval")?.focus());
+        }}>Go to application decision</Button>}
+      {nextPending && <Button variant="secondary" size="sm" disabled={hashing || command.isPending}
+        onClick={() => openStep(nextPending)}>{index < 0 ? "Open first pending section" : "Open next pending section"}</Button>}
+    </div>
+    {selectedStep && !selectedStep.revision && <p className="text-sm text-muted-foreground">
+      {selectedStep.status === "verified" ? "This section is already verified." : "This section has no submitted details to review."}
+    </p>}
+    {writable && selectedStep?.revision && <div className="space-y-3 rounded-md border p-3">
+      <h3 className="font-medium capitalize">{label(selectedStep.requirement)} · revision {selectedStep.revision}</h3>
+      <p className="text-sm text-muted-foreground">{selectedStep.evidenceState ? "Evidence " + label(selectedStep.evidenceState) : "No document attached"}{evidenceExtension && " · " + evidenceExtension.toUpperCase()}
+        {(selectedStep.reviewerName ?? selectedStep.reviewer) && " · reviewed by " + (selectedStep.reviewerName ?? selectedStep.reviewer)}</p>
+      <div className="flex flex-wrap gap-2">
+        {allowed("read_evidence") && <Button variant="outline" size="sm" onClick={() => void readSubmittedDetails()}>Review submitted details</Button>}
+        {selectedStep.evidenceId && (selectedStep.evidenceState === "clean" && allowed("read_evidence") || selectedStep.evidenceState === "quarantined" && allowed("scan")) &&
+          <Button variant="outline" size="sm" onClick={() => void evidence()}>Download uploaded document</Button>}
+        {allowed("read_evidence") && selectedStep.evidenceState === "clean" && ["image/png","image/jpeg"].includes(selectedStep.evidenceMedia ?? "") &&
+          <Button variant="outline" size="sm" onClick={() => void evidence(true)}>Preview cleared image</Button>}
+      </div>
+      {snapshot && <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(snapshot).map(([name, value]) =>
+        <div key={name}><dt className="font-medium">{label(name)}</dt>
+          <dd className="break-words">{typeof value === "object" ? JSON.stringify(value) : String(value ?? "")}</dd></div>)}</dl>}
+      {passport.reviewNotes?.[selected] && <div className="rounded border p-3 text-sm">
+        <h4 className="font-medium">Recorded review note</h4>
+        <p className="whitespace-pre-wrap break-words">{passport.reviewNotes[selected]}</p>
+      </div>}
+      {canReference && referencePicker}
+      {selectedStep.evidenceState === "quarantined" && <div className="space-y-2 rounded-lg border p-3">
+        <p className="text-sm">This upload is quarantined. Download it for authorized scanning, then attach the scan report and record the scan result before verifying the step.</p>
+        {allowed("scan") && ["clean", "rejected"].map(state => <Button variant="outline" disabled={command.isPending || hashing || !validDigest}
+          key={state} onClick={() => command.mutate({
+            suffix: "/evidence/" + selectedStep.evidenceId + "/decision", body: { state, scanReferenceDigest: digest },
+          })}>{state === "clean" ? "Record cleared scan" : "Reject evidence"}</Button>)}
+      </div>}
+      {allowed("review") && reviewOpen && selectedStep.status === "submitted" && <div className="grid gap-2 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">Review outcome<select className={field} value={decision} onChange={e => setDecision(e.target.value)}>
+          <option value="verified">Verified</option><option value="correction_required">Correction required</option>
+          <option value="mismatch">Mismatch</option><option value="rejected">Rejected</option>
+        </select></label>
+        <label className="grid gap-1 text-sm">Source reviewed<select className={field} value={provenance} onChange={e => setProvenance(e.target.value)}>
+          <option value="official_record">Official record</option><option value="bank_statement">Bank statement</option>
+          <option value="signed_record">Signed record</option><option value="operational_review">Operational review</option>
+        </select></label>
+        {bankMatch && Object.entries(bank).map(([key, value]) => <label className="grid gap-1 text-sm" key={key}>Confirmed {key}
+          <input className={field} type={key === "account" ? "password" : "text"} autoComplete="off" value={value}
+            onChange={e => setBank(prev => ({ ...prev, [key]: e.target.value }))} />
+        </label>)}
+        {supportsReviewNotes && <label className="grid min-w-0 gap-1 text-sm sm:col-span-2">Internal review note
+          <textarea className={field + " w-full min-w-0"} rows={3} maxLength={1000} value={note}
+            placeholder="What did you check, and what did you find?"
+            onChange={event => setNote(event.target.value)} />
+          <span className="text-muted-foreground">Summarize your findings. Keep identity numbers and bank details out of the note.</span>
+        </label>}
+        {!supportsReviewNotes && <p className="text-sm text-muted-foreground sm:col-span-2">Notes become available after this pilot loads the updated backend.</p>}
+        {reviewBlocker && <p className="text-sm text-muted-foreground sm:col-span-2" role="status">{reviewBlocker}</p>}
+        <Button disabled={Boolean(reviewBlocker)} onClick={() => command.mutate({ suffix: "/review", body: {
+          requirement: selected, revision: selectedStep.revision, outcome: decision, provenance, referenceDigest: digest,
+          ...(supportsReviewNotes ? { note: note.trim() } : {}),
+          ...(bankMatch ? { bankMatch: { ...bank, ifsc: bank.ifsc.trim().toUpperCase() } } : {}),
+        } })}>Record review</Button>
+      </div>}
+    </div>}
+    {preview && <div className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button><img className="max-h-80 rounded border object-contain" src={preview} alt="Cleared onboarding evidence" /></div>}
+    {command.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(command.error, "Could not record this action.")}</p>}
+    {retention && allowed("retention") && passport.state === "rejected" && <details className="rounded-md border p-3">
+      <summary className="cursor-pointer font-medium">Retention actions</summary>
+      <form className="mt-3 grid gap-2" onSubmit={event=>{
+        event.preventDefault();
+        if (window.confirm("Permanently purge the eligible documents and encrypted answers for this rejected application?")) {
+          command.mutate({ suffix:"/retention", body:{reference:retentionReference.trim()} });
+        }
+      }}>
+        <p className="text-sm text-muted-foreground">The audit record is retained. The server checks the approved policy and legal holds.</p>
+        <label className="grid gap-1 text-sm">Retention authorization reference
+          <input className={field} required value={retentionReference} onChange={event=>setRetentionReference(event.target.value)} />
+        </label>
+        <Button type="submit" variant="destructive" className="justify-self-start" disabled={command.isPending ||
+          !/^[A-Za-z0-9:_-]{6,100}$/.test(retentionReference.trim())}>Purge eligible files</Button>
+      </form>
+    </details>}
+    {!!passport.timeline?.length && <div><h3 className="font-medium">Approval timeline</h3><ol className="space-y-1 text-sm">{passport.timeline.map(event => <li key={event.id}><span className="capitalize">{label(event.action)}</span> · {event.actor ?? event.actor_id} · {new Date(event.created_at).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})}</li>)}</ol></div>}
+    {message && <p role="status" className="text-sm">{message}</p>}
+    </section>
+  </div>;
+}
