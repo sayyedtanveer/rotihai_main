@@ -2,6 +2,16 @@
 
 ## Status and Git
 
+Hosted QA readiness mode: the backend bundle starts a separate health-only
+listener for the approved QA project when `ROTIHAI_HOSTED_QA=true`. It must
+first verify database and catalog schema access in a read-only transaction.
+It does not load the normal API, background workers, or provider modules.
+On Render, a missing QA marker fails validation instead of starting the normal API.
+`GET /api/health` reports reachability without disclosing credentials.
+This does not enable Vercel API integration, orders, or checkout. The full
+hosted application remains quarantined, and the original startup guard remains
+in place for the normal application entry.
+
 Render build fix: remove the unused explicit optional `bufferutil` dependency
 from both npm manifests. The lockfile had no resolved entry for it, which caused
 `npm ci` to fail on Render. The hosted QA startup quarantine is unchanged.
