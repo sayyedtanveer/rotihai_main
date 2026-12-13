@@ -2,6 +2,10 @@
 
 ## Status and Git
 
+Render build fix: remove the unused explicit optional `bufferutil` dependency
+from both npm manifests. The lockfile had no resolved entry for it, which caused
+`npm ci` to fail on Render. The hosted QA startup quarantine is unchanged.
+
 The clean publication snapshot is a new root derived from the reviewed QA working tree. It does not inherit dev/main history. Database initialization and hosting are separate from source publication; deployment remains NO-GO. Keep the hosted startup quarantine in place. Historical backups, production environment files, credential-bearing migration helpers, local state, and generated outputs are excluded. No SQL was run.
 
 ### Phase 4: local verification and remaining stop conditions
