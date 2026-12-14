@@ -3,6 +3,17 @@ type Environment = Readonly<Record<string, string | undefined>>;
 export const HOSTED_QA_PROJECT_REF = "sxbkqyuhmpvvnybvtttc";
 const QA_SESSION_POOLER_HOST = "aws-0-ap-southeast-1.pooler.supabase.com";
 
+export function hostedQaAgreementWritesEnabled(env: Environment): boolean {
+  if (env.RENDER !== "true" || env.NODE_ENV !== "production" ||
+      env.ROTIHAI_QA_AGREEMENT_WRITES_ENABLED !== "true") return false;
+  try {
+    validateHostedQa(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function validateHostedQa(env: Environment): void {
   const reject = (reason: string): never => { throw new Error(`Hosted QA: ${reason}`); };
   if (env.ROTIHAI_HOSTED_QA !== "true") reject("explicit startup marker required");

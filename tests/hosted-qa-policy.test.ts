@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "pg";
-import { HOSTED_QA_PROJECT_REF, validateHostedQa } from "../server/hostedQaPolicy.ts";
+import { HOSTED_QA_PROJECT_REF, hostedQaAgreementWritesEnabled, validateHostedQa } from "../server/hostedQaPolicy.ts";
 import { gatewayConfiguration } from "../server/services/gatewayProvider.ts";
 
 const ref = HOSTED_QA_PROJECT_REF;
@@ -18,6 +18,19 @@ const safe = {
 
 test("approved direct endpoint passes preflight", () => {
   assert.doesNotThrow(() => validateHostedQa(safe));
+});
+
+test("agreement writes require opt-in on isolated Render QA", () => {
+  const env = { ...safe, RENDER: "true", NODE_ENV: "production", ROTIHAI_QA_AGREEMENT_WRITES_ENABLED: "true" };
+  assert.equal(hostedQaAgreementWritesEnabled(env), true);
+  for (const overrides of [
+    { ROTIHAI_QA_AGREEMENT_WRITES_ENABLED: undefined },
+    { ROTIHAI_HOSTED_QA: undefined },
+    { RENDER: undefined },
+    { DATABASE_URL: safe.DATABASE_URL.replace(ref, prod) },
+    { CASHFREE_ENV: "production" },
+    { RESEND_API_KEY: "fixture" },
+  ]) assert.equal(hostedQaAgreementWritesEnabled({ ...env, ...overrides }), false);
 });
 
 const pooler = `postgresql://postgres.${ref}:fixture@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`;

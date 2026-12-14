@@ -5,6 +5,7 @@ import { db, sql } from "@shared/db";
 import { requireAdminOrManager, type AuthenticatedAdminRequest } from "./adminAuth";
 import { currentNamedAccess } from "./adminAccessPolicy";
 import { digest } from "./onboardingPrivateData";
+import { hostedQaAgreementWritesEnabled } from "./hostedQaPolicy";
 
 const path = "/api/admin/business-operations/agreements";
 const kind = z.enum(["partner", "rider"]);
@@ -61,6 +62,10 @@ export function onboardingPilotEnabled() {
   return ["development", "test"].includes(process.env.NODE_ENV ?? "") &&
     process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
     /^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "");
+}
+
+function agreementWritesEnabled() {
+  return onboardingPilotEnabled() || hostedQaAgreementWritesEnabled(process.env);
 }
 
 export async function agreementWorkflowInstalled(executor: Pick<Tx, "execute">) {
@@ -122,7 +127,7 @@ async function permitWrite(tx: Tx, actor: string, capability: AgreementCapabilit
   // Finish the decision under the same role configuration used to authorize it.
   await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended('rotihai.admin.access', 0))`);
   if (!await hasAccess(tx, actor, capability)) throw new AgreementError(403, "Your account does not have permission for this agreement step.");
-  if (!onboardingPilotEnabled()) throw new AgreementError(503, "Agreement changes require the enabled onboarding pilot.");
+  if (!agreementWritesEnabled()) throw new AgreementError(503, "Agreement changes require an enabled local pilot or the hosted QA agreement flag.");
   if (!await agreementWorkflowInstalled(tx)) throw new AgreementError(503, "Apply the reviewed Agreement Workflow migration first.");
 }
 
@@ -206,7 +211,7 @@ export function registerOnboardingAgreements(app: Express) {
       const scheduled = scheduleInstalled ? (await tx.execute(sql`SELECT v.id,v.version,v.effective_from
         FROM public.business_onboarding_agreement_versions v WHERE v.kind=${audience} AND v.effective_from>statement_timestamp()
           AND NOT ${agreementCancelled(sql`v.id`, lifecycleInstalled)} ORDER BY v.effective_from`)).rows : [];
-      return { installed, scheduleInstalled, lifecycleInstalled, serverNow, scheduled, canManageOthers: req.admin!.role === "super_admin", writesEnabled: onboardingPilotEnabled(), canPrepare, canApprove, canPublish, canViewAcceptances, actor,
+      return { installed, scheduleInstalled, lifecycleInstalled, serverNow, scheduled, canManageOthers: req.admin!.role === "super_admin", writesEnabled: agreementWritesEnabled(), canPrepare, canApprove, canPublish, canViewAcceptances, actor,
         drafts: drafts.slice(0, 50), more: drafts.length > 50 };
     }));
   }));
