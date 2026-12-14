@@ -8,6 +8,8 @@ first verify database and catalog schema access in a read-only transaction.
 It does not load the normal API, background workers, or provider modules.
 On Render, a missing QA marker fails validation instead of starting the normal API.
 `GET /api/health` reports reachability without disclosing credentials.
+Startup logs classify known database connection and schema failures without
+printing raw errors or database URLs. Health responses remain generic.
 This does not enable Vercel API integration, orders, or checkout. The full
 hosted application remains quarantined, and the original startup guard remains
 in place for the normal application entry.
