@@ -3,9 +3,6 @@ import { Pool } from "pg";
 import { validateHostedQa } from "./hostedQaPolicy";
 
 validateHostedQa(process.env);
-if (process.env.ROTIHAI_QA_SUPABASE_REF !== "sxbkqyuhmpvvnybvtttc") {
-  throw new Error("Hosted QA: only the approved RotiHai QA project may start");
-}
 const port = Number(process.env.PORT ?? "10000");
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("Hosted QA: invalid listening port");

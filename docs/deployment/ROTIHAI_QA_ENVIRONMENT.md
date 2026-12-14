@@ -10,6 +10,12 @@ On Render, a missing QA marker fails validation instead of starting the normal A
 `GET /api/health` reports reachability without disclosing credentials.
 Startup logs classify known database connection and schema failures without
 printing raw errors or database URLs. Health responses remain generic.
+Render can use the approved IPv4 Supabase Session Pooler at
+`aws-0-ap-southeast-1.pooler.supabase.com:5432` with username
+`postgres.sxbkqyuhmpvvnybvtttc`, database `postgres`, and
+`sslmode=verify-full`. The same project's direct endpoint remains supported
+with username `postgres` and explicit port 5432. Encode only the password
+component of the URI. Never disable certificate verification or use port 6543.
 This does not enable Vercel API integration, orders, or checkout. The full
 hosted application remains quarantined, and the original startup guard remains
 in place for the normal application entry.

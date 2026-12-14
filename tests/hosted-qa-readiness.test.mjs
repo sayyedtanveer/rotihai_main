@@ -9,7 +9,8 @@ test("bundled hosted QA starts only health, using a read-only database probe", a
     ROTIHAI_QA_SUPABASE_REF: ref, ROTIHAI_PRODUCTION_SUPABASE_REFS: "b".repeat(20),
     ROTIHAI_QA_FRONTEND_ORIGINS: "https://qa.example.invalid",
     JWT_SECRET: "offlineFixture0123456789ABCdef!#xyz",
-    DATABASE_URL: `postgresql://fixture:fixture@db.${ref}.supabase.co/postgres?sslmode=verify-full`,
+    DATABASE_URL: `postgresql://postgres.${ref}:fixture@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
+    PORT: "12345",
   });
   let handler;
   let reachable = true;
@@ -17,6 +18,7 @@ test("bundled hosted QA starts only health, using a read-only database probe", a
   globalThis.qaReadinessFixture = {
     pool: class {
       on() {}
+      async end() {}
       async connect() {
         if (!reachable) throw Error("mock DB down");
         return {
@@ -28,7 +30,10 @@ test("bundled hosted QA starts only health, using a read-only database probe", a
         };
       }
     },
-    server(fn) { handler = fn; return { listen() {} }; },
+    server(fn) {
+      handler = fn;
+      return { listen(port, host) { assert.equal(port, 12345); assert.equal(host, "0.0.0.0"); } };
+    },
   };
   const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -38,7 +43,8 @@ test("bundled hosted QA starts only health, using a read-only database probe", a
       }[specifier];
       if (code) return { url: "data:text/javascript," + encodeURIComponent(code), shortCircuit: true };
       // If any provider or application dependency loads, fail before it can run.
-      if (!specifier.endsWith("/dist-server/start.js") && specifier !== "./hostedQaReadiness.js") {
+      if (!specifier.endsWith("/dist-server/start.js") && specifier !== "./hostedQaReadiness.js" &&
+          !specifier.endsWith("/dist-server/hostedQaReadiness.js?failed-startup")) {
         throw Error("Unexpected import: " + specifier);
       }
       return nextResolve(specifier, context);
@@ -66,6 +72,9 @@ test("bundled hosted QA starts only health, using a read-only database probe", a
     assert.equal(await request("GET", "/api/health"), 200);
     reachable = false;
     assert.equal(await request("GET", "/api/health"), 503);
+    handler = undefined;
+    await assert.rejects(import("../dist-server/hostedQaReadiness.js?failed-startup"), /read-only readiness check failed/);
+    assert.equal(handler, undefined);
   } finally {
     hooks.deregister();
     delete globalThis.qaReadinessFixture;
