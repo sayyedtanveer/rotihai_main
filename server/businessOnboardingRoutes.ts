@@ -1,3 +1,4 @@
+import { onboardingRuntimeEnabled } from "./hostedQaPolicy";
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import { z } from "zod";
@@ -98,7 +99,7 @@ function reply(error: unknown) {
 
 export function registerBusinessOnboardingRoutes(app: Express) {
   const writesEnabled = process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true" &&
-    ["development", "test"].includes(process.env.NODE_ENV ?? "");
+    onboardingRuntimeEnabled(process.env);
 
   const route = "/api/admin/business-operations/onboarding";
   const manager = requireAdminOrManager();

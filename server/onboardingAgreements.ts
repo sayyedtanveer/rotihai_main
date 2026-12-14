@@ -5,7 +5,7 @@ import { db, sql } from "@shared/db";
 import { requireAdminOrManager, type AuthenticatedAdminRequest } from "./adminAuth";
 import { currentNamedAccess } from "./adminAccessPolicy";
 import { digest } from "./onboardingPrivateData";
-import { hostedQaAgreementWritesEnabled } from "./hostedQaPolicy";
+import { hostedQaAgreementWritesEnabled, onboardingRuntimeEnabled } from "./hostedQaPolicy";
 
 const path = "/api/admin/business-operations/agreements";
 const kind = z.enum(["partner", "rider"]);
@@ -59,13 +59,14 @@ function endpoint(work: (req: AuthenticatedAdminRequest, res: Response) => Promi
 }
 
 export function onboardingPilotEnabled() {
-  return ["development", "test"].includes(process.env.NODE_ENV ?? "") &&
+  return onboardingRuntimeEnabled(process.env) &&
     process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
     /^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "");
 }
 
 function agreementWritesEnabled() {
-  return onboardingPilotEnabled() || hostedQaAgreementWritesEnabled(process.env);
+  return (["development", "test"].includes(process.env.NODE_ENV ?? "") && onboardingPilotEnabled()) ||
+    hostedQaAgreementWritesEnabled(process.env);
 }
 
 export async function agreementWorkflowInstalled(executor: Pick<Tx, "execute">) {

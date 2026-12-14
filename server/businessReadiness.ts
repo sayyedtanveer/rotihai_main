@@ -352,9 +352,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const reviewNotes: Record<string, string> = {};
       const noteAccess = (await currentNamedAccess(tx, req.admin!.adminId, "onboarding.review")) ?? (await tx.execute(sql`SELECT 1 FROM public.business_operations_permissions
         WHERE admin_id=${req.admin!.adminId} AND permission IN ('review','approve') LIMIT 1`)).rows.length > 0;
-      if (noteAccess && process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
-          ["development", "test"].includes(process.env.NODE_ENV ?? "") &&
-          /^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "")) {
+      if (noteAccess && onboardingPilotEnabled()) {
         const notes = (await tx.execute(sql`SELECT object_id FROM public.business_onboarding_security_events
           WHERE case_id=${record.id} AND action='review_note'`)).rows;
         const current = new Set(readiness.steps.map(step => step.requirement + ":" + step.revision));

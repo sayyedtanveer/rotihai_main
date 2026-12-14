@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "pg";
-import { HOSTED_QA_PROJECT_REF, hostedQaAgreementWritesEnabled, validateHostedQa } from "../server/hostedQaPolicy.ts";
+import { HOSTED_QA_PROJECT_REF, hostedQaAgreementWritesEnabled, onboardingRuntimeEnabled, validateHostedQa } from "../server/hostedQaPolicy.ts";
 import { gatewayConfiguration } from "../server/services/gatewayProvider.ts";
 
 const ref = HOSTED_QA_PROJECT_REF;
@@ -34,6 +34,16 @@ test("agreement writes require opt-in on isolated Render QA", () => {
 });
 
 const pooler = `postgresql://postgres.${ref}:fixture@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`;
+test("hosted onboarding requires a separate flag and verified QA isolation", () => {
+  const env = { ...safe, DATABASE_URL: pooler, RENDER: "true", NODE_ENV: "production",
+    ROTIHAI_QA_ONBOARDING_WRITES_ENABLED: "true" };
+  assert.equal(onboardingRuntimeEnabled(env), true);
+  assert.equal(hostedQaAgreementWritesEnabled(env), false);
+  assert.equal(onboardingRuntimeEnabled({ ...env, ROTIHAI_QA_ONBOARDING_WRITES_ENABLED: undefined }), false);
+  assert.equal(onboardingRuntimeEnabled({ ...env, ROTIHAI_HOSTED_QA: undefined }), false);
+  assert.equal(onboardingRuntimeEnabled({ ...env, DATABASE_URL: pooler.replace(ref, prod) }), false);
+  assert.equal(onboardingRuntimeEnabled({ ...env, EXPO_ACCESS_TOKEN: "fixture" }), false);
+});
 test("approved Session Pooler preserves encoded credentials and enables driver TLS", () => {
   const password = "synthetic@#%:/+";
   const url = pooler.replace(":fixture@", `:${encodeURIComponent(password)}@`);

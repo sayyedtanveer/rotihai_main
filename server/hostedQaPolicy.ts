@@ -4,8 +4,17 @@ export const HOSTED_QA_PROJECT_REF = "sxbkqyuhmpvvnybvtttc";
 const QA_SESSION_POOLER_HOST = "aws-0-ap-southeast-1.pooler.supabase.com";
 
 export function hostedQaAgreementWritesEnabled(env: Environment): boolean {
+  return verifiedHostedPilot(env, "ROTIHAI_QA_AGREEMENT_WRITES_ENABLED");
+}
+
+export function onboardingRuntimeEnabled(env: Environment): boolean {
+  return ["development", "test"].includes(env.NODE_ENV ?? "") ||
+    verifiedHostedPilot(env, "ROTIHAI_QA_ONBOARDING_WRITES_ENABLED");
+}
+
+function verifiedHostedPilot(env: Environment, flag: string): boolean {
   if (env.RENDER !== "true" || env.NODE_ENV !== "production" ||
-      env.ROTIHAI_QA_AGREEMENT_WRITES_ENABLED !== "true") return false;
+      env[flag] !== "true") return false;
   try {
     validateHostedQa(env);
     return true;

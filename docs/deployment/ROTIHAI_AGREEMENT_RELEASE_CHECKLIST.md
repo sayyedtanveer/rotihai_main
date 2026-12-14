@@ -7,6 +7,13 @@
 - Set `ROTIHAI_QA_AGREEMENT_WRITES_ENABLED=true` on Render QA and redeploy.
   No Vercel flag or evidence encryption key is needed for agreement authoring.
   Applicant onboarding and evidence routes are not enabled by this flag.
+- To opt in to the hosted application pilot separately, set
+  `ROTIHAI_QA_ONBOARDING_WRITES_ENABLED=true`,
+  `ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED=true`, and
+  `ROTIHAI_BUSINESS_ONBOARDING_ENABLED=true`. Configure a dedicated 32-byte
+  Base64 `ROTIHAI_ONBOARDING_EVIDENCE_KEY` as a Render secret. Verify the
+  onboarding schema before testing. This opens gated admin and invited
+  application routes, not public self-signup, real OTP, or provider delivery.
 - Verify the Agreement Workflow schema (18), Schedule schema (19) for
   immediate publication, and Lifecycle schema (21) if testing cancellation
   or withdrawal. Review any missing migration separately before applying it.
