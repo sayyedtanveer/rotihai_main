@@ -176,12 +176,12 @@ async function flushHybridDeliveryOffers() {
 }
 
 export function hybridDrainPermitted() {
-  return process.env.NODE_ENV === "development" &&
+  return !Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") && process.env.NODE_ENV === "development" &&
     process.env.ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED === "true" &&
     process.env.ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED !== "false";
 }
 
-function startHybridDeliveryWorker() {
+export function startHybridDeliveryWorker() {
   if (!hybridDrainPermitted()) return;
   let running = false;
   const tick = async () => {
@@ -304,5 +304,4 @@ export function registerHybridDeliveryRoutes(app: Express) {
         return res.json({ expectedRevision: result.revision, reconciliation: hybridDeliveryReconciliation(execution.snapshot, result.state) });
       } catch (cause) { return respondHybridDeliveryError(res, cause); }
     });
-  startHybridDeliveryWorker();
 }

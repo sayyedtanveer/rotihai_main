@@ -1,4 +1,5 @@
-import { localQaMode } from "./env";
+import { hostedQaMode, localQaMode } from "./env";
+import { checkHostedQaDatabase } from "./hostedQaReadiness";
 import express, { type Request, Response, NextFunction } from "express";
 import { sql } from "drizzle-orm";
 import cookieParser from "cookie-parser";
@@ -177,9 +178,16 @@ const upload = multer({
 
 // CORS middleware
 app.use((req, res, next) => {
+  if (hostedQaMode && req.headers.origin &&
+      !process.env.ROTIHAI_QA_FRONTEND_ORIGINS!.split(",").includes(req.headers.origin)) {
+    return res.sendStatus(403);
+  }
+  if (hostedQaMode) res.vary("Origin");
   const origin = req.headers.origin || "*";
-  res.header("Access-Control-Allow-Origin", origin);
-  res.header("Access-Control-Allow-Credentials", "true");
+  if (!hostedQaMode || req.headers.origin) {
+    res.header("Access-Control-Allow-Origin", origin);
+    res.header("Access-Control-Allow-Credentials", "true");
+  }
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, Idempotency-Key, X-RotiHai-Device, X-RotiHai-Payment-Proof, X-RotiHai-Application-Case");
 
@@ -222,7 +230,21 @@ app.use((req, res, next) => {
   next();
 });
 
-(async () => {
+export const startup = (async () => {
+  if (hostedQaMode) {
+    const { pool } = await import("@shared/db");
+    const failure = await checkHostedQaDatabase(pool);
+    if (failure) {
+      await pool.end();
+      throw new Error(`Hosted QA: database readiness check failed (${failure})`);
+    }
+    app.get(["/api/health", "/api/ready"], async (_req, res) => {
+      const ok = await checkHostedQaDatabase(pool) === null;
+      res.setHeader("Cache-Control", "no-store");
+      res.status(ok ? 200 : 503).json({ status: ok ? "ok" : "unavailable", mode: "qa-api" });
+    });
+    app.post("/api/upload", (_req, res) => res.status(503).json({ message: "External uploads are disabled in hosted QA." }));
+  }
   registerPartnerAccountRoutes(app);
 
   // ===== IMAGE UPLOAD & SERVING =====
@@ -339,7 +361,8 @@ app.use((req, res, next) => {
       console.error("❌ Failed to setup Vite dev server:", error);
       throw error;
     }
-  } else {
+  } else if (!hostedQaMode) {
+    // Hosted QA serves the frontend separately from Vercel.
     // 🚀 VITE DISABLED (deployed envs): Serve pre-built static files
     try {
       const { serveStatic } = await import("./vite.js");
@@ -351,7 +374,9 @@ app.use((req, res, next) => {
     }
   }
 
-  if (!localQaMode) {
+  if (!localQaMode && !hostedQaMode) {
+    const { startApplicationWorkers } = await import("./backgroundWorkers");
+    startApplicationWorkers();
     try {
       const { startCronJobs } = await import("./cronJobs");
       startCronJobs();
@@ -361,7 +386,7 @@ app.use((req, res, next) => {
   }
 
   // ✅ Warm up push notification service at startup (not lazily on first request)
-  try {
+  if (!hostedQaMode) try {
     const { isPushConfiguredAsync } = await import("./pushService");
     const pushReady = await isPushConfiguredAsync();
     if (pushReady) {
@@ -376,7 +401,7 @@ app.use((req, res, next) => {
 
 
   // Initialize default Admin Settings for Pre-order Meal Periods (idempotent)
-  if (!localQaMode) try {
+  if (!localQaMode && !hostedQaMode) try {
     const { adminSettings } = await import("@shared/schema");
     const { db } = await import("@shared/db");
     const defaultPreorderSettings = [
@@ -419,7 +444,7 @@ app.use((req, res, next) => {
     // Fires every 14 min — just under the 15-min Render spindown threshold.
     // Primary keep-alive is UptimeRobot (every 5 min) — this is the fallback.
     const renderUrl = process.env.RENDER_EXTERNAL_URL;
-    if (renderUrl && !process.env.ENABLE_VITE) {
+    if (!hostedQaMode && renderUrl && !process.env.ENABLE_VITE) {
       const pingUrl = `${renderUrl}/api/health`;
       console.log(`\n🏓 Keep-alive self-ping enabled → ${pingUrl} (every 14 min)`);
       setInterval(async () => {
@@ -437,4 +462,5 @@ app.use((req, res, next) => {
       }, 14 * 60 * 1000); // 14 minutes
     }
   });
+  return server;
 })();

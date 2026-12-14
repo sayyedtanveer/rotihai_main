@@ -11,6 +11,14 @@ Initial read-only audit and follow-up sandbox/readiness work, 2026-12-07 IST. Ex
 
 ## Configuration and exact API contract
 
+Hosted QA request boundaries reject all external Cashfree execution and Google
+Pay verification or simulation. Saved payment status remains a DB read.
+The normal Express API can start in hosted QA without loading a live payment
+provider. The offline startup test verifies that Google Pay verification returns
+`503` and public payment settings expose no live merchant UPI details. Hosted
+QA does not seed merchant settings on startup. No hosted provider calls were
+made and no payment simulator is enabled.
+
 Audit source is the local development working tree at HEAD `8a9cdc5e156d45e2cf038a3b5bbfefe0b745846a`; the hash does not include working-tree changes. The native source reviewed was the Customer `.local/gst-mobile` development worktree.
 
 - Backend uses server-side REST fetch against `https://sandbox.cashfree.com/pg`, API version `2026-01-01`. It calls Create Order, Get Order, Get Payments for an Order, Create Refund and Get Refund. The create request carries a stable idempotency key and resolves a 409 via Get Order.

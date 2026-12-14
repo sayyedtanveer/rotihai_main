@@ -1,20 +1,27 @@
-import { createServer } from "node:http";
-import { Pool } from "pg";
+import { createSecureContext } from "node:tls";
+import type { Pool, PoolConfig } from "pg";
 import { validateHostedQa } from "./hostedQaPolicy";
 
-validateHostedQa(process.env);
-const port = Number(process.env.PORT ?? "10000");
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error("Hosted QA: invalid listening port");
+export function hostedQaPoolConfig(env = process.env): PoolConfig {
+  validateHostedQa(env);
+  // pg replaces explicit SSL options when sslmode is present in the URI.
+  const databaseUrl = new URL(env.DATABASE_URL!);
+  databaseUrl.search = "";
+  const ca = env.ROTIHAI_QA_DB_CA_PEM?.trim();
+  const ssl = { rejectUnauthorized: true, ...(ca ? { ca } : {}) };
+  try {
+    createSecureContext(ssl);
+  } catch {
+    throw new Error("Hosted QA: invalid database CA certificate configuration");
+  }
+  return {
+    connectionString: databaseUrl.href,
+    ssl,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 5000,
+    query_timeout: 6000,
+  };
 }
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  connectionTimeoutMillis: 5000,
-  statement_timeout: 5000,
-  max: 2,
-});
-pool.on("error", () => console.error("Hosted QA: idle database connection failed"));
 
 function probeFailure(error: unknown): string {
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
@@ -34,7 +41,7 @@ function probeFailure(error: unknown): string {
   }
 }
 
-async function checkDatabase() {
+async function checkDatabase(pool: Pool) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN READ ONLY");
@@ -59,19 +66,6 @@ async function checkDatabase() {
   }
 }
 
-const startupFailure = await checkDatabase().catch(probeFailure);
-if (startupFailure) {
-  await pool.end();
-  throw new Error(`Hosted QA: database read-only readiness check failed (${startupFailure})`);
+export function checkHostedQaDatabase(pool: Pool) {
+  return checkDatabase(pool).catch(probeFailure);
 }
-
-createServer(async (req, res) => {
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Cache-Control", "no-store");
-  if (req.method !== "GET" || req.url !== "/api/health") {
-    res.writeHead(404).end(JSON.stringify({ error: "Not available in QA readiness mode" }));
-    return;
-  }
-  const ok = await checkDatabase().catch(probeFailure) === null;
-  res.writeHead(ok ? 200 : 503).end(JSON.stringify({ status: ok ? "ok" : "unavailable", mode: "qa-readiness" }));
-}).listen(port, "0.0.0.0", () => console.log("Hosted QA readiness listener started"));

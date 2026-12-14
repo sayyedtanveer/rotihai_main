@@ -27,6 +27,7 @@ export function registerCustomerMobilePush(app: Express) {
   });
 }
 export async function sendCustomerMobilePush(userId: string, message: { title: string; body: string; data?: Record<string, unknown> }) {
+  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return;
   try {
     const subscriptions = await db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.userId,userId),eq(pushSubscriptions.userType,'customer'),eq(pushSubscriptions.deviceType,'expo'),eq(pushSubscriptions.isActive,true)));
     for (const subscription of subscriptions) {

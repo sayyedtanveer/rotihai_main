@@ -1,6 +1,6 @@
 import { registerAdminPasswordRoutes, temporaryPrefix } from "./adminPasswords";
 import { registerAdminAccessRoutes } from "./adminAccessRoutes";
-import { registerOnboardingNotifications, startOnboardingEmailDelivery } from "./onboardingNotifications";
+import { registerOnboardingNotifications } from "./onboardingNotifications";
 import { registerBusinessDashboard } from "./businessOperationsDashboard";
 import { registerBusinessSettlementRoutes } from "./businessSettlementRoutes";
 import { registerBusinessInvoiceRoutes } from "./businessInvoiceRoutes";
@@ -82,7 +82,6 @@ export function registerAdminRoutes(app: Express) {
   registerBusinessOnboardingRoutes(app);
   registerBusinessReadinessRoutes(app);
   registerOnboardingNotifications(app);
-  startOnboardingEmailDelivery();
   registerPayoutEvidenceRoutes(app);
   // ✅ Helper function: Check if date is a scheduled delivery day based on plan frequency
   function isDeliveryDay(date: Date, frequency: string, deliveryDays: string[]): boolean {
@@ -5176,7 +5175,7 @@ export function registerAdminRoutes(app: Express) {
   };
 
   // Call initialize on startup
-  initializePaymentSettings();
+  if (process.env.ROTIHAI_HOSTED_QA !== "true") initializePaymentSettings();
 
   // Helper: Read payment settings from database
   const readPaymentSettings = async () => {
@@ -5300,6 +5299,12 @@ export function registerAdminRoutes(app: Express) {
     try {
       const settings = await readPaymentSettings();
       res.setHeader("Cache-Control", "no-store");
+      if (process.env.ROTIHAI_HOSTED_QA === "true") {
+        return res.json({
+          ...settings, merchantPhone: "", upiId: "", supportPhone: "",
+          orderGateway: "unavailable", deliveryPricingVersion: ordinaryDeliveryPricingVersion(),
+        });
+      }
       res.json({ ...settings, orderGateway: publicGatewayMode(), deliveryPricingVersion: ordinaryDeliveryPricingVersion() });
     } catch (error) {
       console.error("Error fetching payment settings:", error);

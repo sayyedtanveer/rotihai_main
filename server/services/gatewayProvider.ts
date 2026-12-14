@@ -63,6 +63,7 @@ export function cashfreeProductionProfile(env: NodeJS.ProcessEnv) {
 export function gatewayConfiguration(env: NodeJS.ProcessEnv = process.env): GatewayConfig | null {
   const mode = env.ROTIHAI_ORDER_PAYMENT_PROVIDER;
   if (!mode || mode === "manual") return null;
+  if (Object.hasOwn(env, "ROTIHAI_HOSTED_QA")) throw new GatewayError(503, "External payment execution is disabled in hosted QA.");
   if (mode === "cashfree_production") throw new GatewayError(503, "Cashfree production execution is disabled in this release.");
   const unavailable = () => new GatewayError(503, "Sandbox payments are unavailable in this environment.");
   if ((mode !== "cashfree_sandbox" && mode !== "mock") ||

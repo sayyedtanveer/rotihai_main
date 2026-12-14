@@ -38,7 +38,6 @@ async function partnerFoodIncomePaise(order: Order, legacyAmount: (order: Order)
 
 export function registerPartnerRoutes(app: Express): void {
   registerChefPushRoutes(app);
-  if (!process.env.ROTIHAI_LOCAL_QA_MODE) setInterval(() => void flushPreparationOutbox(), 15_000).unref();
   // Helper: calculate the partner-facing total based on hotelPrice (admin-set cost) per item
 
 

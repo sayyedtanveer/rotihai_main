@@ -4,6 +4,13 @@ Record every future change to pricing, checkout totals, GST, commissions, payout
 
 This initial record consolidates identifiable milestones and the source baseline. Earlier commit history and uncommitted work do not provide a complete release or migration ledger. Dates for historical entries are Git commit dates or evidence dates, as indicated.
 
+## 2026-12-14 - Hosted QA startup
+
+- Hosted QA does not seed payment settings and masks live merchant details in
+  `GET /api/payment-settings`. Pricing and production behavior are unchanged.
+- The offline Express startup smoke test verifies payment providers remain
+  unavailable. No migration, backfill, or hosted verification was performed.
+
 ## 2026-12-07 — Pricing architecture baseline
 
 - **Module and previous behavior** — Catalog and checkout practices were documented across separate billing, GST, delivery, onboarding and settlement guides.

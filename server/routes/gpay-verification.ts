@@ -23,6 +23,7 @@ const router = Router();
  * - Auto-polling hasn't detected payment yet
  */
 async function verify(req: Request, res: Response) {
+  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return res.status(503).json({ message: "Payment verification is disabled in hosted QA." });
   const orderId = req.params.orderId || req.body?.orderId;
   if (typeof orderId !== "string") return res.status(400).json({message:"Order ID required"});
   try {
@@ -61,7 +62,7 @@ router.get("/verification-status/:orderId", paymentStatus);
  */
 router.post("/simulate-gpay-payment", requireAdminOrManager(), async (req, res) => {
   // Only allow in development
-  if (process.env.NODE_ENV !== "development") {
+  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") || process.env.NODE_ENV !== "development") {
     return res.status(403).json({
       error: "forbidden",
       message: "This endpoint is only available in development mode",

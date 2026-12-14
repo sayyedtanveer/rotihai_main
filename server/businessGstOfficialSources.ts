@@ -68,6 +68,9 @@ export function registerBusinessGstOfficialSources(app:Express) {
     if (!await installed()) throw new FinanceError(409,"Apply the reviewed official-source migration first.");
     return res.json({checks:await Promise.all(sources.map(source=>checkSource(source,actor)))});
   }));
+}
+
+export function startGstOfficialSourceChecks() {
   if (financePilot()&&process.env.ROTIHAI_GST_OFFICIAL_CHECKS_ENABLED==="true") {
     const run=()=>void installed().then(async ready=>{if(ready) await Promise.all(sources.map(source=>checkSource(source,"scheduled-check")));})
       .catch(()=>console.warn("[gst-sources] Official-source check unavailable."));

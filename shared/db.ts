@@ -10,6 +10,7 @@ export const dbType = (() => {
 
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { hostedQaPoolConfig } from '../server/hostedQaReadiness';
 import { sql } from 'drizzle-orm';
 import * as schema from './schema';
 
@@ -20,9 +21,9 @@ if (!connectionString) {
 }
 
 // Create a PostgreSQL connection pool
-export const pool = new Pool({
-  connectionString,
-});
+const isHostedQa = process.env.RENDER === "true" || Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA");
+export const pool = new Pool(isHostedQa ? hostedQaPoolConfig() : { connectionString });
+if (isHostedQa) pool.on("error", () => console.error("Hosted QA: idle database connection failed"));
 
 export const db = drizzle(pool, { schema });
 

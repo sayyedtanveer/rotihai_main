@@ -1,13 +1,10 @@
 import dotenv from "dotenv";
 import { validateHostedQa } from "./hostedQaPolicy";
 
-// Hosted QA is quarantined until database and outbound-provider isolation is verified.
-// The hosting service must set this marker before starting Node, not in a dotenv file.
-if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) {
+// This QA branch must fail closed on Render if its QA marker is missing.
+export const hostedQaMode = process.env.RENDER === "true" || Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA");
+if (hostedQaMode) {
   validateHostedQa(process.env);
-  throw new Error(
-    "Hosted QA startup is blocked pending database, dispatch and provider isolation verification.",
-  );
 }
 
 export const localQaMode = process.env.ROTIHAI_LOCAL_QA_MODE;
@@ -22,6 +19,6 @@ if (localQaMode) {
       url.searchParams.get("application_name") !== "rotihai_local_qa") {
     throw new Error("The local QA profile requires the verified RotiHai development database.");
   }
-} else {
+} else if (!hostedQaMode) {
   dotenv.config();
 }

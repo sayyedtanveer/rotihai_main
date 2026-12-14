@@ -111,6 +111,9 @@ export function registerChefPushRoutes(app:Express) {
       res.status(204).end();
     } catch {res.sendStatus(503);}
   });
+}
+
+export function startChefPushWorker() {
   if (process.env.CHEF_PUSH_ENABLED==='true' && !config()) console.error('[chef-push] Invalid Chef project/key configuration; dispatch disabled.');
   if (config()) setInterval(() => void runChefPush(),15000).unref();
 }

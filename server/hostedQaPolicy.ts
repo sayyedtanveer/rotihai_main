@@ -41,7 +41,7 @@ export function validateHostedQa(env: Environment): void {
   if (env.ENABLE_VITE !== "false" || env.ROTIHAI_LOCAL_QA_MODE ||
       env.ALLOW_PROD_DB_IN_DEV || env.ROTIHAI_ORDER_PAYMENT_PROVIDER || env.CASHFREE_ENV ||
       Object.entries(env).some(([key, value]) => value &&
-        /^(?:CASHFREE|RESEND|VAPID|CLOUDINARY|TWILIO|MSG91|FIREBASE|FCM|EXPO|SMTP|RAZORPAY|WHATSAPP)_/.test(key))) {
+        /^(?:CASHFREE|RESEND|VAPID|CLOUDINARY|TWILIO|MSG91|FIREBASE|FCM|EXPO|SMTP|RAZORPAY|WHATSAPP|EVOLUTION_GO)_/.test(key))) {
     reject("live or unreviewed provider configuration is forbidden");
   }
 }

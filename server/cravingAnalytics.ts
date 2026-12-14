@@ -166,7 +166,10 @@ export function registerCravingAnalytics(app:Express,db:DB=pool,auth= requireAdm
   // Delete query text, payloads, and dependent review records, not just the identity link.
   const client=await db.connect!();try{await client.query('BEGIN');const r=await client.query('DELETE FROM craving_search_events WHERE user_id=$1',[req.params.id]);await audit(client,req.admin!.adminId,'CUSTOMER_ERASURE',{count:r.rowCount});await client.query('COMMIT');res.json({deleted:r.rowCount});}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
  }));
- if(db===pool){const timer=setInterval(()=>void analyticsMaintenance(db).catch(()=>{}),60000);timer.unref();}
+}
+
+export function startCravingAnalyticsMaintenance() {
+ const timer=setInterval(()=>void analyticsMaintenance(pool).catch(()=>{}),60000);timer.unref();
 }
 let working=false;
 export async function analyticsMaintenance(db:DB){

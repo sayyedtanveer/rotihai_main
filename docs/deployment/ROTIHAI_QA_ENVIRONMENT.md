@@ -2,12 +2,17 @@
 
 ## Status and Git
 
-Hosted QA readiness mode: the backend bundle starts a separate health-only
-listener for the approved QA project when `ROTIHAI_HOSTED_QA=true`. It must
-first verify database and catalog schema access in a read-only transaction.
-It does not load the normal API, background workers, or provider modules.
-On Render, a missing QA marker fails validation instead of starting the normal API.
+Hosted QA uses the normal Express API and shared PostgreSQL pool, not a separate
+health-only process. The QA branch fails closed on Render if its QA marker is
+missing or if the approved database fails a read-only catalog check.
 `GET /api/health` reports reachability without disclosing credentials.
+`GET /api/ready` is an alias. Both use Express and a bounded read-only
+PostgreSQL probe. Node uses its trusted CA store by default. An unauthenticated
+TLS handshake to the approved QA pooler failed with `SELF_SIGNED_CERT_IN_CHAIN`
+in the verification environment. If Render also cannot verify the chain,
+set `ROTIHAI_QA_DB_CA_PEM` to the official Supabase CA PEM for this QA endpoint
+as a multiline environment value. An extra Secret File is not required.
+Certificate and hostname verification remain enabled.
 Startup logs classify known database connection and schema failures without
 printing raw errors or database URLs. Health responses remain generic.
 Render can use the approved IPv4 Supabase Session Pooler at
@@ -16,20 +21,37 @@ Render can use the approved IPv4 Supabase Session Pooler at
 `sslmode=verify-full`. The same project's direct endpoint remains supported
 with username `postgres` and explicit port 5432. Encode only the password
 component of the URI. Never disable certificate verification or use port 6543.
-This does not enable Vercel API integration, orders, or checkout. The full
-hosted application remains quarantined, and the original startup guard remains
-in place for the normal application entry.
+### Render QA backend
+
+- Web Service, Node, branch `qa`, repository root.
+- Build: `npm ci && npm run build:server`. Start: `npm start`.
+- Health Check Path: `/api/ready`. Leave the pre-deploy command blank.
+- Set `NODE_ENV=production`, `ENABLE_VITE=false`, and `ROTIHAI_HOSTED_QA=true`.
+- Set `ROTIHAI_QA_SUPABASE_REF=sxbkqyuhmpvvnybvtttc` and
+  `ROTIHAI_PRODUCTION_SUPABASE_REFS` to the actual production project refs
+  (comma-separated). Use a QA-only `DATABASE_URL` and independent `JWT_SECRET`.
+- Set `ROTIHAI_QA_FRONTEND_ORIGINS=https://rotihaiqa.vercel.app`.
+  Render sets `PORT`; Express binds to `0.0.0.0`. Vercel serves the frontend.
+- Omit live provider credentials. Hosted QA skips workers, seed writes and
+  external uploads, and guards existing external payment and messaging calls.
+  Live OTP and payment verification are intentionally unavailable.
+
+The production-tracking code uses the same build entry, start command, Express
+listener and standard `pg` pool. Its pool constructor does not enforce an
+explicit TLS mode; its actual deployed TLS behavior depends on configuration.
+The QA catalog probe is not a full schema or workflow verification. Confirm
+`/api/ready` and a read-only menu endpoint on Render before pointing Vercel QA
+at it. No schema changes are part of this startup change.
 
 Render build fix: remove the unused explicit optional `bufferutil` dependency
 from both npm manifests. The lockfile had no resolved entry for it, which caused
-`npm ci` to fail on Render. The hosted QA startup quarantine is unchanged.
+`npm ci` to fail on Render.
 
-The clean publication snapshot is a new root derived from the reviewed QA working tree. It does not inherit dev/main history. Database initialization and hosting are separate from source publication; deployment remains NO-GO. Keep the hosted startup quarantine in place. Historical backups, production environment files, credential-bearing migration helpers, local state, and generated outputs are excluded. No SQL was run.
+The clean publication snapshot is a new root derived from the reviewed QA working tree. It does not inherit dev/main history. Historical backups, production environment files, credential-bearing migration helpers, local state, and generated outputs are excluded.
 
-### Phase 4: local verification and remaining stop conditions
+### Phase 4: historical verification
 
 - [Bootstrap proposal](ROTIHAI_QA_BOOTSTRAP.md): one original migration recovered, two historical journal files still missing. New schema-only SQL is review material, not executable release approval.
-- Hosted QA now checks the marker, a direct Supabase QA project identity against configured production refs, verified TLS syntax, a non-default JWT secret, explicit HTTPS origins, and rejects known provider credentials. These are offline configuration checks, not runtime controls. The startup quarantine remains unconditional for marked hosted QA, including valid configurations. Do not deploy or bypass it until storage, authentication/ingress, webhook, notification, dispatch and payout paths are isolated and tested.
 - The development environment template is held back; key names were inspected without printing values. Use only the QA placeholder template. The existing API client reads `VITE_API_URL`, and Vercel SPA fallback serves `index.html`; these are source/config checks, not hosted browser verification.
 
 - Phase 4 checks: Vite with the QA flags, TypeScript and backend bundle passed. Offline regressions: 56 passed, 1 skipped, 0 failed. Hosted preflight and Cashfree rejection: 14 passed. A separate synthetic environment-only test verified even valid settings remain quarantined. The JavaScript bundle contains the QA placeholder origin and onboarding route and had no matches for the selected private-key, token and database credential signatures; this is not full secret clearance. No live providers, PostgreSQL or browser flows were exercised.

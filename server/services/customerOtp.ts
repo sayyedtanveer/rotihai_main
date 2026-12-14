@@ -19,6 +19,7 @@ export const otpCodeLength = 6;
 
 function configuration(phone: string, local: boolean, purpose: "customer" | "partner" | "rider") {
   if (!configuredCustomerJwtSecret()) throw unavailable();
+  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) throw unavailable();
   if (process.env.ROTIHAI_DEV_STATIC_OTP_ENABLED === "true" && process.env.NODE_ENV !== "production") {
     if (!local || !sharedDevOtpEnabled()) throw unavailable();
     const code = process.env.ROTIHAI_DEV_STATIC_OTP_CODE ?? "";

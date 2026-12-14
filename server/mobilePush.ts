@@ -58,6 +58,9 @@ export function registerMobilePushRoutes(app:Express){
    res.json({notices,nextCursor:result.rows.length===100?String(result.rows[99].id):null});
   }catch{res.status(503).json({message:'Notification history is temporarily unavailable.'});}
  });
+}
+
+export function startMobilePushWorker() {
  if(enabled()){const timer=setInterval(()=>void runMobilePushOnce(),15000);timer.unref();}
 }
 // Existing broadcast hook remains nonblocking; reread persisted state, never trust caller payload.
@@ -69,6 +72,7 @@ export async function queueMobileOrder(order:{id:string;userId?:string|null;stat
  ON CONFLICT(event_id) DO NOTHING`,[order.id]);
 }
 export async function sendExpoPush(path:string,body:unknown,accessToken?:string){
+ if(Object.hasOwn(process.env,"ROTIHAI_HOSTED_QA")) throw new Error("Push delivery is disabled in hosted QA");
  const response=await fetch('https://exp.host/--/api/v2/push/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw Object.assign(Error('Provider unavailable'),{code:'PROVIDER_UNAVAILABLE'});
  return await response.json() as any;

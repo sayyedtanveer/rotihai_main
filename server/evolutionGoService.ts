@@ -1,6 +1,7 @@
 import axios from "axios";
 
 export async function sendEvolutionTextMessage(phone: string, text: string): Promise<boolean> {
+  if (process.env.ROTIHAI_HOSTED_QA === "true") return false;
   try {
     const baseUrl = process.env.EVOLUTION_GO_BASE_URL;
     const apiKey = process.env.EVOLUTION_GO_API_KEY;

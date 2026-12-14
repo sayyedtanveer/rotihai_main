@@ -4,6 +4,7 @@ import { broadcastSubscriptionDeliveryToAvailableDelivery } from '../websocket';
 let running = false;
 
 export async function deliverPreparationEvent(notify = broadcastSubscriptionDeliveryToAvailableDelivery) {
+  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return false;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

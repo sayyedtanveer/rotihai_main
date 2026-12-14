@@ -6836,25 +6836,6 @@ If you received this, WhatsApp integration is working! ✅
   
   setupWebSocket(httpServer);
 
-  // 🕐 Set up periodic jobs
-  // Run referral expiration cleanup daily at 2 AM
-  if (!process.env.ROTIHAI_LOCAL_QA_MODE) setInterval(async () => {
-    const now = new Date();
-    const hours = now.getHours();
-    const minutes = now.getMinutes();
-
-    // Run at 2:00 AM - 2:01 AM window
-    if (hours === 2 && minutes === 0) {
-      console.log(`🕐 [SCHEDULER] Running daily referral expiration cleanup at ${now.toISOString()}`);
-      try {
-        const expiredCount = await storage.expireOldPendingReferrals();
-        console.log(`✅ [SCHEDULER] Referral cleanup complete: ${expiredCount} referrals expired`);
-      } catch (error: any) {
-        console.error(`❌ [SCHEDULER] Error in referral cleanup:`, error.message);
-      }
-    }
-  }, 60 * 1000); // Check every minute
-
   /**
    * POST /api/admin/offers
    * Create a new product offer

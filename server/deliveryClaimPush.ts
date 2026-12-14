@@ -52,6 +52,9 @@ export function registerDeliveryClaimPush(app: Express) {
       res.json({success:true});
     } catch { res.status(503).json({message:'Unable to unregister device.'}); }
   });
+}
+
+export function startDeliveryClaimPushWorkers() {
   if (project()) {
     startWorker(flushDeliveryClaims, 3000, 'Dispatch');
     startWorker(pollDeliveryClaimReceipts, 30000, 'Receipt lookup');
