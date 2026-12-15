@@ -34,8 +34,8 @@ component of the URI. Never disable certificate verification or use port 6543.
 - Set `ROTIHAI_QA_SUPABASE_REF=sxbkqyuhmpvvnybvtttc` and
   `ROTIHAI_PRODUCTION_SUPABASE_REFS` to the actual production project refs
   (comma-separated). Use a QA-only `DATABASE_URL` and independent `JWT_SECRET`.
-- Set `ROTIHAI_QA_FRONTEND_ORIGINS=https://rotihaiqa.vercel.app`.
-  Render sets `PORT`; Express binds to `0.0.0.0`. Vercel serves the frontend.
+- Set `ROTIHAI_QA_FRONTEND_ORIGINS=https://rotihaiqa.vercel.app,https://rotihai-qa-frontend.onrender.com`.
+  Render sets `PORT`; Express binds to `0.0.0.0`. Render serves the frontend. The previous Vercel origin remains allowed.
 - Omit live provider credentials. By default hosted QA skips workers, seed writes and
   external uploads, and guards existing external payment and messaging calls.
   Live OTP and payment verification are intentionally unavailable.
@@ -44,7 +44,7 @@ The production-tracking code uses the same build entry, start command, Express
 listener and standard `pg` pool. Its pool constructor does not enforce an
 explicit TLS mode; its actual deployed TLS behavior depends on configuration.
 The QA catalog probe is not a full schema or workflow verification. Confirm
-`/api/ready` and a read-only menu endpoint on Render before pointing Vercel QA
+`/api/ready` and a read-only menu endpoint on Render before pointing the QA frontend
 at it. No schema changes are part of this startup change.
 
 Render build fix: remove the unused explicit optional `bufferutil` dependency
@@ -101,7 +101,7 @@ Use the lockfile with a matching Node runtime. Run `npm run build:client`, `npm 
 | Layer | QA configuration |
 |---|---|
 | GitHub | Existing repository; only approved QA commits to `qa`. Production stays on `main`. |
-| Vercel | New project/account, repo root, `npm run build:client`, output `dist/public`; preserve asset routing and SPA fallback from `vercel.json`. Set `VITE_API_URL=https://<qa-api-host>`; no secrets in Vite variables. |
+| Render Static Site | rotihai-qa-frontend tracks sayyedtanveer/rotihai_main branch `qa` alongside the Render API. Build from root with `npm install && npm run build` and publish `dist/public`. Rewrite `/*` to `/index.html`. |
 | Render | New service/account tracking QA. Build with `npm ci && npm run build:server`; confirm start command and health endpoint from the integrated source before provisioning. Use platform PORT and an explicit HTTPS QA frontend origin, never wildcard credentialed CORS. |
 | Supabase | New isolated project/account. Use a QA-only SSL connection string in Render secrets and verify the project identity before schema operations. |
 
@@ -121,3 +121,14 @@ Before release, implement and test explicit QA-mode startup validation against a
 2026-12-08 baseline verification: offline dependency install completed; TypeScript, Vite production build and backend esbuild bundle passed. Backend build output was redirected to an ignored local directory and was not started. Offline billing payment, wallet and Web fixture suites passed 18/18. Render baseline declares `npm start` and `/api/health`; do not add `db_check=true` to a routine health probe. Production-domain source matches were detected and need classification before deployment. No live browser, database or provider checks were performed.
 
 No-go for push/deploy until dependency install, checks, source review, isolated DB replay, provider guards and browser smoke pass. Later create the three isolated accounts/projects, configure project-specific secrets, restrict QA access, and deploy only after approval. Roll back to a previously verified QA release with a compatible schema; never point QA at production as a fallback. Native apps are out of scope; future mobile QA must use separate builds, API settings and push credentials.
+
+## Render QA frontend • 2026-12-15
+
+Use https://rotihai-qa-frontend.onrender.com for testing. Set public build variables on the static site. Apply any optional Vite flags from the previous Vercel guide here too when needed.
+
+```dotenv
+VITE_API_URL=https://rotihai-main-uzjl.onrender.com
+VITE_WS_URL=wss://rotihai-main-uzjl.onrender.com
+```
+
+The first deploy of 7d00c51 served /admin/settings/environment and the bundle referenced the QA API. Verify API preflight from the new origin after backend changes. Push to qa for both Render services. Leave production and the old Vercel project unchanged.
