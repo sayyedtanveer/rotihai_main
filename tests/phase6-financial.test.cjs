@@ -127,7 +127,7 @@ test('managed Partner income reports use frozen food basis and omit retail price
     ts.isFunctionDeclaration(node) && node.name?.text === 'partnerFoodIncomePaise');
   const reads = [];
   const partnerFoodIncomePaise = compile(partnerAmountSource.getText() + '\nreturn partnerFoodIncomePaise;', {
-    hybridManaged,
+    hybridManaged, calculatePartnerOrderTotal,
     getHybridDelivery: async id => {
       reads.push(id);
       return { snapshot: { chefId: chef.chefId, hotelSubtotalPaise: id === 'managed-valid' ? 18937 : null } };
@@ -135,7 +135,8 @@ test('managed Partner income reports use frozen food basis and omit retail price
   });
   for (const endpoint of ['/api/partner/dashboard/metrics', '/api/partner/income-report']) {
     const handler = routeCallback(serverPartnerPath, endpoint, {
-      storage: { getOrdersByChefId: async chefId => {
+      legacyCustomerFallback: compile(sourceNode(serverPartnerPath, n=>ts.isFunctionDeclaration(n) && n.name?.text==='legacyCustomerFallback').getText()+'\nreturn legacyCustomerFallback;'),
+      storage: { getChefById:async id=>{assert.equal(id,chef.chefId);return {chefType:'restaurant'};}, getOrdersByChefId: async chefId => {
         assert.equal(chefId, chef.chefId);
         return orders;
       } },

@@ -1,3 +1,4 @@
+import { FeatureOverview } from "@/components/admin/FeatureOverview";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -51,20 +52,20 @@ function RenderCopy({target,changes}: {target:Target; changes:Map<Row,string>}) 
       <Button disabled={!count} onClick={copy}>Copy all {target} values ({count})</Button>
       <select className="rounded-md border bg-background p-2" aria-label="Render service to copy" value={scope}
         onChange={event=>{setScope(event.target.value as typeof scope);setResult(undefined);}}>
-        <option value="All">API + web</option>
-        <option value="API">API only</option>
-        <option value="Web">Web only</option>
+        <option value="All">Both services</option>
+        <option value="API">Server only</option>
+        <option value="Web">Website only</option>
       </select>
       <span role="status">{result?.text === text && (result.copied ? "Copied "+count+" settings." : "Clipboard unavailable. Select and copy the preview below.")}</span>
     </div>
-    <p>Copies all recommended assignments for this service, even when searching. Use API only for Render QA and Web only for the Vercel QA build.</p>
+    <p>Copy includes all suggested values for the selected service, even when you search. Keep website and server values separate.</p>
     {count > 0 && <details open={result?.text === text && !result.copied}>
-      <summary className="cursor-pointer font-medium">Preview KEY=value lines</summary>
+      <summary className="cursor-pointer font-medium">See what will be copied</summary>
       <textarea readOnly aria-label="Render values" value={text} rows={Math.min(count,8)} onFocus={e=>e.target.select()}
         className="mt-2 w-full rounded-md border bg-background p-2 font-mono text-xs" />
     </details>}
     {manual.length > 0 && <details>
-      <summary className="cursor-pointer font-medium text-amber-800 dark:text-amber-300">{manual.length} manual updates excluded from copy</summary>
+      <summary className="cursor-pointer font-medium text-amber-800 dark:text-amber-300">{manual.length} changes to make separately</summary>
       <ul className="list-inside list-disc break-words">{manual.map(action=><li key={action}>{action}</li>)}</ul>
     </details>}
   </div>;
@@ -96,31 +97,38 @@ export default function AdminEnvironment() {
   });
   return <AdminLayout><main className="mx-auto max-w-6xl space-y-5 p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold">QA &amp; production settings</h1>
-      <Button variant="outline" disabled={query.isFetching} onClick={()=>void query.refetch()}>{query.isFetching?"Checking…":"Refresh server"}</Button>
+      <h1 className="text-2xl font-bold">Features and settings</h1>
+      <Button variant="outline" disabled={query.isFetching} onClick={()=>void query.refetch()}>{query.isFetching?"Checking…":"Check again"}</Button>
     </div>
-    <p className="text-sm text-muted-foreground">Only this deployment is shown. Render controls server switches so changes go through deployment review. Edit API settings in Render and redeploy. Rebuild and reload the web app for VITE_ changes. Sensitive values are hidden.</p>
+    <p className="text-sm text-muted-foreground">See what’s on, what’s off and what needs a closer look. Private details stay hidden.</p>
     <nav className="flex flex-wrap gap-3 rounded-xl border p-4 text-sm">
-      <strong>Edit in Admin</strong>
+      <strong>Other settings</strong>
       {["payment","delivery","wallet","cart","roti","notification"].map(name=><Link className="capitalize underline" key={name} href={"/admin/"+name+"-settings"}>{name}</Link>)}
       <Link className="underline" href="/admin/settings">Pre-orders</Link>
     </nav>
-    {query.isError ? <p role="alert">Unable to read server settings. Check your Super Admin session and retry.</p> : query.data && <>
-      <div className="flex flex-wrap gap-4 text-sm"><strong>Server · {mode}</strong><span>Web · {import.meta.env.MODE}</span><span>Checked {new Date(query.dataUpdatedAt).toLocaleTimeString()}</span></div>
-      {!target && <div className="grid gap-3 lg:grid-cols-2">{checks.map(({kind,missing})=><section key={kind} className="rounded-xl border p-4">
-        <h2 className="font-semibold">{kind==="PARTNER"?"Partner":"Rider"} self-onboarding · {missing.length?"Blocked":"Initial checks passed"}</h2>
+    {query.isError ? <p role="alert">We couldn’t load settings. Sign in as a Super Admin and try again.</p> : query.data && <>
+      <div className="flex flex-wrap gap-4 text-sm"><strong>{get("ROTIHAI_HOSTED_QA")?.value==="true"?"Test site (QA)":"This site"}</strong><span>Checked {new Date(query.dataUpdatedAt).toLocaleTimeString()}</span></div>
+      <FeatureOverview rows={rows} timestamp={query.dataUpdatedAt} localWeb={import.meta.env.DEV && ["localhost","127.0.0.1","[::1]"].includes(window.location.hostname)} />
+      <details className="rounded-xl border bg-card p-4">
+        <summary className="cursor-pointer font-semibold">Setup team · Compare and copy settings
+          <span className="mt-1 block text-sm font-normal text-muted-foreground">Check what’s missing for testing or for the live site. Copying won’t change either site.</span>
+        </summary>
+        <div className="mt-4 space-y-4">
+        <p className="text-sm">Server · {mode} · Website · {import.meta.env.MODE}</p>
+        {!target && <div className="grid gap-3 lg:grid-cols-2">{checks.map(({kind,missing})=><section key={kind} className="rounded-xl border p-4">
+        <h2 className="font-semibold">{kind==="PARTNER"?"Partner":"Rider"} applications · {missing.length?"Blocked":"Initial checks passed"}</h2>
         {missing.length ? <ul className="mt-2 list-inside list-disc break-all font-mono text-xs leading-6 text-amber-800 dark:text-amber-300">{missing.map(key=><li key={key}>{key}</li>)}</ul> : <p className="text-sm">Verify OTP delivery and application submission separately.</p>}
       </section>)}</div>}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Render comparisons">
         {(["All","QA","Production"] as const).map(name=><Button key={name} aria-pressed={filter===name}
           variant={filter===name?"default":"outline"} onClick={()=>{setSearch(""); setFilter(name);}}>
-          {name==="All"?"All settings":name+" fixes ("+changes[name].size+")"}
+          {name==="All"?"All settings":(name==="QA"?"Test site (QA)":"Live site (Production)")+" · "+ "fixes ("+changes[name].size+")"}
         </Button>)}
       </div>
       {target && <aside className="space-y-1 rounded-xl border bg-muted/40 p-4 text-sm">
         <strong>Compare this deployment with {target}</strong>
-        <p>{target==="QA" ? "Full QA profile. Keep NODE_ENV=production and use QA contacts, devices and credentials. Review the manual steps before deploying." : "Reference for a separate production release only. Never apply production values to this QA service."}</p>
-        <p>QA supports Cashfree sandbox or manual GPay simulation. Checks cover required settings, known formats and selected integrations. Credentials and external services are not tested.</p>
+        <p>{target==="QA" ? "Use test accounts and devices only. Keep NODE_ENV=production for hosted QA. Review the separate steps before making changes." : "This is a guide for the live site. Never paste live settings into the test site."}</p>
+        <p>This checks saved settings only. It does not test payments, sign-in or message delivery.</p>
         <RenderCopy key={target} target={target} changes={changes[target]} />
       </aside>}
       <div className="flex flex-wrap items-center gap-2">
@@ -161,6 +169,7 @@ export default function AdminEnvironment() {
             {peer && peer.on!==row.on && <p className="text-sm text-red-600">Web and server switches differ.</p>}
         </article>;
       })}{!visible.length && <p className="p-4">{target && !search.trim() ? "No mismatches found for the checked "+target+" settings." : "No matching settings."}</p>}</div>
+        </div></details>
     </>}
   </main></AdminLayout>;
 }

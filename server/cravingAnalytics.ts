@@ -83,7 +83,9 @@ export function registerCravingAnalytics(app:Express,db:DB=pool,auth= requireAdm
   const published={...validated,version:'reviewed-'+Date.now()},client=await db.connect!();
   try{await client.query('BEGIN');await client.query('INSERT INTO admin_settings(key,value,description) VALUES($1,$2,$3) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()',[CRAVING_VOCABULARY_KEY,JSON.stringify(published),'Reviewed Craving Buddy catalog aliases; publish through authorized vocabulary endpoint only']);
    await audit(client,req.admin!.adminId,'VOCABULARY_PUBLISHED',{version:published.version,aliasCount:published.aliases.length});await client.query('COMMIT');res.json(published);
-  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  }catch(error){await client.query('ROLLBACK');if((error as {code?:string})?.code==='QV001'){
+    res.status(409).json({message:'QA vocabulary publishing is paused. Keep your draft and retry after review.'});return;
+   }throw error;}finally{client.release();}
  }));
  // Sensitive analytics are deliberately unavailable to the general viewer role.
  app.get('/api/admin/craving-analytics/events',read,configured,handler(async(req,res)=>{

@@ -1,3 +1,4 @@
+import { observeQaParity } from "./qaFeatureParity";
 import { z } from "zod";
 
 const keys = [
@@ -152,7 +153,7 @@ function formatIssue(key: string, raw: string | undefined, env: NodeJS.ProcessEn
 }
 
 export function environmentReport(env: NodeJS.ProcessEnv) {
-  return keys.map(key => {
+  const rows = keys.map(key => {
     const raw = env[key];
     const flag = /(_ENABLED|_ALARM_V1|_VERIFIED)$/.test(key) ||
       ["ROTIHAI_HOSTED_QA","ENABLE_VITE","ALLOW_PROD_DB_IN_DEV","ROTIHAI_OPS_USB_PILOT","ROTIHAI_LOCAL_QA_EVIDENCE"].includes(key);
@@ -164,4 +165,6 @@ export function environmentReport(env: NodeJS.ProcessEnv) {
       key === "ROTIHAI_ONBOARDING_EVIDENCE_KEY" && !/^[A-Za-z0-9+/]{43}=$/.test(raw ?? "") ? "Self-onboarding requires a valid Base64 evidence key." : formatIssue(key,raw,env);
     return {key, value, on, issue};
   });
+  observeQaParity(env, rows);
+  return rows;
 }

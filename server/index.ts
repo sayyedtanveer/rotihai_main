@@ -227,6 +227,10 @@ export const startup = (async () => {
     app.get(["/api/health", "/api/ready"], async (_req, res) => {
       const ok = await checkHostedQaDatabase(pool) === null;
       res.setHeader("Cache-Control", "no-store");
+      const revision = process.env.RENDER_GIT_COMMIT;
+      if (process.env.RENDER_GIT_BRANCH === "qa" && revision && /^[a-f0-9]{40}$/.test(revision)) {
+        res.setHeader("X-QA-Revision", revision);
+      }
       res.status(ok ? 200 : 503).json({ status: ok ? "ok" : "unavailable", mode: "qa-api" });
     });
     if (!hostedFeatures()) app.post("/api/upload", (_req, res) => res.status(503).json({ message: "External uploads are disabled in hosted QA." }));

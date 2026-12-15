@@ -88,7 +88,7 @@ test('vocabulary publication requires super admin, verifies catalog identity and
 });
 
 test('generic settings write cannot bypass vocabulary approval and leaves ordinary settings path intact',async()=>{
- const source=fs.readFileSync(path.join(root,'server/routes.ts'),'utf8'),start=source.indexOf('  app.post("/api/admin-settings",'),end=source.indexOf('      const updates = req.body;',start);assert.ok(start>0&&end>start);const prefix=source.slice(start,end)+` } catch(error) {} });`;let handler;new Function('app',ts.transpileModule(prefix,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)({post:(_path,fn)=>handler=fn});
+ const source=fs.readFileSync(path.join(root,'server/routes.ts'),'utf8'),start=source.indexOf('  app.post("/api/admin-settings",'),end=source.indexOf('      const updates = req.body;',start);assert.ok(start>0&&end>start);const prefix=source.slice(start,end)+` } catch(error) {} });`;let handler;const guard=()=>{};new Function('app','requireAdminOrManager',ts.transpileModule(prefix,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)({post:(_path,auth,fn)=>{assert.equal(auth,guard);handler=fn;}},()=>guard);
  let status=200;const res={status:n=>{status=n;return res;},json:()=>res};await handler({body:{cravingBuddyVocabularyV1:'injected'}},res);assert.equal(status,403);status=200;await handler({body:{ordinarySetting:'unchanged'}},res);assert.equal(status,200);
 });
 

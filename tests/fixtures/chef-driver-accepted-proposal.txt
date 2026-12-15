@@ -1,0 +1,54 @@
+Archived test evidence only. Never run this as a migration. Source: docs/proposals/20261127_CHEF_DRIVER_ACCEPTED_PUSH.sql from the local RotiHai archive. This fixture does not establish a deployed database state.
+
+-- Load the updated backend worker BEFORE applying this script.
+-- Manual review/application only. Reuses the existing Chef push queue.
+-- Requires existing Chef push tables and orders.delivery_accepted_at.
+-- No historical alerts are backfilled; no order/payment/status data is changed.
+BEGIN;
+ALTER TABLE chef_push_events ADD COLUMN IF NOT EXISTS driver_id varchar;
+ALTER TABLE chef_push_events ADD COLUMN IF NOT EXISTS driver_accepted_at timestamptz;
+ALTER TABLE chef_push_events DROP CONSTRAINT IF EXISTS chef_push_events_kind_check;
+ALTER TABLE chef_push_events ADD CONSTRAINT chef_push_events_kind_check
+ CHECK (kind IN ('new','cancelled','assigned','refresh','subscription_assigned','driver_accepted'));
+ALTER TABLE chef_push_events DROP CONSTRAINT IF EXISTS chef_push_driver_identity_check;
+ALTER TABLE chef_push_events ADD CONSTRAINT chef_push_driver_identity_check
+ CHECK (kind<>'driver_accepted' OR (driver_id IS NOT NULL AND driver_accepted_at IS NOT NULL));
+
+CREATE OR REPLACE FUNCTION capture_chef_order_push() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE old_actionable boolean := false; moved boolean := false; new_actionable boolean;
+BEGIN
+ new_actionable:=NEW.status='confirmed' AND NEW.payment_status='confirmed' AND NEW.chef_id IS NOT NULL;
+ IF TG_OP='UPDATE' THEN
+  IF ROW(NEW.status,NEW.payment_status,NEW.chef_id,NEW.assigned_to,NEW.delivery_accepted_at)
+   IS NOT DISTINCT FROM ROW(OLD.status,OLD.payment_status,OLD.chef_id,OLD.assigned_to,OLD.delivery_accepted_at)
+   THEN RETURN NEW; END IF;
+  NEW.chef_push_revision:=OLD.chef_push_revision+1;
+  old_actionable:=OLD.status='confirmed' AND OLD.payment_status='confirmed' AND OLD.chef_id IS NOT NULL;
+  moved:=NEW.chef_id IS DISTINCT FROM OLD.chef_id;
+  IF moved AND OLD.chef_id IS NOT NULL THEN
+   INSERT INTO chef_push_events(source_id,revision,chef_id,kind)
+    VALUES(NEW.id,NEW.chef_push_revision,OLD.chef_id,'refresh');
+  END IF;
+ END IF;
+ IF new_actionable AND (NOT old_actionable OR moved) THEN
+  INSERT INTO chef_push_events(source_id,revision,chef_id,kind)
+   VALUES(NEW.id,NEW.chef_push_revision,NEW.chef_id,CASE WHEN moved THEN 'assigned' ELSE 'new' END);
+ ELSIF TG_OP='UPDATE' AND NEW.status='cancelled' AND NEW.chef_id IS NOT NULL AND OLD.status IS DISTINCT FROM NEW.status THEN
+  INSERT INTO chef_push_events(source_id,revision,chef_id,kind)
+   VALUES(NEW.id,NEW.chef_push_revision,NEW.chef_id,'cancelled');
+ END IF;
+ IF TG_OP='UPDATE' AND NEW.chef_id IS NOT NULL AND NEW.assigned_to IS NOT NULL
+  AND NEW.delivery_accepted_at IS NOT NULL AND NEW.payment_status='confirmed'
+  AND NEW.status IN ('accepted_by_chef','preparing','prepared','accepted_by_delivery','out_for_delivery')
+  AND ROW(NEW.assigned_to,NEW.delivery_accepted_at) IS DISTINCT FROM ROW(OLD.assigned_to,OLD.delivery_accepted_at)
+ THEN
+  INSERT INTO chef_push_events(source_id,revision,chef_id,kind,driver_id,driver_accepted_at)
+   VALUES(NEW.id,NEW.chef_push_revision,NEW.chef_id,'driver_accepted',NEW.assigned_to,NEW.delivery_accepted_at);
+ END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS chef_order_push_capture ON orders;
+CREATE TRIGGER chef_order_push_capture
+ BEFORE INSERT OR UPDATE OF status,payment_status,chef_id,assigned_to,delivery_accepted_at
+ ON orders FOR EACH ROW EXECUTE FUNCTION capture_chef_order_push();
+COMMIT;

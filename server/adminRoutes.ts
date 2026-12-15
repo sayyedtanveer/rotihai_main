@@ -1,4 +1,5 @@
 import { hostedFeatures } from "./hostedQaPolicy";
+import { registerOverviewHelp } from "./overviewHelp";
 import { environmentReport } from "./environmentReport";
 import { registerAdminPasswordRoutes, temporaryPrefix } from "./adminPasswords";
 import { adminLoginLimit } from "./adminLoginLimit";
@@ -40,7 +41,7 @@ import {
   generateAccessToken as generateUserAccessToken,
   generateRefreshToken as generateUserRefreshToken,
 } from "./userAuth";
-import { db, walletSettings, referralRewards, orders, paymentSettings } from "@shared/db";
+import { pool, db, walletSettings, referralRewards, orders, paymentSettings } from "@shared/db";
 import { adminLoginSchema, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertDeliveryPersonnelSchema, insertDeliveryTimeSlotsSchema, insertReferralRewardSchema, insertCouponSchema, chefUnavailability, chefPreorderSettings } from "@shared/schema";
 import { fromZodError } from "zod-validation-error";
 import { disconnectAdminClient, disconnectDeliveryClient, broadcastOrderUpdate, broadcastNewOrder, notifyDeliveryAssignment, cancelPreparedOrderTimeout, broadcastProductAvailabilityUpdate, broadcastChefStatusUpdate, broadcastSubscriptionAssignmentToPartner, broadcastSubscriptionUpdate, broadcastWalletUpdate, broadcastPreparedOrderToAvailableDelivery } from "./websocket";
@@ -77,6 +78,7 @@ export function registerAdminRoutes(app: Express) {
     if (req.admin?.role !== "super_admin") return res.sendStatus(403);
     res.set("Cache-Control", "private, no-store").json(environmentReport(process.env));
   });
+  registerOverviewHelp(app, pool, requireSuperAdmin());
   registerAdminPasswordRoutes(app);
   registerAdminAccessRoutes(app);
   registerBusinessOperationsStatus(app);

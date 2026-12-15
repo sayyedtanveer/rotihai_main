@@ -23,6 +23,8 @@ const versionPlugin: Plugin = {
       timestamp,
       buildId,
       buildDate: now.toLocaleString(),
+      ...(process.env.RENDER_GIT_BRANCH === "qa" && /^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT ?? "")
+        ? { qaRevision: process.env.RENDER_GIT_COMMIT } : {}),
     }, null, 2);
     
     console.log(`📦 Version plugin: Generated version ${buildId}`);

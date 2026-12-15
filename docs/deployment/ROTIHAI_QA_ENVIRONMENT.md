@@ -132,3 +132,17 @@ VITE_WS_URL=wss://rotihai-main-uzjl.onrender.com
 ```
 
 The first deploy of 7d00c51 served /admin/settings/environment and the bundle referenced the QA API. Verify API preflight from the new origin after backend changes. Push to qa for both Render services. Leave production and the old Vercel project unchanged.
+
+### Optional simplified QA website setup
+
+Only the Render test website can use this shortcut. The ordinary build and existing two settings still work. Leave the server and production alone.
+
+1. Check that the website uses the exact QA address below and that live updates use the matching address in the two-line example above. Keep a copy of the existing settings and build command. If the addresses differ or live updates currently use the website itself, keep the old setup.
+2. For a separately approved QA rollout, use npm run build:client:qa with both original addresses first. Verify orders, delivery tracking, wallet updates and partner alerts. Check old and fresh browser sessions.
+3. Only after verification, the matching VITE_WS_URL can be omitted on the next QA website build. Keep any custom address. The simplified build supplies the usual secure live update address automatically.
+
+Required public address for the simplified build
+
+    VITE_API_URL=https://rotihai-main-uzjl.onrender.com
+
+For rollback restore the saved VITE_WS_URL and original build command before rebuilding the previous revision. Leave the QA preference and history tables intact. Existing business switches, sign-in checks and provider settings remain required as before.

@@ -86,14 +86,14 @@ test("Rider HTTP request summaries omit response bodies containing credentials o
   const middleware = source.statements.flatMap(statement => {
     if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return [];
     return statement.expression.arguments.filter(argument =>
-      ts.isArrowFunction(argument) && argument.getText(source).includes("capturedJsonResponse"));
+      ts.isArrowFunction(argument) && argument.getText(source).includes("X-Request-Id") && argument.getText(source).includes("requestUUID()"));
   });
   assert.equal(middleware.length, 1);
   const code = ts.transpileModule("const logger = " + middleware[0].getText(source), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const logs = [];
-  const logRequest = new Function("log", code + "\nreturn logger")(value => logs.push(value));
+  const logRequest = new Function("log","requestUUID", code + "\nreturn logger")(value => logs.push(value),()=>"fixture-id");
   for (const [path, body] of [
     ["/api/delivery/login", { token: "synthetic-token" }],
     ["/api/delivery/orders", [{ address: "synthetic-private-address" }]],
@@ -102,10 +102,11 @@ test("Rider HTTP request summaries omit response bodies containing credentials o
     let finish;
     const response = {
       statusCode: 200,
+      setHeader(k,v){assert.equal(k,"X-Request-Id");assert.equal(v,"fixture-id")},
       json() {},
       on(event, listener) { assert.equal(event, "finish"); finish = listener; },
     };
-    logRequest({ path, method: "GET" }, response, () => {});
+    logRequest({ path, route:{path}, method: "GET" }, response, () => {});
     response.json(body);
     finish();
   }
@@ -113,5 +114,9 @@ test("Rider HTTP request summaries omit response bodies containing credentials o
   assert.match(logs[0], /delivery\/login 200/);
   assert.match(logs[1], /delivery\/orders 200/);
   assert.doesNotMatch(logs.slice(0, 2).join(" "), /synthetic/);
-  assert.match(logs[2], /ordinary-summary/);
+  assert.match(logs[2], /example 200/);
+  for (const line of logs) {
+    assert.match(line,/requestId=fixture-id/);
+    assert.doesNotMatch(line,/ordinary-summary|synthetic|address|token/);
+  }
 });

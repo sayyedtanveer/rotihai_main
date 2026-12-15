@@ -54,11 +54,19 @@ test("draft review requires valid edges and records the reason without any activ
   assert.equal(policy.draftCommand.safeParse({ ...command, action: "activate" }).success, false);
 });
 
-function mockRoutes(transaction, env) {
+function mockRoutes(transaction, env, reviewAccess = true) {
   const handlers = new Map();
   const middleware = () => {};
   const scopedRequire = {
     "@shared/db": { db: { transaction }, sql: (parts, ...values) => ({ text: parts.join("?"), values }) },
+    "./hostedQaPolicy": load("server/hostedQaPolicy.ts"),
+    "./businessReadiness": {},
+    "./localQaOnboarding": {localQaState:async()=>null},
+    "./adminAccessPolicy": {currentNamedAccess:async (_tx, actor, permission)=>{
+      assert.equal(actor,"reviewer");
+      assert.equal(permission,"onboarding.review");
+      return reviewAccess;
+    }},
     "./businessOnboardingPolicy": policy,
     "./adminAuth": { requireAdminOrManager: () => middleware },
     "./deliveryAuth": { hashPassword: () => assert.fail("Attaching a record must not issue a password") },
@@ -143,7 +151,7 @@ test("case transitions lock revisions, replay the same decision and reject a con
     const { handlers } = mockRoutes(action => action({
       execute(query) {
         queries.push(query);
-        const stage = queries.length;
+        const stage = queries.length-1;
         const row = stage === 1 ? record : stage === 2 ? prior : { ...record, revision: 2, state: "submitted" };
         return { rows: row ? [row] : [] };
       },
@@ -153,7 +161,9 @@ test("case transitions lock revisions, replay the same decision and reject a con
       params: { id: record.id }, body: { action: "submit", revision: 1, operationId }, admin: { adminId: "reviewer" },
     }, res);
     assert.equal(res.statusCode, variant === "new" || variant === "retry" ? 200 : 409);
-    assert.equal(queries.length, variant === "new" ? 4 : 2);
+    assert.match(queries[0].text,/pg_advisory_xact_lock_shared/);
+    assert.match(queries[1].text,/FOR UPDATE/);
+    assert.equal(queries.length, variant === "new" ? 5 : 3);
     if (variant === "retry") assert.equal(res.body.replayed, true);
   }
 });
@@ -209,4 +219,19 @@ test("validated discount allocation conserves the exact amount and ignores ineli
   assert.throws(() => gst.allocateGstDiscount(lines, 201), /exceeds/);
   assert.throws(() => gst.allocateGstDiscount([lines[0], lines[0]], 100), /unique/);
   assert.throws(() => gst.allocateGstDiscount(lines, 1.5), /whole paise/);
+});
+
+test("review permission denial precedes any onboarding case access", async () => {
+  const queries = [];
+  const {handlers} = mockRoutes(action => action({
+    execute(query) { queries.push(query); return {rows:[]}; }
+  }), {NODE_ENV:"test", ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED:"true"}, false);
+  const id="17ce09b9-8499-4d9a-8415-7d425c41f029";
+  const res=response();
+  await handlers.get("POST "+route+"/:id/actions").handle({
+    params:{id},body:{action:"submit",revision:1,operationId:id},admin:{adminId:"reviewer"}
+  },res);
+  assert.equal(res.statusCode,403);
+  assert.equal(queries.length,1);
+  assert.match(queries[0].text,/pg_advisory_xact_lock_shared/);
 });

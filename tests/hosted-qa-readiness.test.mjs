@@ -6,7 +6,7 @@ import pg from "pg";
 test("bundled hosted QA starts normal Express after a read-only check", async (t) => {
   const ref = "sxbkqyuhmpvvnybvtttc";
   Object.assign(process.env, {
-    RENDER: "true", NODE_ENV: "production",
+    RENDER: "true", NODE_ENV: "production", RENDER_GIT_BRANCH:"qa", RENDER_GIT_COMMIT:"a".repeat(40),
     ROTIHAI_HOSTED_QA: "true", ENABLE_VITE: "false",
     ROTIHAI_QA_SUPABASE_REF: ref, ROTIHAI_PRODUCTION_SUPABASE_REFS: "b".repeat(20),
     ROTIHAI_QA_FRONTEND_ORIGINS: "https://qa.example.invalid",
@@ -53,9 +53,12 @@ test("bundled hosted QA starts normal Express after a read-only check", async (t
   for (const route of ["/api/health", "/api/ready", "/api/categories"]) {
     const res = await request(route);
     assert.equal(res.status, 200, route);
+    assert.equal(res.headers.get("x-qa-revision"), route === "/api/categories" ? null : "a".repeat(40));
     assert.match(res.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
     await res.json();
   }
+  process.env.RENDER_GIT_COMMIT = "invalid";
+  assert.equal((await request("/api/ready")).headers.get("x-qa-revision"), null);
   for (const route of ["/api/upload", "/api/payments/verify-gpay"]) {
     assert.equal((await request(route, { method: "POST" })).status, 503, route);
   }
