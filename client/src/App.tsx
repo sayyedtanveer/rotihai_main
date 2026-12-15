@@ -73,6 +73,7 @@ const AdminRotiSettings = lazy(() => import("@/pages/admin/AdminRotiSettings"));
 
 // Add AdminSettings import (Pre-order lunch/dinner time configuration)
 const AdminSettings = lazy(() => import("@/pages/admin/AdminSettings"));
+const AdminEnvironment = lazy(() => import("@/pages/admin/AdminEnvironment"));
 
 // Import AdminPromotionalBanners component
 const AdminPromotionalBanners = lazy(() => import("@/pages/admin/AdminPromotionalBanners"));
@@ -127,6 +128,7 @@ function VerifiedAdminRoute({ path, audit = false, children }: { path:string; au
   if (session.isError) return <main className="space-y-3 p-6"><h1 className="text-xl font-semibold">Admin access unavailable</h1>
     <button type="button" className="rounded border px-3 py-2" onClick={() => void session.refetch()}>Retry</button></main>;
   const { role, managed, permissions = [] } = session.data;
+  if (path === "/admin/settings/environment" && role !== "super_admin") return <Redirect to="/admin/dashboard" />;
   const capability = screenCapability(path);
   const allowed = role === "super_admin" || (managed ?
     !!capability && ((audit && permissions.includes("access.audit")) || permissions.includes(capability) || (capability === "onboarding.view" && permissions.includes("agreements.view"))) :
@@ -193,6 +195,7 @@ function Router() {
       <Route path="/admin/settings/access-management/:section?/:id?">{params =>
         <VerifiedAdminRoute path="/admin/settings/access-management" audit={params.section === "audit" && !params.id}><AdminManagement section={params.section} id={params.id}/></VerifiedAdminRoute>}
       </Route>
+      <Route path="/admin/settings/environment"><VerifiedAdminRoute path="/admin/settings/environment"><AdminEnvironment /></VerifiedAdminRoute></Route>
       <Route path="/admin/settings"><VerifiedAdminRoute path="/admin/settings"><AdminSettings /></VerifiedAdminRoute></Route>
 
 

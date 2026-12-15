@@ -1,3 +1,4 @@
+import { environmentReport } from "./environmentReport";
 import { registerAdminPasswordRoutes, temporaryPrefix } from "./adminPasswords";
 import { adminLoginLimit } from "./adminLoginLimit";
 import { registerAdminAccessRoutes } from "./adminAccessRoutes";
@@ -71,6 +72,10 @@ import { registerBusinessOnboardingRoutes } from "./businessOnboardingRoutes";
 
 
 export function registerAdminRoutes(app: Express) {
+  app.get("/api/admin/environment", requireSuperAdmin(), (req: AuthenticatedAdminRequest, res) => {
+    if (req.admin?.role !== "super_admin") return res.sendStatus(403);
+    res.set("Cache-Control", "private, no-store").json(environmentReport(process.env));
+  });
   registerAdminPasswordRoutes(app);
   registerAdminAccessRoutes(app);
   registerBusinessOperationsStatus(app);

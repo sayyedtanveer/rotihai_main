@@ -143,6 +143,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
     {
       title: "Settings & Config",
       items: [
+        ...(adminUser?.role === "super_admin" ? [{ name:"QA & Production", href:"/admin/settings/environment", icon:ShieldCheck }] : []),
         ...(adminUser?.role === "super_admin" ? [{ name:"Access Management", href:"/admin/settings/access-management", icon:ShieldCheck }] : []),
         ...(adminUser?.permissions?.includes("access.audit") ? [{ name:"Access Audit History", href:"/admin/settings/access-management/audit", icon:ShieldCheck }] : []),
         { name: "Payment Settings", href: "/admin/payment-settings", icon: CreditCard },
