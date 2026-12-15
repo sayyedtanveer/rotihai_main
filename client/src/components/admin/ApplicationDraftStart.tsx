@@ -64,7 +64,7 @@ export function ApplicationDraftStart({ kind, endpoint, invite, onCreated }: {
       <h2 id="draft-start" className="text-xl font-semibold">{kind === "partner" ? "Add New Partner" : "Add New Rider"}</h2>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{invite
         ? "Save the inactive record first. Then issue an invitation from its Readiness Passport."
-        : "Save the name and contact details to start an inactive application. The applicant supplies verification and documents after you invite them."}</p>
+        : "Save the name and contact details to start an inactive application. You can then enter details and upload documents with the applicant’s permission, or invite them to fill in the form themselves."}</p>
     </header>
     <form className="grid gap-5 p-5 sm:grid-cols-2 sm:p-7" onSubmit={submit}>
       <label className={field}>{kind === "partner" ? "Business name" : "Rider name"}

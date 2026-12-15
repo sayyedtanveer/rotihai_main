@@ -1,0 +1,158 @@
+import { useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { protectedProof, stepData } from "@shared/onboardingFields";
+import { Button } from "@/components/ui/button";
+import api from "@/lib/apiClient";
+import { hybridPolicyError } from "@/lib/adminHybridDelivery";
+import { Fields, fileContents, formData, label, titles, type Values } from "@/pages/onboarding/ApplicationFields";
+import { KitchenLocation } from "@/pages/onboarding/KitchenLocation";
+
+type IntakeStep = { requirement: string; revision: number | null; evidenceState: string | null };
+const fieldClass = "min-h-10 min-w-0 rounded-md border bg-background px-3 py-2";
+const evidenceTypes = ["application/pdf", "image/jpeg", "image/png"];
+
+export function AdminAssistedIntake({ endpoint, route, steps, canRead }: {
+  endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean;
+}) {
+  const [active, setActive] = useState("");
+  const available = steps.filter(step => Object.hasOwn(stepData, step.requirement) && step.requirement !== "verified_mobile");
+  const selected = available.find(step => step.requirement === active);
+  return <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-label="Assisted intake">
+    <div>
+      <h2 className="text-lg font-semibold">Enter details and upload documents</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Prepare this application with the applicant’s permission. After saving, send their invitation. They verify their mobile by OTP, review the details, accept the agreement and submit the application.</p>
+    </div>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+      <label className="grid gap-1 text-sm font-medium">Application section
+        <select value={active} onChange={event => setActive(event.target.value)} className={fieldClass}>
+          <option value="">Choose a section</option>
+          {available.map(step => <option key={step.requirement} value={step.requirement}>
+            {titles[step.requirement] ?? label(step.requirement)}{step.revision ? " · Saved" : ""}
+          </option>)}
+        </select>
+      </label>
+      {selected && <Button type="button" variant="outline" onClick={() => setActive("")}>Close section</Button>}
+    </div>
+    {selected && <IntakeStepForm key={active} endpoint={endpoint} route={route} step={selected} canRead={canRead} />}
+  </section>;
+}
+
+function IntakeStepForm({ endpoint, route, step, canRead }: {
+  endpoint: string; route: string; step: IntakeStep; canRead: boolean;
+}) {
+  const queries = useQueryClient();
+  const [values, setValues] = useState<Values>({});
+  const [file, setFile] = useState<File>();
+  const [fileVersion, setFileVersion] = useState(0);
+  const [authorized, setAuthorized] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [failure, setFailure] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [masked, setMasked] = useState<Record<string, string>>({});
+  // Keep the revision from when this form opened, even if readiness refreshes while typing.
+  const [revision, setRevision] = useState(step.revision ?? 0);
+  const rules = stepData[step.requirement];
+  const shape = rules instanceof z.ZodEffects ? rules.innerType() : rules;
+  const riderArea = step.requirement === "service_area";
+  const kitchen = step.requirement === "confirmed_kitchen";
+  const areas = useQuery({ queryKey: [route, "assisted", "service-areas"], enabled: riderArea, retry: false,
+    queryFn: async () => (await api.get<{ name: string; pincodes: string[] }[]>(route + "/assisted/service-areas")).data });
+  const pins = Array.isArray(values.pincodes) ? values.pincodes as string[] : [];
+
+  async function loadSaved() {
+    setBusy(true); setFailure(""); setErrors({});
+    try {
+      const { data } = await api.get<{ data: Values; revision: number }>(route + "/steps/" + step.requirement);
+      const next = { ...data.data };
+      const placeholders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(next)) {
+        if (typeof value === "string" && value.startsWith("••••")) {
+          placeholders[key] = value;
+          delete next[key];
+        }
+      }
+      setMasked(placeholders);
+      setValues(next);
+      setRevision(data.revision);
+      setNotice("Saved details loaded. Re-enter any masked fields before saving a revision.");
+    } catch (error) { setFailure(hybridPolicyError(error, "Could not load the saved details.")); }
+    finally { setBusy(false); }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!authorized || busy) return;
+    setFailure(""); setNotice(""); setErrors({});
+    const valid = rules.safeParse(formData(shape, values));
+    if (!valid.success) {
+      setErrors(Object.fromEntries(valid.error.issues.map(issue => [issue.path.join("."), issue.message])));
+      setFailure("Check the highlighted fields and try again.");
+      return;
+    }
+    if (protectedProof.has(step.requirement) && !file) {
+      setFailure("Choose the supporting document to save this section.");
+      return;
+    }
+    if (file && (!evidenceTypes.includes(file.type) || file.size > 2 * 1024 * 1024)) {
+      setFailure("Choose a PDF, JPEG or PNG up to 2 MB.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const evidence = file ? { mediaType: file.type, content: await fileContents(file) } : undefined;
+      const saved = await api.put<{ revision: number }>(route + "/assisted/steps/" + step.requirement, {
+        authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : {}),
+      });
+      setRevision(saved.data.revision); setValues({}); setMasked({}); setFile(undefined);
+      setFileVersion(version => version + 1); setAuthorized(false);
+      setNotice(evidence ? "Saved. The document is quarantined until an authorized operator clears its scan." : "Saved to the application.");
+      void queries.invalidateQueries({ queryKey: [endpoint] });
+    } catch (error) { setFailure(hybridPolicyError(error, "Could not save this section.")); }
+    finally { setBusy(false); }
+  }
+
+  if (!(shape instanceof z.ZodObject)) return null;
+  return <form onSubmit={submit} autoComplete="off" className="min-w-0 space-y-4 rounded-lg border p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-medium">{titles[step.requirement] ?? label(step.requirement)}</h3>
+      {canRead && step.revision && <Button type="button" variant="outline" size="sm" onClick={() => void loadSaved()} disabled={busy}>Load saved details</Button>}
+    </div>
+    <Fields schema={shape} value={values} update={setValues} errors={errors} masked={masked} fieldClass={fieldClass}
+      hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country"] : riderArea ? ["pincodes"] : []} />
+    {kitchen && <div className="rh-setup"><KitchenLocation assisted values={values}
+      patch={patch => setValues(existing => ({ ...existing, ...patch }))} /></div>}
+    {errors.confirmed && <p className="text-sm text-destructive">Confirm the exact pickup pin.</p>}
+    {riderArea && <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">Delivery PIN codes</legend>
+      {areas.isPending && <p role="status" className="text-sm">Loading active delivery areas…</p>}
+      {areas.isError && <Button type="button" variant="outline" onClick={() => void areas.refetch()}>Retry loading delivery areas</Button>}
+      {areas.data?.length === 0 && <p className="text-sm">No delivery PIN codes are currently configured.</p>}
+      {[...new Set(areas.data?.flatMap(area => area.pincodes))].map(pin => <label key={pin}
+        className="mr-2 inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm">
+        <input type="checkbox" checked={pins.includes(pin)} disabled={pins.length >= 25 && !pins.includes(pin)}
+          onChange={event => setValues({ ...values, pincodes: event.target.checked ? [...pins, pin] : pins.filter(value => value !== pin) })} />{pin}
+      </label>)}
+      {areas.data && pins.some(pin => !areas.data.some(area => area.pincodes.includes(pin))) &&
+        <Button type="button" variant="outline" onClick={() => setValues({ ...values,
+          pincodes: pins.filter(pin => areas.data.some(area => area.pincodes.includes(pin))) })}>Remove unavailable PIN codes</Button>}
+      {errors.pincodes && <p className="text-sm text-destructive">{errors.pincodes}</p>}
+    </fieldset>}
+    <label className="grid gap-1 text-sm font-medium">
+      {protectedProof.has(step.requirement) ? "Supporting document" : "Supporting document (optional)"}
+      <input key={fileVersion} className={fieldClass} type="file" accept={evidenceTypes.join(",")}
+        onChange={event => setFile(event.target.files?.[0])} aria-describedby="assisted-file-help" />
+      <span id="assisted-file-help" className="font-normal text-muted-foreground">
+        PDF, JPEG or PNG up to 2 MB. {step.evidenceState ? "Saving a new version keeps the previous evidence in the case history." : "Uploaded files require a scan before review."}
+      </span>
+    </label>
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" className="mt-1" checked={authorized} onChange={event => setAuthorized(event.target.checked)} />
+      The applicant authorized me to enter these details and attach any document selected here.
+    </label>
+    {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    <Button type="submit" disabled={!authorized || busy}>{busy ? "Working…" : "Save section"}</Button>
+  </form>;
+}

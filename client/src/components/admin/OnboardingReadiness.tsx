@@ -6,12 +6,14 @@ import api from "@/lib/apiClient";
 import { getApiUrl } from "@/lib/apiBase";
 import { hybridPolicyError } from "@/lib/adminHybridDelivery";
 import { OnboardingApprovalJourney, type ApprovalJourneyData } from "./OnboardingApprovalJourney";
+import { AdminAssistedIntake } from "./AdminAssistedIntake";
 
 type Step = {
   requirement: string; status: string; revision: number | null;
   evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
 };
 type Readiness = { ready: boolean; state: string; approvalState: string; steps: Step[];
+  assistedIntake?: { active: boolean; canEdit: boolean };
   revision?: number; approvalJourney?: ApprovalJourneyData;
   agreement?: {version: number; content_digest: string}; acceptedAt?: string | null;
   activationBlockers?: string[];
@@ -175,6 +177,8 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
   const canReference = allowed("review") || allowed("scan") || allowed("approve");
   return <div className="min-w-0 space-y-4">
     {approvalJourney}
+    {passport.assistedIntake?.canEdit && <AdminAssistedIntake endpoint={endpoint} route={route}
+      steps={passport.steps} canRead={allowed("read_evidence")} />}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="font-semibold">Readiness Passport</h2>
@@ -247,7 +251,7 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
       </div>}
       {canReference && referencePicker}
       {selectedStep.evidenceState === "quarantined" && <div className="space-y-2 rounded-lg border p-3">
-        <p className="text-sm">This upload is quarantined. Download it for authorized scanning, then attach the scan report and record the scan result before verifying the step.</p>
+        <p className="text-sm">This upload is quarantined. Download it for authorized scanning, then use the scan report to record its fingerprint and the scan result.</p>
         {allowed("scan") && ["clean", "rejected"].map(state => <Button variant="outline" disabled={command.isPending || hashing || !validDigest}
           key={state} onClick={() => command.mutate({
             suffix: "/evidence/" + selectedStep.evidenceId + "/decision", body: { state, scanReferenceDigest: digest },

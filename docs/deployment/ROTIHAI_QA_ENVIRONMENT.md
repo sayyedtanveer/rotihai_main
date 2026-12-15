@@ -6,6 +6,12 @@
 
 ## Status and Git
 
+### Admin-assisted Partner and Rider intake
+
+Open **Business Operations → Partner Applications** or **Rider Applications**, select an inactive draft, and use **Enter details and upload documents**. Save each applicable section, then use **Issue invitation** in Readiness Passport. The applicant verifies the mobile number on the case, reviews the saved details, accepts the effective agreement and submits the application.
+
+The existing **Create** capability controls assisted intake. The existing QA provider and onboarding settings still apply. A different Admin must approve after review. Each document enters the existing evidence quarantine and review flow. This change requires no additional database migration or hosting setting.
+
 Hosted QA uses the normal Express API and shared PostgreSQL pool, not a separate
 health-only process. The QA branch fails closed on Render if its QA marker is
 missing or if the approved database fails a read-only catalog check.

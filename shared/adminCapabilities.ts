@@ -92,6 +92,7 @@ export function routeCapability(method: string, path: string) {
       return undefined;
     }
     if (path.includes("/menu")) return read ? "onboarding.view" : "onboarding.moderate";
+    if (path.includes("/assisted/")) return "onboarding.create";
     if (path.includes("/steps/") || (read && path.includes("/evidence/"))) return "onboarding.view";
     if (read) return "onboarding.view";
     if (path.endsWith("/onboarding")) return "onboarding.create";

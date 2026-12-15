@@ -62,7 +62,7 @@ function mockRoutes(transaction, env, reviewAccess = true) {
   const scopedRequire = {
     "@shared/db": { db: { transaction }, sql: (parts, ...values) => ({ text: parts.join("?"), values }) },
     "./hostedQaPolicy": load("server/hostedQaPolicy.ts"),
-    "./businessReadiness": {},
+    "./businessReadiness": { hasAssistedIntake: async () => false },
     "./localQaOnboarding": {localQaState:async()=>null},
     "./adminAccessPolicy": {currentNamedAccess:async (_tx, actor, permission)=>{
       assert.equal(actor,"reviewer");

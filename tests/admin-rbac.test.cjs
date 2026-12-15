@@ -44,6 +44,8 @@ test("route controls separate publishing, account management, approval and execu
     ["POST", "/api/admin/business-operations/agreements/drafts/:id/approve", "agreements.approve"],
     ["POST", "/api/admin/business-operations/agreements/drafts/:id/publish", "agreements.publish"],
     ["POST", "/api/admin/business-operations/onboarding/:id/activation", "onboarding.approve"],
+    ["PUT", "/api/admin/business-operations/onboarding/:id/assisted/steps/legal_identity", "onboarding.create"],
+    ["GET", "/api/admin/business-operations/onboarding/:id/assisted/service-areas", "onboarding.create"],
     ["POST", "/api/admin/business-operations/onboarding/:id/review", "onboarding.review"],
     ["POST", "/api/admin/business-operations/onboarding/:id/actions", "onboarding.review"],
     ["POST", "/api/admin/business-operations/onboarding/:id/local-qa/review", "onboarding.review"],

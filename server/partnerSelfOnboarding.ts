@@ -42,6 +42,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Owner = { id: string; chef_id: string; case_id: string };
 type Challenge = {
   phone: string;
+  scope?: string;
   provider: Awaited<ReturnType<typeof sendCustomerOtp>>;
   expires: number;
   attempts: number;
@@ -135,15 +136,19 @@ function session(req: Request, res: Response, value: string, rider = false) {
   return res.json({ signedIn: true });
 }
 
-export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "rider" = "partner") {
-  if (!selfOnboardingEnabled(kind)) {
-    if(process.env.ROTIHAI_HOSTED_QA==="true" && !managedChoices()) {
-      const late=Router();
-      app.use(late);
-      onBusinessSetup(()=>registerPartnerSelfOnboarding(late as unknown as Express,kind));
-    }
-    return;
+type AssistedOtp = {
+  target: (req: Request) => Promise<{ phone: string; scope: string }>;
+  verified: (req: Request, phone: string, scope: string) => Promise<void>;
+};
+
+export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "rider" = "partner", assisted?: AssistedOtp) {
+  const selfService = selfOnboardingEnabled(kind);
+  if (!selfService && process.env.ROTIHAI_HOSTED_QA === "true" && !managedChoices()) {
+    const late = Router();
+    app.use(late);
+    onBusinessSetup(() => registerPartnerSelfOnboarding(late as unknown as Express, kind));
   }
+  if (!selfService && !assisted) return;
   const rider = kind === "rider";
   const path = applicationPath + (rider ? "/rider" : "");
   const requireSchema = rider ? requireRiderSchema : requireRegistrationSchema;
@@ -160,19 +165,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     limits.set(key, { count: item.count + 1, until: item.until });
   }
 
-  app.get(path + "/start", endpoint(async (_req, res) => {
-    if (!businessOn(rider?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
-    await requireSchema(db);
-    if (rider) return res.json({ categories: [] });
-    const { rows } = await db.execute(sql`SELECT id,name FROM public.categories ORDER BY display_order,name LIMIT 50`);
-    return res.json({ categories: rows });
-  }));
-
-  app.post(path + "/otp/send", endpoint(async (req, res) => {
-    if (!businessOn(rider?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
-    limit("send:" + req.ip, 8);
-    await requireSchema(db);
-    const phone = normalizeCustomerPhone(req.body?.phone);
+  async function send(req: Request, phone: string, scope?: string) {
     if (rider || process.env.ROTIHAI_DEV_STATIC_OTP_ENABLED === "true") limit("resend:" + phone, 1, 30_000);
     limit("send-phone:" + phone, 3);
     const now = Date.now();
@@ -180,15 +173,15 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     if (challenges.size >= 1024) throw new OtpError(429, "Please wait and try again.");
     const id = token();
     const provider = await sendCustomerOtp(phone, loopback(req), kind);
-    challenges.set(id, { phone, provider, expires: Date.now() + codeWindow, verified: false, pending: false, attempts: 0 });
-    return res.json({ challenge: id, expiresIn: codeWindow / 1000 });
-  }));
+    challenges.set(id, { phone, scope, provider, expires: Date.now() + codeWindow, verified: false, pending: false, attempts: 0 });
+    return { challenge: id, expiresIn: codeWindow / 1000 };
+  }
 
-  app.post(path + "/otp/verify", endpoint(async (req, res) => {
-    limit("verify:" + req.ip, 20);
+  async function verify(req: Request, complete: (item: Challenge) => Promise<unknown>, target?: { phone: string; scope: string }) {
     const key = tokenInput.parse(req.body?.challenge);
     const item = challenges.get(key);
-    if (!item || item.expires <= Date.now() || item.attempts >= 5 || item.pending || item.verified) {
+    if (!item || item.scope !== target?.scope || (target && item.phone !== target.phone) ||
+        item.expires <= Date.now() || item.attempts >= 5 || item.pending || item.verified) {
       throw new OtpError(400, "Request a fresh verification code.");
     }
     item.attempts++;
@@ -196,13 +189,51 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     try {
       await checkCustomerOtp(item.phone, req.body?.code, item.provider, loopback(req), kind);
       if (item.expires <= Date.now()) throw new OtpError(400, "Request a fresh verification code.");
-      const proof = token();
+      const result = await complete(item);
       challenges.delete(key);
-      challenges.set(proof, { ...item, pending: false, verified: true, expires: Date.now() + requestWindow });
-      return res.json({ proof });
+      return result;
     } finally {
       item.pending = false;
     }
+  }
+
+  if (assisted) {
+    app.post(path + "/assisted/otp/send", endpoint(async (req, res) => {
+      limit("send:" + req.ip, 8);
+      const { phone, scope } = await assisted.target(req);
+      return res.json(await send(req, phone, scope));
+    }));
+    app.post(path + "/assisted/otp/verify", endpoint(async (req, res) => {
+      limit("verify:" + req.ip, 20);
+      const target = await assisted.target(req);
+      return res.json(await verify(req, async item => {
+        await assisted.verified(req, item.phone, item.scope!);
+        return { verified: true };
+      }, target));
+    }));
+  }
+
+  if (!selfService) return;
+  app.get(path + "/start", endpoint(async (_req, res) => {
+    if (!businessOn(rider ? "riderJoin" : "partnerJoin")) throw new OtpError(403, "New registrations are paused.");
+    await requireSchema(db);
+    if (rider) return res.json({ categories: [] });
+    const { rows } = await db.execute(sql`SELECT id,name FROM public.categories ORDER BY display_order,name LIMIT 50`);
+    return res.json({ categories: rows });
+  }));
+  app.post(path + "/otp/send", endpoint(async (req, res) => {
+    if (!businessOn(rider ? "riderJoin" : "partnerJoin")) throw new OtpError(403, "New registrations are paused.");
+    limit("send:" + req.ip, 8);
+    await requireSchema(db);
+    return res.json(await send(req, normalizeCustomerPhone(req.body?.phone)));
+  }));
+  app.post(path + "/otp/verify", endpoint(async (req, res) => {
+    limit("verify:" + req.ip, 20);
+    return res.json(await verify(req, async item => {
+      const proof = token();
+      challenges.set(proof, { ...item, pending: false, verified: true, expires: Date.now() + requestWindow });
+      return { proof };
+    }));
   }));
 
   if (rider) {

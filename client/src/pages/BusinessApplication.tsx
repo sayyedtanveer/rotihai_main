@@ -5,10 +5,11 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { getApiUrl } from "@/lib/apiBase";
 import { protectedProof, stepData } from "@shared/onboardingFields";
+import { Fields, fileContents, formData, label, titles, type Values } from "./onboarding/ApplicationFields";
 import { ApplicantStart } from "./onboarding/ApplicantStart";
 import { KitchenLocation } from "./onboarding/KitchenLocation";
 import { PartnerMenuDrafts } from "./onboarding/PartnerMenuDrafts";
-import { applicationPlaceholders, referencePlaceholders, riderReferenceCopy, stepHindi, wizardCopy, type Locale } from "./onboarding/strings";
+import { referencePlaceholders, riderReferenceCopy, stepHindi, wizardCopy, type Locale } from "./onboarding/strings";
 import { ArrowLeft, ArrowRight, Bike, Camera, CheckCircle2, ChefHat, ChevronRight, ClipboardCheck, CloudOff, Clock3, FileUp, Languages, LoaderCircle, LockKeyhole, MapPin, Utensils, Wallet } from "lucide-react";
 import "./onboarding/partner-onboarding.css";
 
@@ -25,12 +26,13 @@ function nearbyAreas(areas: DeliveryArea[], position?: GeolocationCoordinates) {
   };
   return [...areas].sort((a, b) => distance(a) - distance(b));
 }
-type Values = Record<string, unknown>;
 type Step = { requirement: string; status: string; evidenceState: string | null; revision?: number; verifiedByOtp?: boolean };
 type Application = {
   caseId?: string;
   kind: "partner" | "rider"; state: string; approvalState: string; ready: boolean;
   steps: Step[]; acceptedAt: string | null; canAcceptAgreement?: boolean;
+  intakeOtpRequired?: boolean;
+  assisted?: boolean;
   agreement?: { id: string; terms: string; version: number; content_digest: string; effective_from?: string };
   localQa?: { enabled: boolean; enrolled: boolean; steps?: string[]; missing?: string[]; phase?: string };
   timeline?: { event: string; created_at: string }[];
@@ -41,37 +43,12 @@ type Application = {
   suggestedProfile?: { publicName: string; email: string } | null;
 };
 const path = "/api/business-operations/application";
-
-const label = (value: string) => {
-  const words = value.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
 const applicantStatuses: Record<string, string> = {
   submitted: "Application submitted", resubmitted: "Application resubmitted", start_review: "Review started",
   request_correction: "Correction requested", reject: "Application rejected",
   application_approved: "Approved, awaiting activation", application_active: "Activated", application_suspended: "Suspended",
 };
-const fieldStyle = "rh-control";
 const needsAttention = (status: string) => ["missing", "correction_required", "rejected", "mismatch"].includes(status);
-const titles: Record<string, string> = {
-  legal_identity: "Legal identity", verified_mobile: "Verified mobile number", business_profile: "Business profile",
-  confirmed_kitchen: "Business and kitchen addresses", fssai_standing: "FSSAI registration or licence", tax_profile: "Tax status",
-  permissions_review: "Required permissions", food_safety: "Food safety", menu_readiness: "Menu, hours and preparation",
-  delivery_configuration: "Delivery and commercial terms", bank_beneficiary: "Bank and settlement details",
-  age_eligibility: "Age eligibility", service_area: "Delivery service area", rider_safety: "Food and road safety",
-  tax_and_benefits_review: "Tax and benefits", agreement: "Review and accept agreement",
-};
-const fieldNames: Record<string, string> = {
-  beneficiary: "Bank account holder name", account: "Bank account number",
-  ifsc: "IFSC code", building: "Building or house number", street: "Street or colony", area: "Locality or area", pincode: "PIN code",
-  publicName: "Kitchen name customers will see", dateOfBirth: "Date of birth", officialReference: "Reference on your document",
-  declaredStanding: "Current licence or registration status", foodPayoutBasis: "How you are paid for food",
-  preparationMinutes: "Time to prepare an order (minutes)", dailyCapacity: "Orders you can prepare in a day",
-  cancellationAndRefundTerms: "Cancellation and refund terms", pickupInstructions: "How riders can find your entrance",
-  preorder: "Lunch and dinner pre-orders (optional)", lunchEnabled: "Take lunch pre-orders", dinnerEnabled: "Take dinner pre-orders",
-  lunchMinNoticeHours: "Notice needed for lunch (hours)", dinnerMinNoticeHours: "Notice needed for dinner (hours)",
-  nextDayPreorderOpensAt: "Time tomorrow’s orders open",
-};
 const partnerOrder = ["legal_identity", "verified_mobile", "business_profile", "confirmed_kitchen", "fssai_standing", "tax_profile",
   "permissions_review", "food_safety", "menu_readiness", "delivery_configuration", "bank_beneficiary", "agreement"];
 const riderOrder = ["legal_identity", "verified_mobile", "age_eligibility", "service_area", "emergency_contact", "driving_licence",
@@ -87,73 +64,6 @@ const stepHelp: Record<string, [string, string]> = {
   menu_readiness: ["Tell us when you cook and how many orders you can prepare.", "Batayein aap kab khana banate hain aur kitne orders taiyaar kar sakte hain."],
   agreement: ["Read the current terms before you accept.", "Sweekar karne se pehle shartein padhein."],
 };
-
-function Fields({ schema, value, update, masked, errors, prefix = "", hidden = [], referenceGuide, referencePlaceholder }: {
-  schema: z.ZodObject<z.ZodRawShape>; value: Values; update: (value: Values) => void;
-  masked?: Record<string, string>; errors?: Record<string, string>; prefix?: string; hidden?: string[];
-  referenceGuide?: { label: string; help: string };
-  referencePlaceholder?: string;
-}) {
-  return <div className="grid gap-4 sm:grid-cols-2">
-    {Object.entries(schema.shape).filter(([key]) => !hidden.includes(key)).map(([key, original]) => {
-      const optional = original instanceof z.ZodOptional;
-      const field = optional ? original.unwrap() : original;
-      const changed = (next: unknown) => update({ ...value, [key]: next });
-      if (field instanceof z.ZodObject) {
-        return <fieldset key={key} className="min-w-0 space-y-3 rounded-xl border border-[#eedbd1] p-3 sm:col-span-2">
-          <legend className="px-1 font-medium">{fieldNames[key] ?? label(key)}</legend>
-          <Fields schema={field} value={(value[key] as Values | undefined) ?? {}} update={changed}
-            prefix={prefix + key + "."} errors={errors} />
-        </fieldset>;
-      }
-      if (field instanceof z.ZodLiteral) {
-        return <label key={key} className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" checked={value[key] === true} onChange={event => changed(event.target.checked)} />
-          {fieldNames[key] ?? label(key)}
-        </label>;
-      }
-      const error = errors?.[prefix + key];
-      const errorId = "field-" + prefix + key + "-error";
-      const guide = key === "reference" ? referenceGuide : undefined;
-      const helpId = "field-" + prefix + key + "-help";
-      const describedBy = [guide && helpId, error && errorId].filter(Boolean).join(" ") || undefined;
-      return <label key={key} className="grid gap-1 text-sm">
-        {guide?.label ?? fieldNames[key] ?? label(key)}{optional && <span className="text-muted-foreground">Optional</span>}
-        {field instanceof z.ZodEnum || field instanceof z.ZodBoolean ?
-          <select className={fieldStyle} value={value[key] === undefined ? "" : String(value[key])}
-            aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
-            onChange={event => changed(event.target.value === "" ? undefined :
-              field instanceof z.ZodBoolean ? event.target.value === "true" : event.target.value)}>
-            <option value="">Choose an option</option>
-            {field instanceof z.ZodBoolean ? <><option value="true">Yes</option><option value="false">No</option></> :
-              field.options.map((option: string) => <option key={option} value={option}>{label(option)}</option>)}
-          </select> :
-          <input className={fieldStyle} autoComplete="off" autoCapitalize={key === "ifsc" ? "characters" : undefined} placeholder={masked?.[key] ?? (key === "reference" ? referencePlaceholder : undefined) ?? applicationPlaceholders[key]}
-            inputMode={["account", "mobile", "pincode", "number"].includes(key) ? "numeric" : undefined}
-            aria-invalid={!!error} aria-label={guide?.label} aria-describedby={describedBy}
-            type={field instanceof z.ZodNumber ? "number" : key === "dateOfBirth" ? "date" : key === "nextDayPreorderOpensAt" ? "time" : "text"}
-            step={field instanceof z.ZodNumber ? "any" : undefined}
-            value={String(value[key] ?? "")}
-            onChange={event => changed(event.target.value === "" ? undefined :
-              field instanceof z.ZodNumber ? Number(event.target.value) :
-                key === "ifsc" ? event.target.value.toUpperCase() : event.target.value)} />}
-        {guide && <span id={helpId} className="rh-muted text-xs leading-relaxed">{guide.help}</span>}
-        {field instanceof z.ZodArray && <span className="text-muted-foreground">Separate entries with commas.</span>}
-        {error && <span id={errorId} className="text-destructive">{error}</span>}
-      </label>;
-    })}
-  </div>;
-}
-
-function formData(schema: z.ZodObject<z.ZodRawShape>, values: Values): Values {
-  return Object.fromEntries(Object.entries(values).map(([key, value]) => {
-    const original = schema.shape[key];
-    const field = original instanceof z.ZodOptional ? original.unwrap() : original;
-    if (field instanceof z.ZodArray && typeof value === "string") return [key, value.split(",").map(v => v.trim()).filter(Boolean)];
-    if (field instanceof z.ZodObject && value) return [key, formData(field, value as Values)];
-    return [key, value];
-  }));
-}
 
 const evidenceLimit = 2 * 1024 * 1024;
 const riderPhotoLimit = 20 * 1024 * 1024;
@@ -175,15 +85,6 @@ async function documentPhoto(file: File) {
     if (!jpeg || jpeg.size > evidenceLimit) throw new Error("This photo is too large. Choose a smaller photo or PDF.");
     return new File([jpeg], "document-photo.jpg", { type: "image/jpeg" });
   } finally { image.close(); }
-}
-
-function fileContents(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener("load", () => resolve(String(reader.result).split(",")[1]));
-    reader.addEventListener("error", () => reject(new Error("The document could not be read.")));
-    reader.readAsDataURL(file);
-  });
 }
 
 class ApplicationError extends Error {
@@ -212,6 +113,43 @@ const initialToken = () => {
   const value = typeof window === "undefined" ? "" : window.location.hash.slice(1);
   return /^[0-9a-f]{64}$/.test(value) ? value : "";
 };
+
+function AssistedMobileVerification({ kind, send, verified }: {
+  kind: Application["kind"];
+  send: <T>(suffix: string, method: string, body?: unknown) => Promise<T>;
+  verified: () => void;
+}) {
+  const [challenge, setChallenge] = useState("");
+  const [code, setCode] = useState("");
+  const prefix = (kind === "rider" ? "/rider" : "") + "/assisted/otp";
+  const requestCode = useMutation({
+    mutationFn: () => send<{ challenge: string }>(prefix + "/send", "POST"),
+    onSuccess: data => { setChallenge(data.challenge); setCode(""); },
+  });
+  const verify = useMutation({
+    mutationFn: () => send(prefix + "/verify", "POST", { challenge, code }),
+    onSuccess: () => { setCode(""); verified(); },
+  });
+  const failure = verify.error ?? requestCode.error;
+  const busy = requestCode.isPending || verify.isPending;
+  return <section className="rh-card mx-auto max-w-lg space-y-4 p-5">
+    <h2 className="rh-heading text-xl">Verify your mobile number</h2>
+    <p className="text-sm">RotiHai prepared this application with your permission. We’ll send an OTP to the mobile number on the application. Verify it to review the saved details and read the agreement.</p>
+    <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (!busy && /^\d{6}$/.test(code)) verify.mutate(); }}>
+      {challenge && <label className="grid gap-1 text-sm font-medium">Verification code
+        <input className="rh-control" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+          inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+      </label>}
+      <div className="flex flex-wrap gap-2">
+        {challenge && <Button type="submit" className="rh-primary" disabled={busy || code.length !== 6}>Verify code</Button>}
+        <Button type="button" variant={challenge ? "outline" : "default"} disabled={busy} onClick={() => { verify.reset(); requestCode.mutate(); }}>
+          {requestCode.isPending ? "Sending…" : challenge ? "Send a new code" : "Send verification code"}
+        </Button>
+      </div>
+    </form>
+    {failure && <p role="alert" className="rh-alert p-3 text-sm">{failure.message}</p>}
+  </section>;
+}
 
 export default function BusinessApplication() {
   const registrationOptions = useRegistration();
@@ -516,7 +454,10 @@ export default function BusinessApplication() {
       </div>
       <h1 className="rh-heading mt-2.5 text-[clamp(1.8rem,5vw,3.15rem)]">{label(record.kind)} application</h1>
       <p className="mt-2 font-semibold">{record.approvalState === "active" ? "Activated" : record.approvalState === "suspended" ? "Suspended" : record.state === "needs_correction" ? "Needs correction" : record.state === "rejected" ? "Application closed" : record.approvalState === "approved" ? "Approved · awaiting activation" : editable ? "Draft" : "Pending review"}</p>
-      <p className="rh-hero-detail mt-1.5 max-w-xl text-sm leading-relaxed">{editable ? "Complete your checklist and send it for review when you’re ready." : "Follow your review and see your next steps."}</p>
+      <p className="rh-hero-detail mt-1.5 max-w-xl text-sm leading-relaxed">{editable
+        ? record.assisted ? "Review the details RotiHai helped prepare, complete any missing sections and submit when you’re ready."
+          : "Complete your checklist and send it for review when you’re ready."
+        : "Follow your review and see your next steps."}</p>
     </header>}
     {record?.localQa?.enrolled && <section className="rh-soft-card space-y-1 p-4" aria-label="Local QA status">
       <p className="text-sm font-bold">LOCAL QA / NOT PRODUCTION VERIFIED</p>
@@ -553,7 +494,9 @@ export default function BusinessApplication() {
         </li>)}
       </ol>
     </details>}
-    {record && <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]">
+    {record?.intakeOtpRequired && !sessionExpired && <AssistedMobileVerification key={record.caseId} kind={record.kind}
+      send={authenticatedRequest} verified={() => void application.refetch()} />}
+    {record && !record.intakeOtpRequired && <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]">
       <section className="rh-card space-y-2.5 p-4 sm:p-5" aria-label="Readiness Passport">
         <div className="flex items-start justify-between gap-2">
           <div><h2 className="text-base font-bold">{words.progress}</h2>
@@ -620,7 +563,7 @@ export default function BusinessApplication() {
         {hydrating && <p role="status" className="text-sm">Restoring your saved details…</p>}
         {["correction_required","rejected","mismatch"].includes(record.steps.find(step => step.requirement === active)?.status ?? "") &&
           <p role="status" className="text-sm text-destructive">Compare this section against the original evidence, correct the details and save a new version.</p>}
-        {activeStep?.verifiedByOtp ? <div className="space-y-3"><p className="flex items-center gap-2"><CheckCircle2 size={18} /> Your number was verified when you registered.</p>
+        {activeStep?.verifiedByOtp ? <div className="space-y-3"><p className="flex items-center gap-2"><CheckCircle2 size={18} /> Your mobile number is verified by OTP.</p>
           {next && <Button className="min-h-11" onClick={() => changeStep(next.requirement)}>{words.next}</Button>}</div>
         : active === "agreement" ? agreementPanel
         : active === "legal_identity" && record.localQa?.enrolled ? <div className="space-y-2">

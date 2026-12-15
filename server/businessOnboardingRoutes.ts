@@ -11,7 +11,7 @@ import { hashPassword } from "./deliveryAuth";
 import { hybridDeliveryOn, validateNewChefType } from "./adminHybridDelivery";
 import { HybridPolicyError } from "@shared/hybridDeliveryPolicy";
 import { invalidateCachePrefix } from "./cache";
-import { hasDecisionPermission, onboardingActivationBlockers, onboardingDecisionContext, passport, type Case } from "./businessReadiness";
+import { hasAssistedIntake, hasDecisionPermission, onboardingActivationBlockers, onboardingDecisionContext, passport, type Case } from "./businessReadiness";
 import { localQaEvidenceRequest, localQaInstalled, localQaState } from "./localQaOnboarding";
 
 import { currentNamedAccess } from "./adminAccessPolicy";
@@ -189,8 +189,9 @@ export function registerBusinessOnboardingRoutes(app: Express) {
           (!qa || localQaEvidenceRequest(req) && qa.phase !== "local_qa_activate") &&
           record.approval_state !== "approved" && record.approval_state !== "active";
         const qaPhase = qa && record.state === "under_review" ? (await passport(tx, record as unknown as Case)).localQa?.phase : undefined;
+        const assisted = await hasAssistedIntake(tx, String(record.id));
         return { case: { ...record, localQa: Boolean(qa), qaPhase }, history,
-          availableActions: canReview ? availableDraftActions(record.state as DraftState) : [] };
+          availableActions: canReview ? availableDraftActions(record.state as DraftState).filter(action => !assisted || action !== "submit") : [] };
       });
       res.set("Cache-Control", "no-store");
       return res.json(data);
@@ -330,6 +331,9 @@ export function registerBusinessOnboardingRoutes(app: Express) {
         }
 
         if (qa?.phase === "local_qa_activate") throw new DraftError(409, "This QA acceptance is complete.");
+        if (action === "submit" && await hasAssistedIntake(tx, String(record.id))) {
+          throw new DraftError(409, "The applicant must verify their mobile, accept the current agreement and submit this application.");
+        }
         if (record.approval_state === "active" || record.approval_state === "approved") {
           throw new DraftError(409, "Suspend the current approval before reopening this application.");
         }

@@ -78,6 +78,7 @@ declare module 'http' {
   }
 }
 app.use('/api/business-operations/application/steps', express.json({ limit: '3mb' }));
+app.use('/api/admin/business-operations/onboarding/:id/assisted/steps', express.json({ limit: '3mb' }));
 app.use('/api/business-operations/application/menu', express.json({ limit: '3mb' }));
 app.use(express.json({
   verify: (req: Request, _res: Response, buf: Buffer) => {

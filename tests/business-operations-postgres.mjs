@@ -20,6 +20,7 @@ const gstPhonePort = Number(process.env.ROTIHAI_GST_DEVICE_PORT ?? 55173);
 if (gstPhone) assert.ok([55173,55174].includes(gstPhonePort), "Use a dedicated loopback GST fixture port.");
 const gstBuiltInPdf = gstBilling && process.argv.includes("--gst-built-in-pdf");
 const approvalJourney = process.argv.includes("--approval-journey");
+const assistedIntake = process.argv.includes("--assisted-onboarding");
 const agreementLifecycle = approvalJourney || process.argv.includes("--agreement-lifecycle");
 const phonePilot = process.argv.includes("--shared-dev-otp") && process.argv.includes("--phone-pilot");
 const phonePort = phonePilot ? Number(process.env.ROTIHAI_USB_PILOT_PORT ?? 5173) : 0;
@@ -103,6 +104,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       "VALUES ('fixture-chef','Local fixture Chef','Fixture menu','','4.9',0,'fixture-category','home','Private fixture pickup','Area','Mumbai',ARRAY['400001'],false)");
     await client.query("INSERT INTO business_operations_permissions(admin_id,permission) SELECT 'ops-super',unnest(ARRAY['invite','scan','read_evidence','review','approve'])");
     await client.query("INSERT INTO business_operations_permissions(admin_id,permission) VALUES ('ops-checker','approve'),('ops-checker','retention')");
+    if (assistedIntake) await client.query("INSERT INTO business_operations_permissions(admin_id,permission) SELECT 'ops-manager',unnest(ARRAY['scan','review'])");
     await client.query("INSERT INTO business_finance_permissions(admin_id,permission) SELECT 'ops-super',unnest(ARRAY['tax_prepare','tax_approve','invoice_prepare','invoice_issue','invoice_read','settlement_prepare','settlement_approve','payout_run_approve'])");
     await client.query("INSERT INTO business_finance_permissions(admin_id,permission) SELECT 'ops-checker',unnest(ARRAY['tax_approve','invoice_issue','settlement_approve','payout_run_approve'])");
     await client.query("INSERT INTO business_payout_permissions(admin_id,permission) VALUES ('ops-super','maker'),('ops-super','post'),('ops-checker','checker')");
@@ -133,7 +135,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       "('27ABCDE1234F1Z5',$1,'TEST','fixture only')",[fiscal]);
   }
   const imagePort = selfOnboarding ? await freeLoopbackPort() : 0;
-  if (selfOnboarding || riderOnboarding) {
+  if (selfOnboarding || riderOnboarding || assistedIntake) {
     await client.query("INSERT INTO delivery_areas(id,name,pincodes,is_active) VALUES ('self-area','Fixture Area',ARRAY['400001'],true)");
   }
   if (selfOnboarding) {
@@ -142,7 +144,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
     await client.query(await readFile("docs/partner-onboarding/PARTNER_ONBOARDING_POSTFLIGHT.sql", "utf8"));
   }
   const isolation = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    /^(?:path|pathext|systemroot|windir|temp|tmp|localappdata|programfiles(?:\(x86\))?|userprofile|home|comspec|rotihai_web_test_build|rotihai_web_test_screenshots)$/i.test(key)));
+    /^(?:path|pathext|systemroot|windir|temp|tmp|localappdata|programfiles(?:\(x86\))?|userprofile|home|comspec|rotihai_web_test_build|rotihai_web_test_screenshots|rotihai_ops_playwright_module)$/i.test(key)));
   assert.ok(isolation.ROTIHAI_WEB_TEST_BUILD, "Build the isolated Admin bundle before using --http.");
   const databaseUrl = "postgres://" + user + ":" + password + "@127.0.0.1:" + port + "/" + database;
   const mockWebhookSecret = randomBytes(40).toString("hex");
@@ -153,6 +155,10 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       DATABASE_URL: databaseUrl,
       JWT_SECRET: jwtSecret, ROTIHAI_ONBOARDING_EVIDENCE_KEY: randomBytes(32).toString("base64"),
       ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED: "true", ROTIHAI_BUSINESS_ONBOARDING_ENABLED: "true",
+      ...(assistedIntake ? {
+        ROTIHAI_PARTNER_OTP_PROVIDER: "mock", ROTIHAI_PARTNER_OTP_MOCK_CODE: "482627", ROTIHAI_PARTNER_OTP_MOCK_PHONES: "9000000008",
+        ROTIHAI_RIDER_OTP_PROVIDER: "mock", ROTIHAI_RIDER_OTP_MOCK_CODE: "362951", ROTIHAI_RIDER_OTP_MOCK_PHONES: "9000000016",
+      } : {}),
       ...(selfOnboarding ? {
         ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED: "true", ROTIHAI_PARTNER_OTP_PROVIDER: "mock",
         ROTIHAI_PARTNER_OTP_MOCK_CODE: "482627", ROTIHAI_PARTNER_OTP_MOCK_PHONES: "9000000008,9000000009",
@@ -227,7 +233,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       }
       return;
     }
-    const scenarios = gstBilling ? ["tests/gst-billing-live.cjs"] : approvalJourney ? ["tests/onboarding-approval-journey-live.cjs"] : agreementLifecycle ? ["tests/onboarding-agreement-lifecycle-live.cjs"] : sharedOtp ? ["tests/shared-dev-otp-live.cjs", "tests/partner-self-onboarding-live.cjs", "tests/rider-self-onboarding-live.cjs"]
+    const scenarios = assistedIntake ? ["tests/assisted-onboarding-live.cjs"] : gstBilling ? ["tests/gst-billing-live.cjs"] : approvalJourney ? ["tests/onboarding-approval-journey-live.cjs"] : agreementLifecycle ? ["tests/onboarding-agreement-lifecycle-live.cjs"] : sharedOtp ? ["tests/shared-dev-otp-live.cjs", "tests/partner-self-onboarding-live.cjs", "tests/rider-self-onboarding-live.cjs"]
       : [riderOnboarding ? "tests/rider-self-onboarding-live.cjs" : selfOnboarding ? "tests/partner-self-onboarding-live.cjs"
       : pricing ? "tests/global-delivery-pricing-live.cjs" : "tests/business-operations-live.cjs"];
     const failures = [];
@@ -286,7 +292,7 @@ try {
   }
   console.log("PASS ordered SQL, including read-only preflight, inventory, seeds and postflight");
 
-  if (!agreementLifecycle && !gstBilling) {
+  if (!agreementLifecycle && !gstBilling && !assistedIntake) {
   const verification = (await main.query("SELECT is_active,onboarding_required FROM public.chefs WHERE id='legacy-chef'")).rows[0];
   assert.deepEqual(verification, { is_active: true, onboarding_required: false });
   await main.query("INSERT INTO public.chefs(id,category_id) VALUES ('new-chef','fixture-category')");
@@ -526,7 +532,7 @@ try {
 
   }
 
-  if (process.argv.includes("--combined") || agreementLifecycle || gstBilling) {
+  if (process.argv.includes("--combined") || agreementLifecycle || gstBilling || assistedIntake) {
     const schema = spawnSync(process.execPath, ["node_modules/drizzle-kit/bin.cjs", "export", "--dialect", "postgresql",
       "--schema", "./shared/schema.ts"], { encoding: "utf8", timeout: 90000, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
     assert.equal(schema.status, 0, schema.error?.message || schema.stderr || "Schema export failed");
@@ -575,7 +581,7 @@ try {
     } else if (process.argv.includes("--http")) {
       const loginPassword=randomBytes(24).toString("base64url");
       const passwordHash=await bcrypt.hash(loginPassword, 10);
-      if (process.argv.includes("--self-onboarding") || process.argv.includes("--rider-onboarding") || process.argv.includes("--shared-dev-otp")) {
+      if (assistedIntake || process.argv.includes("--self-onboarding") || process.argv.includes("--rider-onboarding") || process.argv.includes("--shared-dev-otp")) {
         await combined.query(await readFile("migrations/20261123_offer_redemptions.sql", "utf8"));
         if (process.argv.includes("--phone-pilot")) {
           await combined.query(await readFile("migrations/20261124_01_chef_preparation.sql", "utf8"));

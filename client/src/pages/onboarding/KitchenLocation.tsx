@@ -8,10 +8,11 @@ const MapPreview = lazy(() => import("@/components/MapPreview"));
 const centre = { latitude: 19.0728, longitude: 72.8826 };
 type Source = "map_pin" | "gps" | "exact_address";
 
-export function KitchenLocation({ values, patch, supported }: {
+export function KitchenLocation({ values, patch, supported, assisted = false }: {
   values: Record<string, unknown>;
   patch: (data: Record<string, unknown>) => void;
   supported?: boolean | null;
+  assisted?: boolean;
 }) {
   const [map, showMap] = useState(false);
   const [status, setStatus] = useState<MapStatus>("loading");
@@ -65,11 +66,11 @@ export function KitchenLocation({ values, patch, supported }: {
     <div className="flex items-start gap-3">
       <span className="rh-icon-tile bg-white"><MapPin size={20} aria-hidden="true" /></span>
       <div><h3 className="font-bold">Pin your pickup entrance</h3>
-        <p className="rh-muted mt-1 text-sm">Choose exactly where a rider should meet you.</p></div>
+        <p className="rh-muted mt-1 text-sm">{assisted ? "Use the kitchen’s actual pickup point, confirmed by the applicant." : "Choose exactly where a rider should meet you."}</p></div>
     </div>
     <div className="grid gap-2 sm:flex sm:flex-wrap">
-      <Button type="button" className="rh-primary justify-start" disabled={busy} onClick={locate}><LocateFixed size={17} aria-hidden="true" />Use current GPS</Button>
-      <Button type="button" variant="outline" className="rh-secondary justify-start" disabled={busy} onClick={() => void search()}><Search size={16} aria-hidden="true" />Find my address</Button>
+      {!assisted && <Button type="button" className="rh-primary justify-start" disabled={busy} onClick={locate}><LocateFixed size={17} aria-hidden="true" />Use current GPS</Button>}
+      <Button type="button" variant="outline" className="rh-secondary justify-start" disabled={busy} onClick={() => void search()}><Search size={16} aria-hidden="true" />{assisted ? "Find kitchen address" : "Find my address"}</Button>
       {!map && <Button type="button" variant="ghost" className="rh-text-button justify-start" onClick={() => showMap(true)}><MapPin size={16} aria-hidden="true" />Place pin manually</Button>}
     </div>
     {busy && <p role="status" className="text-sm">Finding your location…</p>}
