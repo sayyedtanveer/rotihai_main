@@ -1,3 +1,5 @@
+import { managedChoices, businessOn, onBusinessSetup } from "./businessSwitchState";
+import { Router } from "express";
 import { hostedFeatures, pilotRuntime, onboardingRuntimeEnabled } from "./hostedQaPolicy";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
@@ -49,9 +51,9 @@ type Challenge = {
 
 export function selfOnboardingEnabled(kind: "partner" | "rider" = "partner") {
   return pilotRuntime() && onboardingRuntimeEnabled(process.env) &&
-    (kind === "rider" ? process.env.ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED : process.env.ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED) === "true" &&
+    (managedChoices() || ((kind === "rider" ? process.env.ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED : process.env.ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED) === "true" &&
     process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true" &&
-    process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
+    process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true")) &&
     /^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "") &&
     (process.env.JWT_SECRET?.trim().length ?? 0) >= 32;
 }
@@ -61,6 +63,9 @@ export function applicationOriginAllowed(req: Request) {
   if (!origin) return true;
   try {
     const candidate = new URL(origin);
+    const configuredOrigin=(req.path.includes("/rider/") || req.query.kind==="rider") ? process.env.ROTIHAI_RIDER_APPLICATION_ORIGIN : process.env.ROTIHAI_PARTNER_APPLICATION_ORIGIN;
+    if(!configuredOrigin && managedChoices() && hostedFeatures() &&
+        process.env.ROTIHAI_QA_FRONTEND_ORIGINS?.split(",").map(v=>v.trim()).includes(candidate.origin)) return true;
     return candidate.origin === (req.path.includes("/rider/") || req.query.kind === "rider" ? process.env.ROTIHAI_RIDER_APPLICATION_ORIGIN : process.env.ROTIHAI_PARTNER_APPLICATION_ORIGIN) ||
       candidate.host === req.get("Host") && ["http:", "https:"].includes(candidate.protocol);
   } catch { return false; }
@@ -131,7 +136,14 @@ function session(req: Request, res: Response, value: string, rider = false) {
 }
 
 export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "rider" = "partner") {
-  if (!selfOnboardingEnabled(kind)) return;
+  if (!selfOnboardingEnabled(kind)) {
+    if(process.env.ROTIHAI_HOSTED_QA==="true" && !managedChoices()) {
+      const late=Router();
+      app.use(late);
+      onBusinessSetup(()=>registerPartnerSelfOnboarding(late as unknown as Express,kind));
+    }
+    return;
+  }
   const rider = kind === "rider";
   const path = applicationPath + (rider ? "/rider" : "");
   const requireSchema = rider ? requireRiderSchema : requireRegistrationSchema;
@@ -149,6 +161,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   }
 
   app.get(path + "/start", endpoint(async (_req, res) => {
+    if (!businessOn(rider?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
     await requireSchema(db);
     if (rider) return res.json({ categories: [] });
     const { rows } = await db.execute(sql`SELECT id,name FROM public.categories ORDER BY display_order,name LIMIT 50`);
@@ -156,6 +169,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   }));
 
   app.post(path + "/otp/send", endpoint(async (req, res) => {
+    if (!businessOn(rider?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
     limit("send:" + req.ip, 8);
     await requireSchema(db);
     const phone = normalizeCustomerPhone(req.body?.phone);
@@ -197,6 +211,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   }
 
   app.post(path + "/register", endpoint(async (req, res) => {
+    if (!businessOn(path.endsWith("/rider")?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
     limit("register:" + req.ip, 12);
     const input = registration.parse(req.body);
     const item = challenges.get(input.proof);
@@ -322,6 +337,7 @@ function registerRiderAccountRoutes(
   app: Express, path: string, challenges: Map<string, Challenge>, limit: (key: string, maximum: number) => void,
 ) {
   app.post(path + "/register", endpoint(async (req, res) => {
+    if (!businessOn(path.endsWith("/rider")?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
     limit("register:" + req.ip, 12);
     const input = riderRegistration.parse(req.body);
     const item = challenges.get(input.proof);

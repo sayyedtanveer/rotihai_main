@@ -7,7 +7,7 @@ function load(path,dependency={}){
   const source=fs.readFileSync(path,"utf8");
   const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
   const module={exports:{}};
-  new Function("require","module","exports",compiled)(id=>id==="./hostedQaPolicy" ? require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename) : dependency[id]??require(id),module,module.exports);
+  new Function("require","module","exports",compiled)(id=>id==="./businessSwitchState"?require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename):id==="./hostedQaPolicy" ? require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename) : dependency[id]??require(id),module,module.exports);
   return module.exports;
 }
 

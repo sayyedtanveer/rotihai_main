@@ -1,3 +1,4 @@
+import { managedChoices } from "./businessSwitchState";
 import {
   validateHostedQa, hostedFeatures, hostedRestricted, onboardingRuntimeEnabled,
   hostedQaAgreementWritesEnabled, pilotRuntime,
@@ -39,7 +40,7 @@ export function observeQaParity(
     compare("agreement-writes", hostedQaAgreementWritesEnabled(env),
       flags.get("ROTIHAI_QA_AGREEMENT_WRITES_ENABLED") === true);
     compare("onboarding-runtime", onboardingRuntimeEnabled(env),
-      flags.get("ROTIHAI_QA_ONBOARDING_WRITES_ENABLED") === true);
+      (env===process.env && managedChoices() && master) || flags.get("ROTIHAI_QA_ONBOARDING_WRITES_ENABLED") === true);
     return checks;
   } catch {
     // Unverified environment or observer failure. Never affect the legacy report or log exceptions.

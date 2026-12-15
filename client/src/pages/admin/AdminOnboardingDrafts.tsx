@@ -1,3 +1,4 @@
+import { useRegistration } from "@/lib/useRegistration";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
 import { Link, useLocation, useSearch } from "wouter";
 import { onboardingDecisionReasons as reasons, operationsPath, operationsSections, operationsTheme, type OperationsStatus } from "@/lib/businessOperations";
@@ -93,6 +94,7 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
   section: typeof operationsSections[number]; intent: string | null; caseId: string | null;
   queueFilter: QueueFilter; legacyFilter?: "activation" | "correction";
 }) {
+  const registrationOptions = useRegistration();
   const queries = useQueryClient();
   const { data: session } = useVerifiedAdminSession();
   const can = (key: string) => !!session && (!session.managed || session.permissions?.includes(key) === true);
@@ -376,7 +378,7 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
           <OnboardingReadiness endpoint={endpoint} id={selected} writable={status.data.reviewWrites} canManageAccess={session?.role === "super_admin"}
             grants={status.data.grants} retention={status.data.retentionWrites} key={selected} />}
         {selected && record?.chef_id && !record.localQa && status.data?.reviewWrites && (session?.managed ? can("onboarding.moderate") : status.data.grants?.includes("approve")) &&
-          import.meta.env.VITE_ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED === "true" &&
+          (registrationOptions.managed || registrationOptions.partner) &&
           <PartnerMenuReview route={endpoint + "/" + selected} key={selected + "-menu"} />}
         {selected && detail.isPending && <p role="status">Loading application…</p>}
         {detail.isError && <p role="alert">Application could not be loaded.</p>}

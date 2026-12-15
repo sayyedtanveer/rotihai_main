@@ -1,3 +1,4 @@
+import { managedChoices } from "./businessSwitchState";
 type Environment = Readonly<Record<string, string | undefined>>;
 
 export const HOSTED_QA_PROJECT_REF = "sxbkqyuhmpvvnybvtttc";
@@ -9,6 +10,7 @@ export function hostedQaAgreementWritesEnabled(env: Environment): boolean {
 
 export function onboardingRuntimeEnabled(env: Environment): boolean {
   return ["development", "test"].includes(env.NODE_ENV ?? "") ||
+    (env === process.env && managedChoices() && hostedFeatures(env)) ||
     verifiedHostedPilot(env, "ROTIHAI_QA_ONBOARDING_WRITES_ENABLED");
 }
 

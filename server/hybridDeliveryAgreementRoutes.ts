@@ -1,3 +1,4 @@
+import { businessOn } from "./businessSwitchState";
 import { pilotRuntime } from "./hostedQaPolicy";
 import { randomUUID } from "node:crypto";
 import type { Express, Response } from "express";
@@ -175,6 +176,7 @@ export function registerHybridDeliveryAgreementRoutes(app: Express) {
     res.json(view(state, false));
   }));
   app.post(path, requirePartner(), endpoint<AuthenticatedPartnerRequest>(async (req, res) => {
+    if (!businessOn("agreements")) reject(409,"HYBRID_AGREEMENT_PAUSED","Agreement changes are paused.");
     const command = partnerCommand.safeParse(req.body);
     if (!command.success) reject(400, "HYBRID_AGREEMENT_FIELDS", "Review the delivery agreement fields.");
     const { chefId, partnerId } = req.partner!;
@@ -203,6 +205,7 @@ export function registerHybridDeliveryAgreementRoutes(app: Express) {
     res.json(view(state, true));
   }));
   app.post(adminPath, requireSuperAdmin(), endpoint<AuthenticatedAdminRequest>(async (req, res) => {
+    if (!businessOn("agreements")) reject(409,"HYBRID_AGREEMENT_PAUSED","Agreement changes are paused.");
     const command = adminCommand.safeParse(req.body);
     if (!command.success) reject(400, "HYBRID_AGREEMENT_FIELDS", "Review the approval fields and enter a reason.");
     const chefId = req.params.id;

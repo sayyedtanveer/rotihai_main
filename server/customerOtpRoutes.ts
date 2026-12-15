@@ -1,3 +1,4 @@
+import { businessOn } from "./businessSwitchState";
 import type { Express, Request, Response } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import { storage } from "./storage";
@@ -54,6 +55,7 @@ export function registerCustomerOtpRoutes(app: Express) {
   app.post("/api/user/otp/send", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
+      if (!businessOn("customerCode")) return res.status(503).json({message:"New sign-in codes are paused."});
       limitClient(req, "send", 10);
       const phone = normalizeCustomerPhone(req.body?.phone);
       if (sending.has(phone) || challenges.get(phone)?.busy) throw new OtpError(429, "Please wait before requesting another code.");

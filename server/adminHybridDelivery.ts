@@ -1,3 +1,4 @@
+import { businessOn } from "./businessSwitchState";
 import { randomUUID } from "node:crypto";
 import type { Response } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -31,7 +32,7 @@ type Revision = typeof hybridDeliveryPolicyRevisions.$inferSelect;
 type GlobalKind = Exclude<HybridPolicy["kind"], "vendor">;
 
 export function hybridDeliveryOn() {
-  return process.env.ROTIHAI_ADMIN_HYBRID_DELIVERY_ENABLED === "true";
+  return businessOn("hybrid",process.env.ROTIHAI_ADMIN_HYBRID_DELIVERY_ENABLED === "true");
 }
 
 export function hasHybridPolicy(body: unknown): body is { hybridPolicy: unknown } {

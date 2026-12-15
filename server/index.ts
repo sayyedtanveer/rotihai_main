@@ -10,7 +10,8 @@ import path from "path";
 import fs from "fs";
 import { registerRoutes } from "./routes";
 import { registerPartnerAccountRoutes } from "./partnerAccountRoutes";
-import { requireAdminOrManager } from "./adminAuth";
+import { installBusinessSwitches } from "./qaBusinessSwitches";
+import { requireAdminOrManager, requireSuperAdmin } from "./adminAuth";
 import { saveImageFile, getImagePath, imageExists, deleteImageFile } from "./imageService";
 
 // ⚠️ CRITICAL: Use ENABLE_VITE flag instead of NODE_ENV
@@ -224,6 +225,7 @@ export const startup = (async () => {
       await pool.end();
       throw new Error(`Hosted QA: database readiness check failed (${failure})`);
     }
+    await installBusinessSwitches(app,pool,requireSuperAdmin());
     app.get(["/api/health", "/api/ready"], async (_req, res) => {
       const ok = await checkHostedQaDatabase(pool) === null;
       res.setHeader("Cache-Control", "no-store");

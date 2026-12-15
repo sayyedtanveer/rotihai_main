@@ -1,3 +1,4 @@
+import { businessOn, managedChoices } from "./businessSwitchState";
 import { randomUUID } from "node:crypto";
 import type { Express, Response } from "express";
 import { z } from "zod";
@@ -60,13 +61,13 @@ function endpoint(work: (req: AuthenticatedAdminRequest, res: Response) => Promi
 
 export function onboardingPilotEnabled() {
   return onboardingRuntimeEnabled(process.env) &&
-    process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
+    (managedChoices() || process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true") &&
     /^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "");
 }
 
 function agreementWritesEnabled() {
   return (["development", "test"].includes(process.env.NODE_ENV ?? "") && onboardingPilotEnabled()) ||
-    hostedQaAgreementWritesEnabled(process.env);
+    businessOn("agreements", hostedQaAgreementWritesEnabled(process.env));
 }
 
 export async function agreementWorkflowInstalled(executor: Pick<Tx, "execute">) {

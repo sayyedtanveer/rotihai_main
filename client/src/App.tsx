@@ -1,3 +1,4 @@
+import { useRegistration } from "@/lib/useRegistration";
 import { screenCapability, adminCapabilities } from "@shared/adminCapabilities";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import AdminBusinessFinance from "./pages/admin/AdminBusinessFinance";
@@ -146,6 +147,7 @@ function VerifiedAdminRoute({ path, audit = false, children }: { path:string; au
 }
 
 function Router() {
+  const registrationOptions = useRegistration();
   const { user } = useAuth();
   const hasJwtToken = !!localStorage.getItem("userToken");
   const { admin } = useAdminAuth();
@@ -154,7 +156,7 @@ function Router() {
     <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>}>
     <Switch>
       {/* ---------- ADMINROUTES ---------- */}
-      {(import.meta.env.VITE_ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" ||
+      {(registrationOptions.business ||
         (import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname))) &&
         <Route path="/business-application" component={BusinessApplication} />}
       <Route path="/admin/login" component={AdminLogin} />

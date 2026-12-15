@@ -1,8 +1,10 @@
+import { managedChoices, onBusinessSetup, businessOn } from "./businessSwitchState";
 import { accessRoles, currentNamedAccess, effectiveAccess } from "./adminAccessPolicy";
 import { operationCapability } from "../shared/adminCapabilities";
 import { applicantOnboardingTimeline } from "./onboardingNotifications";
 import { requirePartner, type AuthenticatedPartnerRequest } from "./partnerAuth";
 import { randomBytes, randomUUID } from "node:crypto";
+import { Router } from "express";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db, sql } from "@shared/db";
@@ -243,9 +245,9 @@ export async function onboardingDecisionContext(tx: Tx, record: Case, readiness:
   const canApprove = Boolean(runtimeWritable && approvalGrant && checkerReady && !blockedByMaker);
   const canReview = runtimeWritable && reviewGrant && (submitted || (underReview && !reviewComplete && (!qa || readyToDecide)));
   const canActivate = Boolean(runtimeWritable && approvalGrant && activeReady);
-  const canRequestCorrection = runtimeWritable && process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true" && reviewGrant && !completed &&
+  const canRequestCorrection = runtimeWritable && (managedChoices() || process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true") && reviewGrant && !completed &&
     (underReview || (!qa && record.approval_state === "suspended" && record.state === "under_review"));
-  const canReject = runtimeWritable && process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true" && reviewGrant && underReview && !completed;
+  const canReject = runtimeWritable && (managedChoices() || process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true") && reviewGrant && underReview && !completed;
   let blocker: string | undefined;
   if (!closed) {
     if (!runtimeWritable) blocker = qa && !qaWritable ?
@@ -388,7 +390,16 @@ export function registerBusinessReadinessRoutes(app: Express) {
     return res.json(result);
   }));
 
-  if (!onboardingPilotEnabled()) return;
+  if (!onboardingPilotEnabled()) {
+    if (process.env.ROTIHAI_HOSTED_QA==="true" && !managedChoices()) {
+      const late=Router();
+      app.use(late);
+      onBusinessSetup(()=>{if(onboardingPilotEnabled()) installApplications(late as unknown as Express);});
+    }
+    return;
+  }
+  installApplications(app);
+  function installApplications(app:Express) {
   registerPartnerSelfOnboarding(app);
   registerPartnerSelfOnboarding(app, "rider");
 
@@ -442,6 +453,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
   }));
 
   app.post(admin + "/agreements", manager, endpoint(async (req, res) => {
+    if(!businessOn("agreements")) throw new OnboardingError(409,"Agreement changes are paused.");
     const input = parse(z.object({ kind: z.enum(["partner","rider"]), version: z.number().int().positive(),
       terms: z.string().trim().min(40).max(20000), effectiveFrom: z.string().datetime({ offset: true }),
       policy: z.object({ id: uuid, version: z.number().int().positive() }).strict().optional(),
@@ -645,6 +657,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
   }));
 
   app.post(applicant + "/agreement", endpoint(async (req, res) => {
+    if(!businessOn("agreements")) throw new OnboardingError(409,"Agreement changes are paused.");
     const input = parse(z.object({ id: uuid, digest: checksum, accepted: z.literal(true), identityRevision: z.number().int().positive().optional() }).strict(), req.body);
     await db.transaction(async tx => {
       const invite = await currentInvite(tx, req);
@@ -993,4 +1006,6 @@ export function registerBusinessReadinessRoutes(app: Express) {
     if (record.rider_id && input.action === "suspend") disconnectDeliveryClient(record.rider_id);
     return res.json({ approvalState: record.approval_state, reference: input.referenceDigest });
   }));
+}
+
 }

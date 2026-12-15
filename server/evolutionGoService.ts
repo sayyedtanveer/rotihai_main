@@ -1,8 +1,9 @@
+import { businessOn } from "./businessSwitchState";
 import { qaRecipientAllowed } from "./hostedQaPolicy";
 import axios from "axios";
 
 export async function sendEvolutionTextMessage(phone: string, text: string): Promise<boolean> {
-  if (!qaRecipientAllowed("phone", phone)) return false;
+  if (!businessOn("whatsapp") || !qaRecipientAllowed("phone", phone)) return false;
   try {
     const baseUrl = process.env.EVOLUTION_GO_BASE_URL;
     const apiKey = process.env.EVOLUTION_GO_API_KEY;

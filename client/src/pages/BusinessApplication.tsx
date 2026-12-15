@@ -1,3 +1,4 @@
+import { useRegistration } from "@/lib/useRegistration";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -40,7 +41,7 @@ type Application = {
   suggestedProfile?: { publicName: string; email: string } | null;
 };
 const path = "/api/business-operations/application";
-const partnerSelfService = import.meta.env.VITE_ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED === "true";
+
 const label = (value: string) => {
   const words = value.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -213,12 +214,14 @@ const initialToken = () => {
 };
 
 export default function BusinessApplication() {
+  const registrationOptions = useRegistration();
+  const partnerSelfService = registrationOptions.partner;
   const localTestMode = import.meta.env.VITE_ROTIHAI_LOCAL_TEST_MODE === "true" &&
     ["127.0.0.1", "localhost", "10.0.2.2"].includes(window.location.hostname);
   const [token, setToken] = useState(initialToken);
   const [entry] = useState(() => new URLSearchParams(window.location.search));
   const riderEntry = entry.get("kind") === "rider";
-  const selfService = riderEntry ? import.meta.env.VITE_ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED === "true" : partnerSelfService;
+  const selfService = riderEntry ? registrationOptions.rider : partnerSelfService;
   const [handoff] = useState(() => window.location.hash.match(/^#handoff=([0-9a-f]{64})$/)?.[1]);
   const [handoffError, setHandoffError] = useState("");
   const [reauthenticate, setReauthenticate] = useState(false);
@@ -277,7 +280,7 @@ export default function BusinessApplication() {
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
   const application = useQuery({
-    queryKey: [path, token], queryFn: () => request<Application>(token), enabled: (!!token || selfService) && !opening && !handoffError, retry: false,
+    queryKey: [path, token], queryFn: () => request<Application>(token), enabled: (!!token || selfService || registrationOptions.resume) && !opening && !handoffError, retry: false,
     refetchInterval: query => query.state.data ? 30000 : false,
   });
   useEffect(() => {
@@ -490,7 +493,7 @@ export default function BusinessApplication() {
   </div> : <p className="text-sm">The effective terms are unavailable. Contact RotiHai to continue.</p>);
   const sessionExpired = (reauthenticate || (application.error instanceof ApplicationError && application.error.status === 401) ||
     (action.error instanceof ApplicationError && action.error.status === 401));
-  const canUseMenu = partnerSelfService && record?.kind === "partner";
+  const canUseMenu = (partnerSelfService || registrationOptions.resume) && record?.kind === "partner";
   const StepIcon = stepIcons[active as keyof typeof stepIcons] ?? (active === "service_area" ? MapPin : ClipboardCheck);
   const AppIcon = record?.kind === "rider" ? Bike : ChefHat;
   const percentage = Math.round(progress / Math.max(total, 1) * 100);
@@ -527,7 +530,7 @@ export default function BusinessApplication() {
     {((application.isFetching && !record) || opening) && <p role="status">Loading application…</p>}
     {(!record && !application.isFetching && !opening || sessionExpired) && <ApplicantStart
       locale={locale} setLocale={chooseLanguage} localTestMode={localTestMode} rider={riderEntry || record?.kind === "rider"} appEntry={entry.get("from") === "app"}
-      available={selfService} entry={sessionExpired && !!record ? "resume" : entry.get("intent") === "start" ? "phone" : entry.get("intent") === "resume" ? "resume" : riderEntry && entry.get("intent") === "invite" ? "invite" : undefined}
+      available={selfService} resumeOnly={!selfService && registrationOptions.resume} entry={sessionExpired && !!record ? "resume" : entry.get("intent") === "start" ? "phone" : entry.get("intent") === "resume" ? "resume" : riderEntry && entry.get("intent") === "invite" ? "invite" : undefined}
       request={(suffix, method, body) => request("", suffix, method, body)}
       onOpen={() => {
         setReauthenticate(false);

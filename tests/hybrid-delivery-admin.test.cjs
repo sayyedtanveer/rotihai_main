@@ -9,7 +9,7 @@ function load(file, dependencies = {}, env = {}) {
   }).outputText;
   const module = { exports: {} };
   new Function('require', 'module', 'exports', 'process', output)(
-    (name) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
+    (name) => name==="./businessSwitchState"?require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename):Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
     module, module.exports, {env},
   );
   return module.exports;

@@ -7,11 +7,12 @@ import { copy, riderStartCopy, setupPlaceholders, type Locale } from "./strings"
 type Request = <T>(suffix: string, method?: string, body?: unknown) => Promise<T>;
 type Stage = "welcome" | "phone" | "code" | "identity" | "resume" | "invite";
 
-export function ApplicantStart({ request, onOpen, onInvite, available, entry, locale, setLocale, rider = false, appEntry = false, localTestMode = false }: {
+export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnly = false, entry, locale, setLocale, rider = false, appEntry = false, localTestMode = false }: {
   request: Request;
   onOpen: () => void;
   onInvite: (token: string) => void;
   available: boolean;
+  resumeOnly?: boolean;
   rider?: boolean;
   appEntry?: boolean;
   localTestMode?: boolean;
@@ -19,7 +20,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, entry, lo
   locale: Locale;
   setLocale: (locale: Locale) => void;
 }) {
-  const [stage, setStage] = useState<Stage>(entry && (available || entry === "invite") ? entry : "welcome");
+  const [stage, setStage] = useState<Stage>(entry && (available || (resumeOnly && entry==="resume") || entry === "invite") ? entry : "welcome");
   const [values, setValues] = useState<Record<string, string>>({});
   const [businessType, setBusinessType] = useState("home");
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
@@ -91,6 +92,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, entry, lo
       </div>
       {stage === "welcome" ? <>
         <div className="grid gap-2.5">
+          {resumeOnly && <Button className="rh-secondary" variant="outline" onClick={() => setStage("resume")}>{words.resume}</Button>}
           {available && <><Button className="rh-primary min-h-[3.25rem] justify-between px-4 text-base" onClick={() => setStage("phone")}>{words.start}<ArrowRight size={18} aria-hidden="true" /></Button>
             <Button className="rh-secondary" variant="outline" onClick={() => setStage("resume")}>{words.resume}</Button></>}
           <Button className="rh-text-button justify-self-center underline underline-offset-4" variant="ghost" onClick={() => setStage("invite")}>{words.invite}</Button>

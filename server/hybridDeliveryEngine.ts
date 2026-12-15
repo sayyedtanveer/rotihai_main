@@ -1,3 +1,4 @@
+import { hybridForNewOrders } from "./businessSwitchState";
 import { requireApprovedPayoutEvidence, ReviewError } from "./payoutEvidence";
 import { frozenHotelBlocker, hotelBlockerMessage } from "./hybridDeliveryConsent";
 import { eq, sql } from "drizzle-orm";
@@ -25,7 +26,7 @@ export function hybridManaged(order: Pick<Order, "billingSnapshot">) {
 }
 
 export function hybridDeliveryRuntimeRequested() {
-  return process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === "true";
+  return hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === "true");
 }
 
 export async function getHybridDelivery(orderId: string): Promise<Execution | undefined> {

@@ -1,6 +1,7 @@
+import { BusinessSwitches } from "@/components/admin/BusinessSwitches";
 import { FeatureOverview } from "@/components/admin/FeatureOverview";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Button } from "@/components/ui/button";
@@ -74,6 +75,7 @@ function RenderCopy({target,changes}: {target:Target; changes:Map<Row,string>}) 
 export default function AdminEnvironment() {
   const [search,setSearch] = useState("");
   const [filter,setFilter] = useState("All");
+  const client = useQueryClient();
   const query = useQuery({queryKey:[endpoint],queryFn:async()=> (await api.get<Row[]>(endpoint)).data,retry:false,gcTime:0});
   const rows = [...(query.data ?? []),...build];
   const changes = { QA:renderChanges(rows,"QA"), Production:renderChanges(rows,"Production") };
@@ -98,17 +100,21 @@ export default function AdminEnvironment() {
   return <AdminLayout><main className="mx-auto max-w-6xl space-y-5 p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-bold">Features and settings</h1>
-      <Button variant="outline" disabled={query.isFetching} onClick={()=>void query.refetch()}>{query.isFetching?"Checking…":"Check again"}</Button>
+      <Button variant="outline" disabled={query.isFetching} onClick={()=>{void query.refetch();void client.invalidateQueries({queryKey:["/api/admin/business-switches"]});}}>{query.isFetching?"Checking…":"Check again"}</Button>
     </div>
-    <p className="text-sm text-muted-foreground">See what’s on, what’s off and what needs a closer look. Private details stay hidden.</p>
+    {query.isError ? <p role="alert">We couldn’t load settings. Sign in as a Super Admin and try again.</p> : query.data && <>
+      {get("ROTIHAI_HOSTED_QA")?.value==="true" && <BusinessSwitches/>}
+      <details className="rounded-xl border bg-card p-4">
+        <summary className="cursor-pointer font-medium">More settings and checks</summary>
+        <p className="my-3 text-sm text-muted-foreground">These checks show the original site settings. The switches above control your choices for testing.</p>
+      <div className="flex flex-wrap gap-4 text-sm"><strong>{get("ROTIHAI_HOSTED_QA")?.value==="true"?"Test site (QA)":"This site"}</strong><span>Checked {new Date(query.dataUpdatedAt).toLocaleTimeString()}</span></div>
+      <FeatureOverview rows={rows} timestamp={query.dataUpdatedAt} localWeb={import.meta.env.DEV && ["localhost","127.0.0.1","[::1]"].includes(window.location.hostname)} />
     <nav className="flex flex-wrap gap-3 rounded-xl border p-4 text-sm">
       <strong>Other settings</strong>
       {["payment","delivery","wallet","cart","roti","notification"].map(name=><Link className="capitalize underline" key={name} href={"/admin/"+name+"-settings"}>{name}</Link>)}
       <Link className="underline" href="/admin/settings">Pre-orders</Link>
     </nav>
-    {query.isError ? <p role="alert">We couldn’t load settings. Sign in as a Super Admin and try again.</p> : query.data && <>
-      <div className="flex flex-wrap gap-4 text-sm"><strong>{get("ROTIHAI_HOSTED_QA")?.value==="true"?"Test site (QA)":"This site"}</strong><span>Checked {new Date(query.dataUpdatedAt).toLocaleTimeString()}</span></div>
-      <FeatureOverview rows={rows} timestamp={query.dataUpdatedAt} localWeb={import.meta.env.DEV && ["localhost","127.0.0.1","[::1]"].includes(window.location.hostname)} />
+      </details>
       <details className="rounded-xl border bg-card p-4">
         <summary className="cursor-pointer font-semibold">Setup team · Compare and copy settings
           <span className="mt-1 block text-sm font-normal text-muted-foreground">Check what’s missing for testing or for the live site. Copying won’t change either site.</span>

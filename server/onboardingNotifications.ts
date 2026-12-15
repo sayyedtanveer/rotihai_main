@@ -1,3 +1,4 @@
+import { businessOn, managedChoices, onBusinessSetup } from "./businessSwitchState";
 import { pilotRuntime } from "./hostedQaPolicy";
 import { currentNamedAccess } from "./adminAccessPolicy";
 import { createHash } from "node:crypto";
@@ -68,8 +69,11 @@ export function registerOnboardingNotifications(app: Express) {
 }
 
 export function startOnboardingEmailDelivery() {
-  if (process.env.ROTIHAI_ONBOARDING_EMAIL_ENABLED !== "true" ||
-      !pilotRuntime()) return;
+  if (!pilotRuntime()) return;
+  if (!managedChoices() && process.env.ROTIHAI_ONBOARDING_EMAIL_ENABLED !== "true") {
+    onBusinessSetup(startOnboardingEmailDelivery);
+    return;
+  }
   const recipients = [...new Set((process.env.ROTIHAI_ONBOARDING_EMAIL_RECIPIENTS ?? "")
     .split(",").map(email => email.trim().toLowerCase()).filter(Boolean))];
   const sender = process.env.ROTIHAI_ONBOARDING_EMAIL_FROM ?? "";
@@ -85,7 +89,7 @@ export function startOnboardingEmailDelivery() {
   const adminOrigin = origin.data;
   let running = false;
   async function drain() {
-    if (running) return;
+    if (running || !businessOn("email")) return;
     running = true;
     try {
       await deliverOnboardingEmail({ recipients, sender, start, adminOrigin }, sendOperationsEmail);

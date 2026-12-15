@@ -1,3 +1,5 @@
+import { managedChoices, onBusinessSetup } from "./businessSwitchState";
+import { Router } from "express";
 import { onboardingRuntimeEnabled } from "./hostedQaPolicy";
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
@@ -98,7 +100,7 @@ function reply(error: unknown) {
 }
 
 export function registerBusinessOnboardingRoutes(app: Express) {
-  const writesEnabled = process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true" &&
+  const writesEnabled = () => (managedChoices() || process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true") &&
     onboardingRuntimeEnabled(process.env);
 
   const route = "/api/admin/business-operations/onboarding";
@@ -151,7 +153,7 @@ export function registerBusinessOnboardingRoutes(app: Express) {
         const readinessInstalled = installed?.readiness === true;
         const permissions = { review: readinessInstalled && await hasDecisionPermission(tx, actor, "review"),
           approve: readinessInstalled && await hasDecisionPermission(tx, actor, "approve") };
-        const options = { actor, canChangeDraft: writesEnabled && permissions.review, readinessInstalled,
+        const options = { actor, canChangeDraft: writesEnabled() && permissions.review, readinessInstalled,
           qaWritable: localQaEvidenceRequest(req), permissions };
         // Filter before returning the page. A cursor tracks the candidates examined even when some do not match.
         const pageSize = 20;
@@ -183,7 +185,7 @@ export function registerBusinessOnboardingRoutes(app: Express) {
           FROM public.business_onboarding_events WHERE case_id = ${record.id} ORDER BY revision`)).rows;
         const auth = req as AuthenticatedAdminRequest;
         const qa = await localQaState(tx, String(record.id), undefined, true);
-        const canReview = writesEnabled && await hasDecisionPermission(tx, auth.admin!.adminId, "review") &&
+        const canReview = writesEnabled() && await hasDecisionPermission(tx, auth.admin!.adminId, "review") &&
           (!qa || localQaEvidenceRequest(req) && qa.phase !== "local_qa_activate") &&
           record.approval_state !== "approved" && record.approval_state !== "active";
         const qaPhase = qa && record.state === "under_review" ? (await passport(tx, record as unknown as Case)).localQa?.phase : undefined;
@@ -198,7 +200,16 @@ export function registerBusinessOnboardingRoutes(app: Express) {
     }
   });
 
-  if (!writesEnabled) return;
+  if (!writesEnabled()) {
+    if(process.env.ROTIHAI_HOSTED_QA==="true" && !managedChoices()) {
+      const late=Router();
+      app.use(late);
+      onBusinessSetup(()=>{if(writesEnabled()) installDrafts(late as unknown as Express);});
+    }
+    return;
+  }
+  installDrafts(app);
+  function installDrafts(app:Express) {
 
   app.post(route, manager, async (req: AuthenticatedAdminRequest, res) => {
     const input = draftInput.safeParse(req.body);
@@ -344,4 +355,6 @@ export function registerBusinessOnboardingRoutes(app: Express) {
       return res.status(failure.status).json({ message: failure.message });
     }
   });
+}
+
 }

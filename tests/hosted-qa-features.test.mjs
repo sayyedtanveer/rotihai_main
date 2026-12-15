@@ -42,4 +42,6 @@ test("full hosted QA bundle mounts applicant routes, sandbox and protected uploa
   assert.equal((await request("/api/upload","POST")).status,401);
   assert.equal((await request("/api/payments/verify-gpay","POST")).status,503);
   assert.equal((await request("/api/admin/environment")).status,401);
+  assert.equal((await request("/api/admin/business-switches")).status,401);
+  assert.deepEqual(await (await request("/api/registration-options")).json(),{managed:false});
 });

@@ -146,3 +146,11 @@ Required public address for the simplified build
     VITE_API_URL=https://rotihai-main-uzjl.onrender.com
 
 For rollback restore the saved VITE_WS_URL and original build command before rebuilding the previous revision. Leave the QA preference and history tables intact. Existing business switches, sign-in checks and provider settings remain required as before.
+
+### Super Admin business switches
+
+Open Features and settings on the verified test site. For first use, back up QA and run docs/proposals/qa-business-switches.sql as postgres in the approved QA project only. Replace the placeholder with the project ID from the open dashboard. The project ID confirmation is manual. Stop on any mismatch. A first installation requests all 13 choices on, so review pending messages, approved recipients, test devices and delivery policies before running it. A repeat installation preserves existing choices. The previous help and vocabulary scripts are independent and optional.
+
+Changes require current Super Admin rights and are recorded with an actor and a revision. No new hosting variables are required for the switches. Database polling picks up the change on other instances in about three seconds. Each open page checks again within fifteen seconds. A request already admitted may finish. New sign-in requests, new registrations and new alerts are separate controls. Existing sessions, sign-in verification and recovery remain available. The QA identity, recipient lists, provider accounts, document encryption, business tables and permissions still apply. On means requested, not a delivery guarantee.
+
+For rollback, record current choices, check the original settings and restore the previous QA release. Older releases use their existing configuration and do not enforce these pauses. Keep audit tables and review pending delivery and notification work before any rollback.

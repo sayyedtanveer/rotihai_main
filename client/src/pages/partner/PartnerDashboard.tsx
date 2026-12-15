@@ -1,3 +1,4 @@
+import { useRegistration } from "@/lib/useRegistration";
 import { PartnerCommissionDocuments } from "@/components/PartnerCommissionDocuments";
 import {orderMilestones,orderStatusLabel} from '@/lib/orderPresentation';
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -39,6 +40,7 @@ const getSlotInfo = (slotId: string, slots: any[]): { label: string; startTime: 
 };
 
 export default function PartnerDashboard() {
+  const registrationOptions = useRegistration();
   const partnerToken = localStorage.getItem("partnerToken");
   const chefName = localStorage.getItem("partnerChefName");
   const { toast } = useToast();
@@ -965,7 +967,7 @@ export default function PartnerDashboard() {
                 </div>
               </div>
               
-              {import.meta.env.VITE_ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED === "true" && <Button
+              {(registrationOptions.partner || registrationOptions.resume) && <Button
                 type="button" variant="outline" className="mt-3 min-h-11" disabled={openingMenuEditor}
                 onClick={async () => {
                   setOpeningMenuEditor(true);

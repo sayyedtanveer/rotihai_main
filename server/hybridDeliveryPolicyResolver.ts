@@ -1,3 +1,4 @@
+import { hybridForNewOrders } from "./businessSwitchState";
 import { pilotRuntime } from "./hostedQaPolicy";
 import { effectiveHybridPolicy, matchesPolicy, onOrBefore, policyEffective } from "@shared/hybridDeliveryPolicy";
 import { and, eq, or, sql } from "drizzle-orm";
@@ -65,7 +66,7 @@ export class HybridRuntimeError extends Error {
 }
 
 export function hybridRuntimeRequested() {
-  return process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === "true";
+  return hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === "true");
 }
 
 function unavailable() {

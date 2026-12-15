@@ -1,10 +1,11 @@
+import { businessOn, managedChoices, onBusinessSetup } from "./businessSwitchState";
 import { hostedRestricted } from "./hostedQaPolicy";
 import type {Express,Request,Response,NextFunction} from 'express';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {pool} from '@shared/db';
 import {requireUser,type AuthenticatedUserRequest} from './userAuth';
 import {validMobileToken,mobileOrderMessage,mobileOrderEvent,mobilePushFailure,mobilePushRetry} from './mobilePushRules';
-const enabled=()=>process.env.MOBILE_PUSH_ENABLED==='true';
+const enabled=()=>businessOn("push",process.env.MOBILE_PUSH_ENABLED==='true');
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
 const limits=new Map<string,{count:number;until:number}>();
 function limit(req:Request,res:Response,next:NextFunction){
@@ -62,7 +63,8 @@ export function registerMobilePushRoutes(app:Express){
 }
 
 export function startMobilePushWorker() {
- if(enabled()){const timer=setInterval(()=>void runMobilePushOnce(),15000);timer.unref();}
+ if(!enabled() && !managedChoices()){onBusinessSetup(startMobilePushWorker);return;}
+ if(enabled() || managedChoices()){const timer=setInterval(()=>void runMobilePushOnce(),15000);timer.unref();}
 }
 // Existing broadcast hook remains nonblocking; reread persisted state, never trust caller payload.
 export async function queueMobileOrder(order:{id:string;userId?:string|null;status:string}){
@@ -73,7 +75,7 @@ export async function queueMobileOrder(order:{id:string;userId?:string|null;stat
  ON CONFLICT(event_id) DO NOTHING`,[order.id]);
 }
 export async function sendExpoPush(path:string,body:unknown,accessToken?:string){
- if(hostedRestricted()) throw new Error("Push delivery is disabled in hosted QA");
+ if((path==="send" && !businessOn("push")) || hostedRestricted()) throw new Error("Push delivery is disabled in hosted QA");
  const response=await fetch('https://exp.host/--/api/v2/push/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
  if(!response.ok)throw Object.assign(Error('Provider unavailable'),{code:'PROVIDER_UNAVAILABLE'});
  return await response.json() as any;
@@ -99,7 +101,7 @@ export async function reconcileMobilePush(db:DB=pool){
 export async function deliverMobilePush(db:DB=pool,send:typeof expo=expo){
  const lease=randomUUID();
  const result=await db.query(`UPDATE mobile_push_deliveries SET lease_owner=$1,lease_until=now()+interval '2 minutes'
- WHERE id=(SELECT id FROM mobile_push_deliveries WHERE state IN ('queued','receipt') AND next_attempt<=now()
+ WHERE id=(SELECT id FROM mobile_push_deliveries WHERE state IN ('queued','receipt') ${businessOn('push')?'':"AND state='receipt'"} AND next_attempt<=now()
  AND (lease_until IS NULL OR lease_until<now()) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,[lease]);
  const row=result.rows[0];if(!row)return false;
  const finish=async(state:string,error:string|null=null,ticket:string|null=null,delay=0,increment=0)=>db.query(`UPDATE mobile_push_deliveries
@@ -135,8 +137,8 @@ export async function deliverMobilePush(db:DB=pool,send:typeof expo=expo){
 }
 let running=false;
 export async function runMobilePushOnce(){
- if(running||!enabled())return;running=true;
- try{await reconcileMobilePush();for(let n=0;n<20;n++)if(!await deliverMobilePush())break;}
+ if(running||(!managedChoices()&&!enabled()))return;running=true;
+ try{if(enabled()) await reconcileMobilePush();for(let n=0;n<20;n++)if(!await deliverMobilePush())break;}
  catch{console.warn('[mobile-push] Worker unavailable; check migration/configuration and queue health.');}
  finally{running=false;}
 }

@@ -1,3 +1,4 @@
+import { useRegistration } from "@/lib/useRegistration";
 ﻿import { Facebook, Instagram, Twitter, MessageCircle, User } from "lucide-react";
 import { getApiUrl } from "@/lib/apiBase";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/useAuth";
 
 export default function Footer() {
+  const registrationOptions = useRegistration();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const { user } = useAuth();
@@ -76,11 +78,11 @@ export default function Footer() {
             <p className="text-sm text-muted-foreground mb-4" data-testid="text-footer-description">
               Delicious meals delivered to your doorstep in 30 minutes or less.
             </p>
-            {import.meta.env.VITE_ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED === "true" &&
+            {registrationOptions.partner &&
               <a className="mb-3 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline"
                 href="/business-application">Become a RotiHai Partner</a>}
-            {import.meta.env.VITE_ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
-              import.meta.env.VITE_ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED === "true" &&
+            {registrationOptions.business &&
+              registrationOptions.rider &&
               <a className="hover:underline" href="/business-application?kind=rider">Become a Delivery Partner</a>}
             <div className="flex gap-2">
               <Button size="icon" variant="ghost" data-testid="button-facebook">

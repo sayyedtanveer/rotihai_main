@@ -1,3 +1,4 @@
+import { businessOn, managedChoices, onBusinessSetup } from "./businessSwitchState";
 import type { Express } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { pool } from '@shared/db';
@@ -19,7 +20,7 @@ function providerError(result: ExpoResult | undefined) {
 }
 function project() {
   const id = process.env.DELIVERY_EXPO_PROJECT_ID;
-  if (process.env.DELIVERY_PUSH_ENABLED === 'true' && process.env.JWT_SECRET &&
+  if ((managedChoices() || process.env.DELIVERY_PUSH_ENABLED === 'true') && process.env.JWT_SECRET &&
       process.env.JWT_SECRET !== 'delivery-jwt-secret-change-in-production' &&
       id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
       ![process.env.CHEF_EXPO_PROJECT_ID, process.env.CUSTOMER_EXPO_PROJECT_ID].some(other => other?.toLowerCase() === id.toLowerCase())) return id;
@@ -55,6 +56,7 @@ export function registerDeliveryClaimPush(app: Express) {
 }
 
 export function startDeliveryClaimPushWorkers() {
+  if (!project() && !managedChoices()) {onBusinessSetup(startDeliveryClaimPushWorkers);return;}
   if (project()) {
     startWorker(flushDeliveryClaims, 3000, 'Dispatch');
     startWorker(pollDeliveryClaimReceipts, 30000, 'Receipt lookup');
@@ -131,7 +133,7 @@ export async function pollDeliveryClaimReceipts(send: typeof sendExpoPush = send
 
 export async function queueDeliveryClaim(order: {id:string; status:string; assignedTo?:string|null}) {
   const id = project();
-  if (!id || order.status !== 'accepted_by_chef' || order.assignedTo) return;
+  if (!businessOn("push") || !id || order.status !== 'accepted_by_chef' || order.assignedTo) return;
   await pool.query(`INSERT INTO delivery_claim_push_jobs(order_id,token,rider_id,expires_at)
     SELECT o.id,d.token,d.rider_id,now()+interval '5 minutes' FROM orders o
     CROSS JOIN delivery_push_devices d JOIN delivery_personnel r ON r.id=d.rider_id
@@ -144,6 +146,7 @@ export async function queueDeliveryClaim(order: {id:string; status:string; assig
 }
 
 export async function flushDeliveryClaims() {
+  if(!businessOn("push")) return;
   const id = project();
   if (!id) return;
   await pool.query('DELETE FROM delivery_claim_push_jobs WHERE expires_at<=now()');
@@ -182,7 +185,7 @@ export async function sendManagedDeliveryClaim(
   send: typeof sendExpoPush = sendExpoPush,
 ) {
   const projectId = project();
-  if (!projectId || !riderIds.length) return;
+  if (!businessOn("push") || !projectId || !riderIds.length) return;
   const { rows } = await pool.query(`
     SELECT d.token, d.revoke_hash FROM hybrid_delivery_executions e
     JOIN orders o ON o.id = e.order_id

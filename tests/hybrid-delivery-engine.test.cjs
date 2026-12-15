@@ -9,7 +9,7 @@ function load(file, imports = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   new Function("require", "module", "exports", code)(
-    key => { assert.ok(Object.hasOwn(imports, key), key); return imports[key]; },
+    key => { if(key==="./businessSwitchState")return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename); assert.ok(Object.hasOwn(imports, key), key); return imports[key]; },
     module, module.exports,
   );
   return module.exports;

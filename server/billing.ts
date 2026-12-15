@@ -1,3 +1,4 @@
+import { hybridForNewOrders } from "./businessSwitchState";
 import { pilotRuntime } from "./hostedQaPolicy";
 import {validCoordinates} from '@shared/addressLocation';
 import {createHash,randomUUID} from 'node:crypto';
@@ -291,7 +292,7 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
    return await calculateCheckoutTax(connection,{
     chefId:chef.id,pincode:input.pincode,items,deliveryFee,platformFee:platform,discount,
     deferred:!!requestedDay && requestedDay!==indiaGstDay(now),
-    needsHybridFinanceReview:chef.chefType==='restaurant' && process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED==='true',
+    needsHybridFinanceReview:chef.chefType==='restaurant' && hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED==='true'),
     promoWithCoupon:hasPromotion && discount>0,
    },now);
   } catch(error) {
@@ -367,7 +368,7 @@ export async function issueQuote(body:any,owner:string){
   pilotRuntime() ? randomUUID()+randomUUID() : undefined;
  const values={id:quoteId,owner,inputHash:data.inputHash,
   data:{...data,...(paymentAccessToken ? {guestPaymentHash:digest(paymentAccessToken)} : {})},expiresAt};
- if (data.delivery.rateScope === 'global' && data.privatePricing && process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true') {
+ if (data.delivery.rateScope === 'global' && data.privatePricing && hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true')) {
   await db.transaction(async tx => {
    await resolveQuotedHybrid(tx,quoteId,data);
    await tx.insert(checkoutQuotes).values(values);
@@ -501,7 +502,7 @@ export async function insertBilledOrder(payload:any,connection?:any, guestReferr
      offerChanged?'A promotional offer changed. Refresh and review the updated bill.':'Your bill was updated. Refresh checkout and review the charges.',
      undefined,{reason:offerChanged?'OFFER_CHANGED':'ORDER_VALUES_CHANGED',changedFields});
    }
-   if (process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true') {
+   if (hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true')) {
     hybridSnapshot = await resolveQuotedHybrid(tx,q.id,data, reason => {
      payload = { ...payload, billingSnapshot: { ...payload.billingSnapshot, hybridPlatformReason: reason } };
     });

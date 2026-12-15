@@ -9,6 +9,8 @@ function load(file, dependencies = {}) {
   }).outputText;
   const module = { exports: {} };
   const scopedRequire = name => {
+    if (name==="./businessSwitchState") return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);
+    if (name==="express") return require("express");
     if (Object.hasOwn(dependencies, name)) return dependencies[name];
     if (["zod", "node:crypto"].includes(name)) return require(name);
     throw new Error("Unexpected dependency in database-free test: " + name);

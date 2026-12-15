@@ -1,3 +1,4 @@
+import { businessOn } from "./businessSwitchState";
 import { hostedRestricted, qaRecipientAllowed } from "./hostedQaPolicy";
 import { Resend } from "resend";
 
@@ -228,6 +229,7 @@ export async function sendWelcomeEmail(
   phone: string,
   password: string
 ) {
+  if (!businessOn("email")) return false;
   return sendEmail({
     to: email,
     subject: "Welcome to RotiHai 🎉",
@@ -383,6 +385,7 @@ export async function sendOrderConfirmationEmail(
   email: string,
   params: OrderEmailParams
 ) {
+  if (!businessOn("email")) return false;
   return sendEmail({
     to: email,
     subject: `🎉 Welcome & Order Confirmation - Order #${params.orderId}`,
@@ -455,6 +458,7 @@ export async function sendMissedDeliveryEmail(
   deliveryTime: string,
   subscriptionId: string
 ) {
+  if (!businessOn("email")) return false;
   return sendEmail({
     to: email,
     subject: "Your Delivery Could Not Be Completed ⚠️",
@@ -627,6 +631,7 @@ export async function sendAdminOrderNotification(
     // Send email to all admin emails
     const emailPromises = adminEmails.map((email, index) => {
       console.log(`📧 [ADMIN-EMAIL] Sending to admin #${index + 1}: ${email}`);
+      if (!businessOn("email")) return false;
       return sendEmail({
         to: email,
         subject: emailSubject,
@@ -651,7 +656,7 @@ export async function sendOperationsEmail(
   email: { from: string; to: string; subject: string; text: string },
   idempotencyKey: string,
 ) {
-  if (!qaRecipientAllowed("email", email.to)) throw new Error("Email delivery is disabled in hosted QA");
+  if (!businessOn("email") || !qaRecipientAllowed("email", email.to)) throw new Error("Email delivery is disabled in hosted QA");
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error("Email provider unavailable");
   const response = await fetch("https://api.resend.com/emails", {

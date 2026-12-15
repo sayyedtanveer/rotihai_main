@@ -9,6 +9,7 @@ function load(path, imports = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   new Function("require", "module", "exports", code)((name) => {
+    if(name==="./businessSwitchState")return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);
     assert.ok(Object.hasOwn(imports, name), `Unexpected fixture import ${name}`);
     return imports[name];
   }, mod, mod.exports);

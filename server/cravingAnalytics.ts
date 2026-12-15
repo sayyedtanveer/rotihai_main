@@ -1,3 +1,4 @@
+import { businessOn, managedChoices } from "./businessSwitchState";
 import type {Express,Request,Response,NextFunction} from 'express';
 import {pool} from '@shared/db';
 import {verifyToken} from './userAuth';
@@ -5,7 +6,7 @@ import {requireAdmin,type AuthenticatedAdminRequest} from './adminAuth';
 import {eventSchema,sanitizeEvent,reviewSchema,redact,csvCell,diagnosticReasons,type SearchEvent,type CatalogEvidence} from '../shared/cravingAnalytics';
 import {analyticsQuery} from './cravingAnalyticsQuery';
 import {CRAVING_VOCABULARY_KEY,reviewedVocabularySchema,emptyReviewedVocabulary,catalogValidatedVocabulary,type ReviewedVocabulary,type VocabularyTarget} from '../shared/cravingVocabulary';
-const enabled=()=>process.env.CRAVING_ANALYTICS_ENABLED==='true';
+const enabled=()=>businessOn("analytics",process.env.CRAVING_ANALYTICS_ENABLED==='true');
 const retention=()=>Math.max(1,Math.min(365,Number(process.env.CRAVING_ANALYTICS_RETENTION_DAYS)||30));
 const join=" FROM craving_search_events e LEFT JOIN users u ON u.id=e.user_id ";
 const selection="e.*,COALESCE(u.name,CASE WHEN e.user_id IS NULL THEN 'Guest' ELSE 'Unknown User' END) AS customer_name";
@@ -17,7 +18,7 @@ function limit(req:Request,res:Response,next:NextFunction){
  const v=limits.get(key)||{until:now+60000,count:0};limits.set(key,v);
  if(++v.count>60){res.status(429).end();return;}next();
 }
-function configured(_req:Request,res:Response,next:NextFunction){if(!enabled()){res.status(503).json({message:'Search analytics is not enabled. Schema approval and configuration are required.'});return;}res.setHeader('Cache-Control','no-store');next();}
+function configured(_req:Request,res:Response,next:NextFunction){if(!enabled() && !(managedChoices() && _req.path.startsWith("/api/admin/"))){res.status(503).json({message:'Search analytics is not enabled. Schema approval and configuration are required.'});return;}res.setHeader('Cache-Control','no-store');next();}
 function handler(fn:(req:any,res:Response)=>Promise<unknown>){return(req:Request,res:Response)=>{void fn(req,res).catch(()=>{if(!res.headersSent)res.status(503).json({message:'Search analytics temporarily unavailable.'});else res.end();});};}
 const bad=(res:Response,message:string)=>res.status(400).json({message});
 async function audit(db:DB,admin:string,action:string,details:unknown){await db.query('INSERT INTO craving_analytics_admin_audit(admin_id,action,details) VALUES($1,$2,$3::jsonb)',[admin,action,JSON.stringify(details)]);}

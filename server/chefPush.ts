@@ -1,3 +1,4 @@
+import { businessOn, managedChoices, onBusinessSetup } from "./businessSwitchState";
 import type {Express,Request,Response,NextFunction} from 'express';
 import { randomUUID } from 'node:crypto';
 import { pool } from '@shared/db';
@@ -9,7 +10,7 @@ import { chefPushMessage, decryptToken, encryptToken, fingerprint, isUuid, match
 
 type Config = { projectId: string; key: Buffer };
 function config(): Config | undefined {
-  if (process.env.CHEF_PUSH_ENABLED !== 'true') return;
+  if (!managedChoices() && process.env.CHEF_PUSH_ENABLED !== 'true') return;
   const projectId = process.env.CHEF_EXPO_PROJECT_ID;
   const key = process.env.CHEF_PUSH_KEY_HEX;
   if (!process.env.JWT_SECRET || !isUuid(projectId) || !key || !/^[a-f0-9]{64}$/i.test(key) ||
@@ -115,6 +116,7 @@ export function registerChefPushRoutes(app:Express) {
 
 export function startChefPushWorker() {
   if (process.env.CHEF_PUSH_ENABLED==='true' && !config()) console.error('[chef-push] Invalid Chef project/key configuration; dispatch disabled.');
+  if (!config() && !managedChoices()) {onBusinessSetup(startChefPushWorker);return;}
   if (config()) setInterval(() => void runChefPush(),15000).unref();
 }
 
@@ -126,7 +128,7 @@ export async function deliverChefPush(cfg:Config, send:Provider=sendExpoPush) {
     const {rows:[row]} = await client.query(`SELECT q.*,e.kind,e.source_id,e.revision,e.chef_id,e.created_at,
       to_jsonb(e)->>'driver_id' AS driver_id,to_jsonb(e)->>'driver_accepted_at' AS driver_accepted_at
       FROM chef_push_deliveries q JOIN chef_push_events e ON e.id=q.event_id
-      WHERE q.state IN ('queued','receipt') AND q.next_attempt<=now()
+      WHERE q.state IN ('queued','receipt') ${businessOn('push')?'':"AND q.state='receipt'"} AND q.next_attempt<=now()
       ORDER BY q.next_attempt,q.event_id,q.device_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED`);
     if (!row) {await client.query('COMMIT');return false;}
     const finish = (state:string,error:string|null=null,ticket:string|null=null,delay=0,increment=0) => client.query(`
@@ -220,7 +222,7 @@ async function runChefPush() {
   running = true;
   try {
     // Bound the send window and exclude devices registered after the event.
-    await pool.query(`INSERT INTO chef_push_deliveries(event_id,device_id)
+    if(businessOn("push")) await pool.query(`INSERT INTO chef_push_deliveries(event_id,device_id)
       SELECT e.id,d.id FROM chef_push_events e JOIN chef_push_devices d
       ON d.chef_id=e.chef_id AND d.project_id=$1 AND d.created_at<=e.created_at
       WHERE e.created_at>now()-interval '15 minutes' AND d.active_until>now() AND d.revoked_at IS NULL

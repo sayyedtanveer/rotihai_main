@@ -1,3 +1,4 @@
+import { onBusinessSetup, managedChoices } from "./businessSwitchState";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db, sql } from "@shared/db";
@@ -5,6 +6,7 @@ import { requireAdminOrManager, type AuthenticatedAdminRequest } from "./adminAu
 import { invalidateCachePrefix } from "./cache";
 import { openEvidence, sealEvidence, validateEvidenceUpload } from "./onboardingPrivateData";
 import { saveImageFile, deleteImageFile } from "./imageService";
+import { Router } from "express";
 import { applicationPath, selfOnboardingEnabled } from "./partnerSelfOnboarding";
 import { OtpError } from "./services/customerOtp";
 import { updateCatalogMetadata } from "./catalogMetadata";
@@ -83,7 +85,14 @@ export function registerPartnerCatalogDrafts(
   identify: (tx: Tx, req: Request, write: boolean) => Promise<Identity>,
   permitReview: (tx: Tx, adminId: string) => Promise<void>,
 ) {
-  if (!selfOnboardingEnabled()) return;
+  if (!selfOnboardingEnabled()) {
+    if(process.env.ROTIHAI_HOSTED_QA==="true" && !managedChoices()){
+      const late=Router();
+      app.use(late);
+      onBusinessSetup(()=>registerPartnerCatalogDrafts(late as unknown as Express,identify,permitReview));
+    }
+    return;
+  }
   const path = applicationPath + "/menu";
   const admin = "/api/admin/business-operations/onboarding/:id/menu";
 

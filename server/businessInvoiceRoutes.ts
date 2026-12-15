@@ -1,3 +1,4 @@
+import { businessOn } from "./businessSwitchState";
 import { hostedFeatures } from "./hostedQaPolicy";
 import { createHash, randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
@@ -325,7 +326,7 @@ export function registerBusinessInvoiceRoutes(app:Express) {
     const id=idSchema.safeParse(req.params.id);
     const input=z.object({series:z.string().regex(/^[A-Z0-9]{1,5}$/)}).strict().safeParse(req.body);
     if(!id.success||!input.success) throw new FinanceError(400,"Choose an approved invoice series.");
-    if(process.env.ROTIHAI_BUSINESS_INVOICE_ISSUE_ENABLED!=="true") throw new FinanceError(409,"Invoice issuance is disabled.");
+    if(!businessOn("invoices",process.env.ROTIHAI_BUSINESS_INVOICE_ISSUE_ENABLED==="true")) throw new FinanceError(409,"Invoice issuance is disabled.");
     const actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     const issued=await db.transaction(async tx=>{
       await financePermission(tx,actor,"invoice_issue");

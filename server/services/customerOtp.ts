@@ -1,3 +1,4 @@
+import { businessOn, managedChoices } from "../businessSwitchState";
 import { qaRecipientAllowed } from "../hostedQaPolicy";
 import axios from "axios";
 import { randomUUID, timingSafeEqual } from "node:crypto";
@@ -42,9 +43,9 @@ function configuration(phone: string, local: boolean, purpose: "customer" | "par
   }
   const key = process.env.TWO_FACTOR_API_KEY?.trim();
   const template = (rider ? process.env.ROTIHAI_RIDER_OTP_TEMPLATE : partner ? process.env.ROTIHAI_PARTNER_OTP_TEMPLATE : process.env.TWO_FACTOR_OTP_TEMPLATE)?.trim();
-  if (mode !== "2factor" || !key || !/^[a-z0-9-]{24,128}$/i.test(key) || /YOUR|REPLACE/i.test(key) ||
+  if ((mode ?? (managedChoices() ? "2factor" : undefined)) !== "2factor" || !key || !/^[a-z0-9-]{24,128}$/i.test(key) || /YOUR|REPLACE/i.test(key) ||
       !template || !/^[\w-]{1,80}$/.test(template) || /YOUR|REPLACE/i.test(template)) throw unavailable();
-  return { mode, key, template } as const;
+  return { mode:"2factor", key, template } as const;
 }
 
 async function providerRequest(key: string, path: string, verifying = false) {
@@ -65,6 +66,8 @@ async function providerRequest(key: string, path: string, verifying = false) {
 }
 
 export async function sendCustomerOtp(phone: string, local: boolean, purpose: "customer" | "partner" | "rider" = "customer") {
+  if (!businessOn(purpose==="customer"?"customerCode":purpose==="partner"?"partnerCode":"riderCode"))
+    throw new OtpError(503,"New sign-in codes are paused for this account type.");
   const config = configuration(phone, local, purpose);
   if (config.mode === "mock") return { mode: config.mode, session: randomUUID(), mockPhone: phone, mockPurpose: purpose };
   const result = await providerRequest(config.key, `+91${phone}/AUTOGEN/${encodeURIComponent(config.template)}`);
