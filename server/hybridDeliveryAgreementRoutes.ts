@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import { randomUUID } from "node:crypto";
 import type { Express, Response } from "express";
 import { sql } from "drizzle-orm";
@@ -109,7 +110,7 @@ function policyRevision(policy: ReadState["config"]["history"][number] | undefin
 function view(state: ReadState, admin: boolean) {
   const { config, agreement, status, blockers, installed, policyDigest } = state;
   const exposedTerms = admin ? config.terms : agreement?.hybrid_terms;
-  const runtime = hybridRuntimeRequested() && ["development", "test"].includes(process.env.NODE_ENV ?? "") &&
+  const runtime = hybridRuntimeRequested() && pilotRuntime() &&
     process.env.ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED === "true";
   const pricingVersion = ordinaryDeliveryPricingVersion();
   const currentMode = config.chef.chefType === "restaurant" && !config.chef.isActive ? "unavailable"

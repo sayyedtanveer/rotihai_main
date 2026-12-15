@@ -94,3 +94,7 @@ This date denotes source inspection. The activation dates and deployed state of 
 - The PostgreSQL-enforced read-only check of normal local `rotihai.public` found zero configured or approved GST rules and 20 recent quotes without a tax snapshot. Neither GST rollout flag is enabled in the checked local environment file. A confirmed local tax rule still requires an effective supply date, exactly one approved matching rule for the applicable kitchen, product and destination PIN, and any charged delivery or platform service.
 - No rate, pricing formula, order placement, payout setting or existing database configuration changed. See the [Cart acceptance report](../business-operations/CUSTOMER_COMPACT_CART_ACCEPTANCE.md) for isolated Web and handset results.
 - A shared local fixture verified Customer Web and physical Android Cart, Checkout and Order Details. The saved order and signed mock payment agreed with the ₹176.00 quote. [Screens, tests and amount evidence](../business-operations/CUSTOMER_COMPACT_CART_ACCEPTANCE.md#local-gst-configuration-and-running-code)
+
+## 2026-12-15 — Hosted QA workflow opt-in
+
+Enabled the existing finance, GST, invoice, hybrid and subscription rider gates for verified QA deployments. Preserved authorization, rule coverage, pricing and payout formulas. Added guest sandbox proof support. Offline billing, finance, hybrid, settlement and delivery fixtures passed. No deployed tax, payment, settlement, migration or transfer was exercised.

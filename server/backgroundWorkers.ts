@@ -1,3 +1,4 @@
+import { hostedRestricted } from "./hostedQaPolicy";
 import { startGstOfficialSourceChecks } from "./businessGstOfficialSources";
 import { startChefPushWorker } from "./chefPush";
 import { startCravingAnalyticsMaintenance } from "./cravingAnalytics";
@@ -11,7 +12,7 @@ import { storage } from "./storage";
 let started = false;
 
 export function startApplicationWorkers(env = process.env) {
-  if (started || Object.hasOwn(env, "ROTIHAI_HOSTED_QA") || env.ROTIHAI_LOCAL_QA_MODE) return;
+  if (started || hostedRestricted(env) || env.ROTIHAI_LOCAL_QA_MODE) return;
   started = true;
   startGstOfficialSourceChecks();
   startChefPushWorker();

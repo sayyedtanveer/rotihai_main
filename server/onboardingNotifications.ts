@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import { currentNamedAccess } from "./adminAccessPolicy";
 import { createHash } from "node:crypto";
 import type { Express } from "express";
@@ -68,7 +69,7 @@ export function registerOnboardingNotifications(app: Express) {
 
 export function startOnboardingEmailDelivery() {
   if (process.env.ROTIHAI_ONBOARDING_EMAIL_ENABLED !== "true" ||
-      !["test","development"].includes(process.env.NODE_ENV ?? "")) return;
+      !pilotRuntime()) return;
   const recipients = [...new Set((process.env.ROTIHAI_ONBOARDING_EMAIL_RECIPIENTS ?? "")
     .split(",").map(email => email.trim().toLowerCase()).filter(Boolean))];
   const sender = process.env.ROTIHAI_ONBOARDING_EMAIL_FROM ?? "";

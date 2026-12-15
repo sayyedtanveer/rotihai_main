@@ -1,3 +1,4 @@
+import { qaRecipientAllowed } from "./hostedQaPolicy";
 import axios from "axios";
 import { formatTime12Hour } from "../shared/timeFormatter";
 
@@ -57,7 +58,7 @@ interface WhatsAppTemplateMessage {
 type WhatsAppMessage = WhatsAppTextMessage | WhatsAppTemplateMessage;
 
 export async function sendWhatsAppMessage(phoneNumber: string, message: string, contextId?: string): Promise<boolean> {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return false;
+  if (!qaRecipientAllowed("phone", phoneNumber)) return false;
   if (!WHATSAPP_API_URL || !WHATSAPP_API_TOKEN || !WHATSAPP_PHONE_NUMBER_ID) {
     console.warn("[WHATSAPP] Service not configured. Skipping message.");
     return false;
@@ -153,7 +154,7 @@ export async function sendWhatsAppTemplateMessage(
   fallbackMessage: string,
   contextId?: string
 ): Promise<boolean> {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return false;
+  if (!qaRecipientAllowed("phone", phoneNumber)) return false;
   if (!WHATSAPP_API_URL || !WHATSAPP_API_TOKEN || !WHATSAPP_PHONE_NUMBER_ID) {
     console.warn("[WHATSAPP] Service not configured. Skipping message.");
     return false;

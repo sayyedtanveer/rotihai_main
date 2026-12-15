@@ -1,5 +1,9 @@
 # RotiHai QA environment
 
+## Hosted workflow testing — 2026-12-15
+
+[QA feature setup and verification](qa-features.md) describes the opt-in profile, Render and Vercel imports, and the separate Cashfree sandbox and manual simulation settings. The provider restrictions below describe the default profile without ROTIHAI_QA_FEATURES_ENABLED=true. Enabling that key permits workers, test providers, authenticated uploads and gated business workflows after project validation. Explicit onboarding and agreement write controls still apply. Production resources are unchanged.
+
 ## Status and Git
 
 Hosted QA uses the normal Express API and shared PostgreSQL pool, not a separate
@@ -32,7 +36,7 @@ component of the URI. Never disable certificate verification or use port 6543.
   (comma-separated). Use a QA-only `DATABASE_URL` and independent `JWT_SECRET`.
 - Set `ROTIHAI_QA_FRONTEND_ORIGINS=https://rotihaiqa.vercel.app`.
   Render sets `PORT`; Express binds to `0.0.0.0`. Vercel serves the frontend.
-- Omit live provider credentials. Hosted QA skips workers, seed writes and
+- Omit live provider credentials. By default hosted QA skips workers, seed writes and
   external uploads, and guards existing external payment and messaging calls.
   Live OTP and payment verification are intentionally unavailable.
 

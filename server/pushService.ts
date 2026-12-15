@@ -1,3 +1,4 @@
+import { hostedRestricted } from "./hostedQaPolicy";
 /**
  * Push Notification Utilities
  * Handles push notification sending to offline users
@@ -123,7 +124,7 @@ export async function sendPushToUser(
     data?: Record<string, any>;
   }
 ) {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return { success: false, sentCount: 0 };
+  if (hostedRestricted()) return { success: false, sentCount: 0 };
   if (userType === 'customer') await sendCustomerMobilePush(userId, notification);
   await ensureInitialized();
 
@@ -206,7 +207,7 @@ export async function sendPushToAllAdmins(notification: {
   tag?: string;
   data?: Record<string, any>;
 }) {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return { success: false, sentCount: 0 };
+  if (hostedRestricted()) return { success: false, sentCount: 0 };
   await ensureInitialized();
 
   try {

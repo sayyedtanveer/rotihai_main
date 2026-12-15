@@ -1,3 +1,4 @@
+import { qaGpaySimulator } from "../hostedQaPolicy";
 import { db } from "../../shared/db";
 import { orders, paymentVerificationLog } from "../../shared/schema";
 import { eq, and, desc } from "drizzle-orm";
@@ -62,6 +63,7 @@ class GPayVerificationService {
       // Quoted orders always verify the persisted payable amount, never an amount supplied by the client.
       expectedAmount = Number(order.total);
       expectedPhone = order.expectedPayerPhone || order.phone;
+      if (qaGpaySimulator() && order.paymentSource !== "google-pay") return {verified:false, reason:"order_not_found"};
       // 2. Check if already verified to avoid duplicate processing
       if (order.paymentVerifiedBy && order.paymentStatus === "confirmed") {
         return {
@@ -238,7 +240,7 @@ class GPayVerificationService {
       
       // Check if there's a pending payment in our simulated store
       // This would be replaced with real UPI provider API call
-      if (process.env.NODE_ENV !== "development" && process.env.NODE_ENV !== "test") return null;
+      if (!qaGpaySimulator() && process.env.NODE_ENV !== "development" && process.env.NODE_ENV !== "test") return null;
       const simulatedPayment = (global as any).simulatedGPayPayments?.[orderId];
       
       if (simulatedPayment) {

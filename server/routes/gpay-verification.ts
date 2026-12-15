@@ -1,3 +1,4 @@
+import { qaGpaySimulator } from "../hostedQaPolicy";
 /**
  * Google Pay Payment Verification API Routes
  * Handles payment verification, manual checks, and recovery flows
@@ -23,7 +24,7 @@ const router = Router();
  * - Auto-polling hasn't detected payment yet
  */
 async function verify(req: Request, res: Response) {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return res.status(503).json({ message: "Payment verification is disabled in hosted QA." });
+  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") && !qaGpaySimulator()) return res.status(503).json({ message: "Payment verification is disabled in hosted QA." });
   const orderId = req.params.orderId || req.body?.orderId;
   if (typeof orderId !== "string") return res.status(400).json({message:"Order ID required"});
   try {
@@ -56,39 +57,45 @@ router.get("/verification-status/:orderId", paymentStatus);
 
 /**
  * POST /api/payments/simulate-gpay-payment
- * DEVELOPMENT ONLY: Simulate a Google Pay payment for testing
+ * Development or verified manual QA only: Simulate a Google Pay payment for testing
  * 
  * This endpoint should be disabled in production
  */
 router.post("/simulate-gpay-payment", requireAdminOrManager(), async (req, res) => {
-  // Only allow in development
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") || process.env.NODE_ENV !== "development") {
+  // Keep simulation separate from hosted gateway orders.
+  if (!qaGpaySimulator() && (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") || process.env.NODE_ENV !== "development")) {
     return res.status(403).json({
       error: "forbidden",
-      message: "This endpoint is only available in development mode",
+      message: "This endpoint is only available in development or the QA simulator",
     });
   }
 
   try {
     const { orderId, senderPhone, amount, reference } = req.body;
 
-    if (!orderId || !senderPhone || !amount) {
+    if (typeof orderId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(orderId) || typeof senderPhone !== "string" || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
       return res.status(400).json({
         error: "missing_fields",
         message: "orderId, senderPhone, and amount required",
       });
     }
 
+    if (qaGpaySimulator()) {
+      const order = await db.query.orders.findFirst({where:eq(orders.id,orderId)});
+      if (!order || order.paymentSource !== "google-pay" || order.paymentStatus !== "pending") {
+        return res.status(409).json({message:"Select a pending manual QA order."});
+      }
+    }
     // Store simulated payment
     if (!(global as any).simulatedGPayPayments) {
-      (global as any).simulatedGPayPayments = {};
+      (global as any).simulatedGPayPayments = Object.create(null);
     }
 
     (global as any).simulatedGPayPayments[orderId] = {
       orderId,
       transactionId: `GPY-SIM-${Date.now()}`,
       senderPhone,
-      amount: parseFloat(amount),
+      amount: Number(amount),
       reference: reference || `Order#${orderId}`,
       timestamp: new Date(),
     };

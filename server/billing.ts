@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import {validCoordinates} from '@shared/addressLocation';
 import {createHash,randomUUID} from 'node:crypto';
 import {eq,and,sql} from 'drizzle-orm';
@@ -363,7 +364,7 @@ export async function issueQuote(body:any,owner:string){
  const data=await calculateQuote(body,owner);const quoteId=randomUUID(),expiresAt=new Date(Date.now()+5*60*1000);
  const gateway = process.env.ROTIHAI_ORDER_PAYMENT_PROVIDER;
  const paymentAccessToken = owner === "guest" && ["cashfree_sandbox","mock"].includes(gateway ?? "") &&
-  ["test","development"].includes(process.env.NODE_ENV ?? "") ? randomUUID()+randomUUID() : undefined;
+  pilotRuntime() ? randomUUID()+randomUUID() : undefined;
  const values={id:quoteId,owner,inputHash:data.inputHash,
   data:{...data,...(paymentAccessToken ? {guestPaymentHash:digest(paymentAccessToken)} : {})},expiresAt};
  if (data.delivery.rateScope === 'global' && data.privatePricing && process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true') {

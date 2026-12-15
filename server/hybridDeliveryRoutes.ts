@@ -1,3 +1,4 @@
+import { hostedFeatures } from "./hostedQaPolicy";
 import type { Express, Response } from "express";
 import { z } from "zod";
 import type { Order } from "@shared/schema";
@@ -176,7 +177,7 @@ async function flushHybridDeliveryOffers() {
 }
 
 export function hybridDrainPermitted() {
-  return !Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") && process.env.NODE_ENV === "development" &&
+  return (hostedFeatures() || (!Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") && process.env.NODE_ENV === "development")) &&
     process.env.ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED === "true" &&
     process.env.ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED !== "false";
 }

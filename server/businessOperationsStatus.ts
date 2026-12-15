@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import { operationCapability } from "../shared/adminCapabilities";
 import { onboardingRuntimeEnabled } from "./hostedQaPolicy";
 import type { Express } from "express";
@@ -30,20 +31,20 @@ export function registerBusinessOperationsStatus(app: Express) {
           to_regclass('public.business_invoices') IS NOT NULL AS invoices,
           to_regclass('public.business_settlement_statements') IS NOT NULL AS settlements
       `);
-      const pilot = ["development", "test"].includes(process.env.NODE_ENV ?? "");
+      const pilot = pilotRuntime();
       const onboardingPilot = onboardingRuntimeEnabled(process.env);
       const row = rows[0];
       const draftBlockers = [
         !row.queue && "Apply the reviewed Business Operations schema (02_PARTNER_ONBOARDING.sql).",
         !onboardingPilot && "Draft changes require a local pilot or verified hosted QA onboarding opt-in.",
-        process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED !== "true" && "Enable ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED in the local pilot.",
+        process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED !== "true" && "Enable ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED in the onboarding pilot.",
       ].filter(Boolean);
       const reviewBlockers = [
         !row.readiness && "Apply the Partner and Rider onboarding schema (02_PARTNER_ONBOARDING.sql and 03_RIDER_ONBOARDING.sql).",
         !onboardingPilot && "Invitations and reviews require a local pilot or verified hosted QA onboarding opt-in.",
-        process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED !== "true" && "Enable ROTIHAI_BUSINESS_ONBOARDING_ENABLED in the local pilot.",
+        process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED !== "true" && "Enable ROTIHAI_BUSINESS_ONBOARDING_ENABLED in the onboarding pilot.",
         !/^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "") &&
-          "Configure ROTIHAI_ONBOARDING_EVIDENCE_KEY with a 32-byte base64 key in the local pilot.",
+          "Configure ROTIHAI_ONBOARDING_EVIDENCE_KEY with a 32-byte base64 key in the onboarding pilot.",
       ].filter(Boolean);
       const reviewWrites = reviewBlockers.length === 0;
       const identity = req.admin!;

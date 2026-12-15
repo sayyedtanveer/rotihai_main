@@ -58,10 +58,61 @@ export function validateHostedQa(env: Environment): void {
     return !origin || origin.protocol !== "https:" || origin.origin !== value ||
       origin.hostname === "rotihai.com" || origin.hostname.endsWith(".rotihai.com") || value.includes("*");
   })) reject("explicit HTTPS QA frontend origins required");
+  if (env.ROTIHAI_QA_FEATURES_ENABLED === "true") {
+    if (env.RENDER !== "true" || env.NODE_ENV !== "production" || env.ENABLE_VITE !== "false" ||
+        env.ALLOW_PROD_DB_IN_DEV || env.ROTIHAI_LOCAL_QA_MODE || env.ROTIHAI_DEV_STATIC_OTP_ENABLED === "true" ||
+        env.ROTIHAI_PAYMENT_PRODUCTION_DATABASE_URL || env.ROTIHAI_MOCK_WEBHOOK_SECRET ||
+        Object.entries(env).some(([key,value]) => value && key.startsWith("CASHFREE_") &&
+          !/^CASHFREE_(ENV|SANDBOX_(CLIENT_ID|CLIENT_SECRET|RETURN_ORIGIN|NOTIFY_URL))$/.test(key))) {
+      reject("invalid hosted feature configuration");
+    }
+    const mode = env.ROTIHAI_ORDER_PAYMENT_PROVIDER;
+    if (mode === "cashfree_sandbox" && env.ROTIHAI_QA_GPAY_SIMULATOR_ENABLED === "true") reject("disable GPay simulation for Cashfree sandbox");
+    if (mode && mode !== "cashfree_sandbox" && mode !== "manual") reject("only sandbox payments supported");
+    if (env.CASHFREE_ENV && env.CASHFREE_ENV !== "sandbox") reject("invalid gateway environment");
+    if (mode === "cashfree_sandbox") {
+      const webhook = env.CASHFREE_SANDBOX_NOTIFY_URL;
+      if (env.CASHFREE_ENV !== "sandbox" || !env.CASHFREE_SANDBOX_CLIENT_ID?.trim() ||
+          !env.CASHFREE_SANDBOX_CLIENT_SECRET?.trim() || !origins.includes(env.CASHFREE_SANDBOX_RETURN_ORIGIN ?? "") ||
+          (webhook && (!env.RENDER_EXTERNAL_URL?.startsWith("https://") ||
+            webhook !== env.RENDER_EXTERNAL_URL + "/api/payments/gateway/webhook"))) {
+        reject("incomplete sandbox credentials or invalid QA return/webhook destination");
+      }
+    }
+    return;
+  }
   if (env.ENABLE_VITE !== "false" || env.ROTIHAI_LOCAL_QA_MODE ||
       env.ALLOW_PROD_DB_IN_DEV || env.ROTIHAI_ORDER_PAYMENT_PROVIDER || env.CASHFREE_ENV ||
       Object.entries(env).some(([key, value]) => value &&
         /^(?:CASHFREE|RESEND|VAPID|CLOUDINARY|TWILIO|MSG91|FIREBASE|FCM|EXPO|SMTP|RAZORPAY|WHATSAPP|EVOLUTION_GO)_/.test(key))) {
     reject("live or unreviewed provider configuration is forbidden");
   }
+}
+
+export function hostedFeatures(env: Environment = process.env) {
+  return verifiedHostedPilot(env, "ROTIHAI_QA_FEATURES_ENABLED");
+}
+
+export function pilotRuntime(env: Environment = process.env) {
+  return Object.hasOwn(env, "ROTIHAI_HOSTED_QA") ? hostedFeatures(env) :
+    ["development","test"].includes(env.NODE_ENV ?? "");
+}
+
+export function hostedRestricted(env: Environment = process.env) {
+  return Object.hasOwn(env, "ROTIHAI_HOSTED_QA") && !hostedFeatures(env);
+}
+
+export function qaRecipientAllowed(kind: "phone" | "email", recipient: string, env: Environment = process.env) {
+  if (!Object.hasOwn(env, "ROTIHAI_HOSTED_QA")) return true;
+  if (!hostedFeatures(env) || typeof recipient !== "string" || !recipient) return false;
+  const list = kind === "phone" ? env.ROTIHAI_QA_TEST_PHONES : env.ROTIHAI_QA_TEST_EMAILS;
+  const value = kind === "phone" ? recipient.replace(/[ ()+-]/g,"").replace(/^91(?=[0-9]{10}$)/,"") :
+    recipient.trim().toLowerCase();
+  if (kind === "phone" ? !/^[6-9][0-9]{9}$/.test(value) : !/^[^@,;<>\s]+@[^@,;<>\s]+$/.test(value)) return false;
+  return !!list?.split(",").some(entry => entry.trim().toLowerCase() === value);
+}
+
+export function qaGpaySimulator(env: Environment = process.env) {
+  return hostedFeatures(env) && env.ROTIHAI_QA_GPAY_SIMULATOR_ENABLED === "true" &&
+    (!env.ROTIHAI_ORDER_PAYMENT_PROVIDER || env.ROTIHAI_ORDER_PAYMENT_PROVIDER === "manual");
 }

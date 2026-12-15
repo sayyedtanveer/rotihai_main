@@ -5,6 +5,7 @@ import { eq, and, gte, isNull, lt } from "drizzle-orm";
 import { storage } from "./storage";
 import { sendScheduledOrder2HourReminder, sendMissedDeliveryNotification } from "./whatsappService";
 import { sendMissedDeliveryEmail } from "./emailService";
+import { qaGpaySimulator } from "./hostedQaPolicy";
 import { gpayVerificationService } from "./services/gpayVerificationService";
 import { buildRestaurantConfig, calculateRestaurantStatus } from "./utils/restaurantStatus";
 
@@ -24,6 +25,7 @@ const lastKnownScheduleState = new Map<string, boolean>();
  * Success path: Auto-confirms order, creates user account, sends SMS
  */
 export async function verifyPendingGPayPayments(): Promise<void> {
+  if (process.env.ROTIHAI_HOSTED_QA && !qaGpaySimulator()) return;
   try {
     console.log("[GPAY-POLLING] Starting Google Pay payment verification...");
 

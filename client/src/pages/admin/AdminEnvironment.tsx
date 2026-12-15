@@ -79,12 +79,12 @@ export default function AdminEnvironment() {
   const target: Target | null = filter==="QA" || filter==="Production" ? filter : null;
   const get = (key:string) => rows.find(row=>row.key===key);
   const mode = get("NODE_ENV")?.value;
-  const qa = mode === "development" || mode === "test";
+  const qa = mode === "development" || mode === "test" || (get("ROTIHAI_QA_FEATURES_ENABLED")?.on && get("ROTIHAI_QA_ONBOARDING_WRITES_ENABLED")?.on);
   const checks = ["PARTNER","RIDER"].map(kind=>{
     const flag = "ROTIHAI_"+kind+"_SELF_ONBOARDING_ENABLED";
     const missing = ["ROTIHAI_BUSINESS_ONBOARDING_ENABLED","ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED",flag,
       "VITE_ROTIHAI_BUSINESS_ONBOARDING_ENABLED","VITE_"+flag].filter(key=>!get(key)?.on);
-    if (!qa) missing.unshift("Self-service requires local development or test. Hosted QA supports admin onboarding only.");
+    if (!qa) missing.unshift("Hosted self-service needs ROTIHAI_QA_FEATURES_ENABLED and ROTIHAI_QA_ONBOARDING_WRITES_ENABLED.");
     for (const row of rows) if (row.issue && ["JWT_SECRET","ROTIHAI_ONBOARDING_EVIDENCE_KEY"].includes(row.key)) missing.push(row.key);
     return {kind,missing};
   });
@@ -119,8 +119,8 @@ export default function AdminEnvironment() {
       </div>
       {target && <aside className="space-y-1 rounded-xl border bg-muted/40 p-4 text-sm">
         <strong>Compare this deployment with {target}</strong>
-        <p>{target==="QA" ? "For approved admin onboarding tests on isolated Render QA. Keep NODE_ENV=production. Hosted OTP and applicant self-service are blocked." : "Reference for a separate production release only. Never apply production values to this QA service."}</p>
-        <p>Hosted QA requires payment providers to be unset. Checks cover required settings, known formats and selected integrations. Credentials and external services are not tested.</p>
+        <p>{target==="QA" ? "Full QA profile. Keep NODE_ENV=production and use QA contacts, devices and credentials. Review the manual steps before deploying." : "Reference for a separate production release only. Never apply production values to this QA service."}</p>
+        <p>QA supports Cashfree sandbox or manual GPay simulation. Checks cover required settings, known formats and selected integrations. Credentials and external services are not tested.</p>
         <RenderCopy key={target} target={target} changes={changes[target]} />
       </aside>}
       <div className="flex flex-wrap items-center gap-2">

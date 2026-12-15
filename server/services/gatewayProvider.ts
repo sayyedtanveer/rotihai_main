@@ -1,3 +1,4 @@
+import { hostedFeatures } from "../hostedQaPolicy";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const cashfreeVersion = "2026-01-01";
@@ -63,15 +64,16 @@ export function cashfreeProductionProfile(env: NodeJS.ProcessEnv) {
 export function gatewayConfiguration(env: NodeJS.ProcessEnv = process.env): GatewayConfig | null {
   const mode = env.ROTIHAI_ORDER_PAYMENT_PROVIDER;
   if (!mode || mode === "manual") return null;
-  if (Object.hasOwn(env, "ROTIHAI_HOSTED_QA")) throw new GatewayError(503, "External payment execution is disabled in hosted QA.");
+  const hostedSandbox = mode === "cashfree_sandbox" && hostedFeatures(env);
+  if (Object.hasOwn(env, "ROTIHAI_HOSTED_QA") && !hostedSandbox) throw new GatewayError(503, "External payment execution is disabled in hosted QA.");
   if (mode === "cashfree_production") throw new GatewayError(503, "Cashfree production execution is disabled in this release.");
   const unavailable = () => new GatewayError(503, "Sandbox payments are unavailable in this environment.");
   if ((mode !== "cashfree_sandbox" && mode !== "mock") ||
-      !["development", "test"].includes(env.NODE_ENV ?? "")) throw unavailable();
+      (!hostedSandbox && !["development", "test"].includes(env.NODE_ENV ?? ""))) throw unavailable();
   if (env.CASHFREE_PRODUCTION_CLIENT_ID || env.CASHFREE_PRODUCTION_CLIENT_SECRET ||
       env.CASHFREE_PRODUCTION_RETURN_ORIGIN || env.CASHFREE_PRODUCTION_NOTIFY_URL ||
       env.ROTIHAI_PAYMENT_PRODUCTION_DATABASE_URL || env.CASHFREE_ENV === "production") throw unavailable();
-  try {
+  if (!hostedSandbox) try {
     const db = new URL(env.DATABASE_URL ?? "");
     if (!["postgresql:", "postgres:"].includes(db.protocol) ||
         !["127.0.0.1", "localhost", "[::1]"].includes(db.hostname) ||

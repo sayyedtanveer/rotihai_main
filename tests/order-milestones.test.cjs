@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript');
-const root=path.resolve('.'),user=path.resolve(root,'../rotihai-user'),chef=path.resolve(root,'../RotiHaiMobileApp');
+const root=path.resolve('.'),user=process.env.ROTIHAI_TEST_MOBILE_ROOT || path.resolve(root,'../rotihai-user'),chef=process.env.ROTIHAI_TEST_CHEF_ROOT || path.resolve(root,'../RotiHaiMobileApp');
 const clone=x=>x==null?x:JSON.parse(JSON.stringify(x));
 function ast(file){return ts.createSourceFile(file,fs.readFileSync(file,'utf8'),ts.ScriptTarget.Latest,true,file.endsWith('x')?ts.ScriptKind.TSX:ts.ScriptKind.TS)}
 function find(sf,p){let out;function walk(n){if(!out&&p(n))out=n;ts.forEachChild(n,walk)}walk(sf);assert.ok(out,'Source node exists: '+sf.fileName);return out}
@@ -8,7 +8,7 @@ function method(name,deps){const sf=ast('server/storage.ts'),n=find(sf,n=>ts.isM
 function callback(file,verb,route,deps){const sf=ast(file),call=find(sf,n=>ts.isCallExpression(n)&&n.expression.getText(sf)==='app.'+verb&&n.arguments[0]?.text===route);return compile(call.arguments.at(-1).getText(sf),deps)}
 const phase4Marker = sourceFunction('server/hybridDeliveryEngine.ts','hybridManaged',{});
 function moduleOf(file,imports={}){const module={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(key=>{assert.ok(key in imports,'Only fixture imports allowed: '+key);return imports[key]},module,module.exports);return module.exports}
-const web=moduleOf('client/src/lib/orderPresentation.ts',{'@shared/offerPricing':{formatOfferQuantities:()=>''}}),mobile=fs.existsSync(user+'/src/application/user/orders/orderPresentation.ts')?moduleOf(user+'/src/application/user/orders/orderPresentation.ts'):null,rules=mobile?moduleOf(user+'/src/application/user/orders/orderRules.ts',{'./orderPresentation':mobile}):null,kitchen=fs.existsSync(chef+'/src/presentation/partner/operations.ts')?moduleOf(chef+'/src/presentation/partner/operations.ts'):null;
+const web=moduleOf('client/src/lib/orderPresentation.ts',{'@shared/checkoutTaxSchema':moduleOf('shared/checkoutTaxSchema.ts',{zod:require('zod')}),'@shared/offerPricing':{formatOfferQuantities:()=>''}}),mobile=fs.existsSync(user+'/src/application/user/orders/orderPresentation.ts')?moduleOf(user+'/src/application/user/orders/orderPresentation.ts'):null,rules=mobile?moduleOf(user+'/src/application/user/orders/orderRules.ts',{'./orderPresentation':mobile}):null,kitchen=fs.existsSync(chef+'/src/presentation/partner/operations.ts')?moduleOf(chef+'/src/presentation/partner/operations.ts'):null;
 function fixture(patch={}){
  let order={id:'order-fixture',chefId:'chef-fixture',userId:'customer-fixture',status:'accepted_by_chef',paymentStatus:'confirmed',assignedTo:null,preparedAt:null,deliveryAcceptedAt:null,deliveryDate:'2026-12-01',deliveryTime:'13:30',deliveryInstructions:' Gate B.\nCall once. ',items:[{id:'food-fixture',name:'Fixture food',quantity:1,variantId:'size-fixture',variantName:'Large',price:59,hotelPrice:42,specialInstructions:' Less spicy.\nPack separately. '}],total:59,...patch};
  let driver={id:'driver-fixture',name:'Fixture Driver',phone:'0000000000',status:'available',isActive:true,totalDeliveries:0};
@@ -147,7 +147,7 @@ function customerDetailView(row) {
     },
   };
   for(const name of ['Page','PaymentAcknowledgmentCelebration','View','Text','OrderPanel','Heading','Body',
-    'OrderProgress','Button','TrackBillRow','SupportChat','ErrorView']) dependencies[name]=name;
+    'CustomerBillCard','OrderTaxDocuments','OrderProgress','Button','TrackBillRow','SupportChat','ErrorView']) dependencies[name]=name;
   const js=ts.transpileModule('('+node.getText(sf).replace('export function','function')+')',{
     compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React},
   }).outputText;
@@ -216,7 +216,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
       getUser:async id=>id==='customer'?{id,phone:'9000000000'}:undefined},
     prepareBilling:async req=>({values:{},quote:{owner:req.headers.authorization?'customer':'guest',distance:{billingDistanceKm:0},items:[item]}}),
     billingFailure:(_res,error)=>{throw error}, insertOrderSchema:schema.insertOrderSchema,
-    normalizeCustomerPhone:moduleOf('server/services/customerOtp.ts',{axios:{},'node:crypto':require('node:crypto'),'../userAuth':{}}).normalizeCustomerPhone,
+    normalizeCustomerPhone:moduleOf('server/services/customerOtp.ts',{'./sharedDevOtp':moduleOf('server/services/sharedDevOtp.ts'),"../hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),axios:{},'node:crypto':require('node:crypto'),'../userAuth':{}}).normalizeCustomerPhone,
     verifyUserToken:()=>({userId:'customer'}),buildRestaurantConfig:()=>({}),calculateRestaurantStatus:()=>({isCurrentlyOpen:true}),
     require:name=>name==='crypto'?require('node:crypto'):{calculateDistance:()=>0},
     insertBilledOrder: payload=>storage.createOrder(payload),publicGatewayMode:()=>false,broadcastNewOrder(){},getPrimaryAdminPhoneNumber:async()=>null,

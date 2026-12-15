@@ -76,11 +76,13 @@ test("QA shows only missing or incorrect baseline values including independent w
     ROTIHAI_BUSINESS_ONBOARDING_ENABLED:"true", ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED:"false",
     ROTIHAI_ONBOARDING_EVIDENCE_KEY:"x".repeat(43)+"=", ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED:"false"};
   const rows = [...environmentReport(env), web];
-  assert.deepEqual([...renderChanges(rows,"QA").values()],[
-    "ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED=true",web.key+"=true",
-  ]);
-  assert.deepEqual(fixes({...env,ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED:"true"},"QA"),{});
+  const changes = renderChanges(rows,"QA");
+  assert.equal(changes.get(web),web.key+"=true");
+  assert.equal(fixes(env,"QA").ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED,"ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED=true");
+  assert.equal(fixes(env,"QA").ROTIHAI_BUSINESS_ONBOARDING_ENABLED,undefined);
+  assert.equal(fixes(env,"QA").ROTIHAI_QA_FEATURES_ENABLED,"ROTIHAI_QA_FEATURES_ENABLED=true");
 });
+
 
 test("enabled integrations require dependencies and malformed secrets never appear", () => {
   const qa = fixes({...base,CHEF_PUSH_ENABLED:"true",CHEF_PUSH_KEY_HEX:"bad-key",TWO_FACTOR_API_KEY:"bad-key",ROTIHAI_ONBOARDING_EMAIL_ENABLED:"true"},"Production");
@@ -101,7 +103,9 @@ test("Render copy includes only literal target fixes and separates web from API"
   assert.equal(all.count+all.manual.length,qa.size);
   assert.match(all.text,/^ENABLE_VITE=false$/m);
   assert.match(all.text,/^ROTIHAI_HOSTED_QA=true$/m);
-  assert.doesNotMatch(all.text,/NODE_ENV=test|OTP_PROVIDER|CASHFREE|TWO_FACTOR|SELF_ONBOARDING_ENABLED=true/);
+  assert.match(all.text,/ROTIHAI_PARTNER_OTP_PROVIDER=2factor/);
+  assert.match(all.text,/ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED=true/);
+  assert.doesNotMatch(all.text,/NODE_ENV=test|CASHFREE|TWO_FACTOR|PREREQUISITES_VERIFIED|CHECKOUT_GST_ENABLED/);
   assert.doesNotMatch(all.text,/987654|short|JWT_SECRET|MOCK|Remove|Set /);
   assert.equal(renderExport(qa,"Web").text,web.key+"=true");
   assert.equal(all.text,renderExport(qa,"API").text+"\n"+web.key+"=true");

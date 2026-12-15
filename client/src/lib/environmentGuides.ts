@@ -4,7 +4,7 @@ function add(key: string, purpose: string, impact: string, qa: string, prod: str
   guides[key] = { purpose, impact, qa, prod };
 }
 
-const pilot = "false · development/test only";
+const pilot = "false · local or hosted QA only";
 const off = "Unset";
 const liveOff = "Unset · live execution disabled in this release";
 
@@ -13,11 +13,15 @@ add("ROTIHAI_QA_SUPABASE_REF", "Identifies the approved Supabase QA project.", "
 add("ROTIHAI_PRODUCTION_SUPABASE_REFS", "Blocks production projects from QA.", "QA startup fails if missing or overlapping.", "Comma-separated live project references", off);
 add("ROTIHAI_QA_FRONTEND_ORIGINS", "Allows the QA web application to call the API.", "Missing origins prevent startup. Other websites are denied.", "Comma-separated HTTPS QA origins", off);
 add("ROTIHAI_QA_DB_CA_PEM", "Adds the QA database trust certificate.", "Default certificate trust is used.", "Approved CA PEM only if needed", off);
-add("ROTIHAI_QA_AGREEMENT_WRITES_ENABLED", "Allows verified hosted agreement changes.", "Hosted agreement writes remain disabled.", "true only for authorized agreement tests", off);
+add("ROTIHAI_QA_AGREEMENT_WRITES_ENABLED", "Allows verified hosted agreement changes.", "Hosted agreement writes remain disabled.", "true for agreement tests", off);
 add("ROTIHAI_QA_ONBOARDING_WRITES_ENABLED", "Allows verified hosted admin onboarding changes.", "Hosted onboarding writes remain disabled even if draft flags are on.", "true for authorized admin onboarding tests", off);
-add("NODE_ENV", "Selects server mode and limits pilot features.", "Pilot checks reject missing or unsupported modes. Production blocks pilot writes.", "production on Render QA", "production");
+add("ROTIHAI_QA_FEATURES_ENABLED","Enables verified hosted QA workflows, workers and test providers.","Hosted providers and pilot workflows remain restricted.","true",off);
+add("ROTIHAI_QA_TEST_PHONES","Limits hosted SMS and WhatsApp delivery to QA contacts.","OTP and WhatsApp sends are blocked.","Comma-separated ten-digit tester numbers",off);
+add("ROTIHAI_QA_TEST_EMAILS","Limits hosted email delivery to QA inboxes.","Recovery and notification emails cannot be delivered.","Comma-separated QA inboxes",off);
+add("ROTIHAI_QA_GPAY_SIMULATOR_ENABLED","Enables the admin payment simulator for manual QA orders.","No simulated GPay receipts.","true only in manual mode, false with Cashfree",off);
+add("NODE_ENV", "Selects server mode and limits pilot features.", "Hosted QA requires production mode plus verified QA flags.", "production on Render QA", "production");
 add("DATABASE_URL", "Connects the API to PostgreSQL.", "Database initialization and data-backed requests fail.", "Dedicated QA database URL", "Live database URL");
-add("ALLOW_PROD_DB_IN_DEV", "Overrides the development database guard.", "The guard stays in place. Normal QA needs no override.", "false", off);
+add("ALLOW_PROD_DB_IN_DEV", "Overrides the development database guard.", "The guard stays in place. Hosted QA requires this key to be absent.", off, off);
 add("PORT", "Selects the API listening port.", "Defaults to 5000. The isolated QA launcher requires 5002.", "5002 for local acceptance, otherwise host port", "Render-provided port");
 add("ENABLE_VITE", "Runs the Vite development server alongside the API.", "Use built assets or a separate frontend. Even the string false suppresses Render self-pings.", "false on Render QA", off);
 add("RENDER_EXTERNAL_URL", "Supplies the host for periodic health requests.", "No Render self-ping. The API can still serve requests.", "Render-provided URL if hosted", "Render-provided URL");
@@ -32,14 +36,14 @@ add("ROTIHAI_DEV_STATIC_OTP_ALLOWLIST", "Restricts which numbers can use the sha
 add("TWO_FACTOR_API_KEY", "Authenticates SMS verification requests to 2Factor.", "All roles using 2factor lose SMS verification.", "QA provider key for SMS tests", "Live provider key for SMS");
 for (const role of ["customer", "partner", "rider"]) {
   const prefix = role === "customer" ? "CUSTOMER" : "ROTIHAI_" + role.toUpperCase();
-  add(prefix+"_OTP_PROVIDER", "Selects the "+role+" phone verification service.", "Without a provider or local override, "+role+" OTP requests fail.", "Unset · hosted QA blocks OTP", "2factor if this flow is live");
+  add(prefix+"_OTP_PROVIDER", "Selects the "+role+" phone verification service.", "Without a provider or local override, "+role+" OTP requests fail.", "2factor", "2factor if this flow is live");
   add(prefix+"_OTP_MOCK_CODE", "Supplies a fixed code for local "+role+" tests.", "Mock verification fails. Live SMS is unaffected.", "Six-digit private code only for local mock", off);
   add(prefix+"_OTP_MOCK_PHONES", "Limits simulated "+role+" verification to test accounts.", "No phone can request a mock code.", "Comma-separated local test numbers for mock", off);
   add(role === "customer" ? "TWO_FACTOR_OTP_TEMPLATE" : prefix+"_OTP_TEMPLATE", "Selects the approved "+role+" SMS template.", "2Factor cannot send the "+role+" verification message.", "QA template name for SMS", "Approved live template name if used");
   if (role === "customer") continue;
   add(prefix+"_APPLICATION_ORIGIN", "Permits a separate "+role+" application website.", "Same-host requests still work. A separate application origin fails validation.", "Exact QA origin if cross-host", "Unset while self-service is disabled");
-  add(prefix+"_SELF_ONBOARDING_ENABLED", "Opens "+role+" self-service on the API.", "New "+role+" applicants cannot use self-service even if the web link appears.", "false on hosted QA · local tests only", pilot);
-  add("VITE_"+prefix+"_SELF_ONBOARDING_ENABLED", "Exposes "+role+" application entry points in the web build.", "The web app hides "+role+" self-service even with the API enabled.", "false on hosted QA", "false while API is pilot-only");
+  add(prefix+"_SELF_ONBOARDING_ENABLED", "Opens "+role+" self-service on the API.", "New "+role+" applicants cannot use self-service even if the web link appears.", "true with hosted onboarding writes", pilot);
+  add("VITE_"+prefix+"_SELF_ONBOARDING_ENABLED", "Exposes "+role+" application entry points in the web build.", "The web app hides "+role+" self-service even with the API enabled.", "true with matching API flags", "false while API is pilot-only");
 }
 
 add("ROTIHAI_BUSINESS_ONBOARDING_ENABLED", "Allows application reviews, invitations and self-service.", "Review actions and both self-service flows are blocked.", "true with the verified hosted onboarding pilot", pilot);
@@ -59,18 +63,18 @@ add("ROTIHAI_BUSINESS_FINANCE_ENABLED", "Unlocks finance pilot actions.", "Finan
 add("ROTIHAI_BUSINESS_INVOICE_ISSUE_ENABLED", "Allows invoice issuance separately from finance access.", "Issuing new invoices is blocked.", "true with the finance pilot for issuance tests", pilot);
 add("ROTIHAI_INVOICE_CHROMIUM", "Selects a Chromium executable for Unicode invoice PDFs.", "The built-in renderer handles supported text only. Other invoices cannot render.", "Reviewed executable path with fonts for Unicode tests", "Reviewed path if Unicode rendering is needed");
 add("ROTIHAI_GST_OFFICIAL_CHECKS_ENABLED", "Schedules official GST source checks.", "Scheduled checks stop. This does not set tax rates.", "true with finance for scheduler tests", pilot);
-add("ROTIHAI_CHECKOUT_GST_ENABLED", "Selects the pilot tax calculation at checkout.", "The pilot GST calculation is skipped.", "true only in approved finance test scenarios", "false · pilot requires development/test");
+add("ROTIHAI_CHECKOUT_GST_ENABLED", "Selects the pilot tax calculation at checkout.", "The pilot GST calculation is skipped.", "true only in approved finance test scenarios", "false outside QA");
 add("ROTIHAI_GLOBAL_DELIVERY_PRICING_ENABLED", "Selects global delivery pricing.", "Global rates are bypassed and existing pricing rules apply.", "true for global rate tests, false for baseline", "Keep the approved pricing configuration");
 add("ROTIHAI_ORDINARY_DELIVERY_FEE_V2_ENABLED", "Selects version 2 of ordinary delivery fees.", "Version 1 remains active.", "true for V2 tests, false for V1", "Keep the approved fee version");
 add("ROTIHAI_ADMIN_HYBRID_DELIVERY_ENABLED", "Exposes hybrid delivery management in Admin.", "Hybrid admin operations are unavailable. Runtime routing has its own switch.", "true for admin workflow tests", "false unless approved for rollout");
 add("ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED", "Records verification of hybrid delivery prerequisites.", "Hybrid validation can reject orders if runtime is on without verification.", "true only after prerequisite checks pass", "false while runtime is pilot-only");
 add("ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED", "Routes eligible orders through hybrid delivery policies.", "Orders follow the existing delivery path.", "true only after prerequisites are verified", pilot);
-add("ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED", "Allows existing hybrid work to finish in development.", "Explicit false blocks draining. Unset allows it only with verified prerequisites in development.", "true for verified development drain tests", "false · development only");
+add("ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED", "Allows existing hybrid work to finish in QA.", "Explicit false blocks draining. Unset allows it only with verified prerequisites in development or hosted QA.", "true after verifying QA prerequisites", "false outside QA");
 add("ROTIHAI_SUBSCRIPTION_RIDER_AGREEMENTS_ENABLED", "Opens enrollment in subscription rider agreements.", "New rider agreements cannot be enrolled.", "true for enrollment tests", pilot);
 
-add("ROTIHAI_ORDER_PAYMENT_PROVIDER", "Selects order payment gateway execution.", "Unset or manual skips the gateway. This release rejects cashfree_production.", "Unset on Render QA", "manual or unset in this release");
+add("ROTIHAI_ORDER_PAYMENT_PROVIDER", "Selects order payment gateway execution.", "Unset or manual skips the gateway. This release rejects cashfree_production.", "cashfree_sandbox with test keys, manual for GPay simulation", "manual or unset in this release");
 add("CASHFREE_ENV", "Isolates sandbox and production gateway credentials.", "Cashfree validation fails. Manual payments remain separate.", "sandbox for gateway tests", liveOff);
-add("ROTIHAI_PAYMENT_TEST_DATABASE_URL", "Confirms gateway tests use an isolated database.", "Mock and sandbox execution fail the database check.", "Match DATABASE_URL on loopback with an explicit non-5432 port", off);
+add("ROTIHAI_PAYMENT_TEST_DATABASE_URL", "Confirms gateway tests use an isolated database.", "Local gateway tests fail the database check. Verified hosted QA uses its approved QA database.", "Unset on Render QA", off);
 add("ROTIHAI_PAYMENT_PRODUCTION_DATABASE_URL", "Confirms the database for live gateway validation.", "The live profile fails validation. Sandbox requires this to be absent.", off, liveOff);
 add("ROTIHAI_MOCK_WEBHOOK_SECRET", "Authenticates simulated payment callbacks.", "Mock gateway tests cannot initialize.", "Test-only random secret, 32+ characters", off);
 for (const [suffix, purpose, qa] of [
@@ -131,10 +135,6 @@ for (const [key,label] of [["VITE_UPI_ID","UPI ID"],["VITE_MERCHANT_PHONE","merc
 
 export function environmentGuide(key: string): Guide {
   const guide = guides[key];
-  if (guide && /^(CASHFREE_|RESEND_|VAPID_|CLOUDINARY_|EXPO_|WHATSAPP_|EVOLUTION_GO_|ALLOW_PROD_DB_IN_DEV|TWO_FACTOR_|.*_OTP_PROVIDER|.*_OTP_TEMPLATE|.*_EXPO_ACCESS_TOKEN)/.test(key))
-    return {...guide, qa:"Unset on hosted QA. External providers are restricted."};
-  if (guide && /^(ROTIHAI_(BUSINESS_FINANCE|BUSINESS_INVOICE_ISSUE|CHECKOUT_GST|GST_OFFICIAL_CHECKS|ONBOARDING_EMAIL|SUBSCRIPTION_RIDER_AGREEMENTS|HYBRID_DELIVERY_RUNTIME|HYBRID_DELIVERY_DRAIN)_ENABLED|ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED)$/.test(key))
-    return {...guide, qa:"false on hosted QA. Use isolated local tests."};
   if (key === "VITE_API_URL") return {...guide, qa:"HTTPS Render QA API origin in the Vercel build"};
   if (key === "ENABLE_VITE") return {...guide, impact:"Hosted QA requires the literal value false. Unset fails startup."};
   return guides[key] ?? {

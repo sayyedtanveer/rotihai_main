@@ -1,3 +1,4 @@
+import { hostedFeatures } from "./hostedQaPolicy";
 import { hostedQaMode, localQaMode } from "./env";
 import { randomUUID as requestUUID } from "node:crypto";
 import { checkHostedQaDatabase } from "./hostedQaReadiness";
@@ -228,7 +229,7 @@ export const startup = (async () => {
       res.setHeader("Cache-Control", "no-store");
       res.status(ok ? 200 : 503).json({ status: ok ? "ok" : "unavailable", mode: "qa-api" });
     });
-    app.post("/api/upload", (_req, res) => res.status(503).json({ message: "External uploads are disabled in hosted QA." }));
+    if (!hostedFeatures()) app.post("/api/upload", (_req, res) => res.status(503).json({ message: "External uploads are disabled in hosted QA." }));
   }
   registerPartnerAccountRoutes(app);
 
@@ -243,7 +244,7 @@ export const startup = (async () => {
       }
 
       // Save image file to Cloudinary
-      const result = await saveImageFile(req.file, "rotihai");
+      const result = await saveImageFile(req.file, hostedQaMode ? "rotihai-qa" : "rotihai");
       if (!result.success) {
         res.status(400).json({ message: result.error });
         return;
@@ -360,7 +361,7 @@ export const startup = (async () => {
     }
   }
 
-  if (!localQaMode && !hostedQaMode) {
+  if (!localQaMode && (!hostedQaMode || hostedFeatures())) {
     const { startApplicationWorkers } = await import("./backgroundWorkers");
     startApplicationWorkers();
     try {
@@ -372,7 +373,7 @@ export const startup = (async () => {
   }
 
   // ✅ Warm up push notification service at startup (not lazily on first request)
-  if (!hostedQaMode) try {
+  if (!hostedQaMode || hostedFeatures()) try {
     const { isPushConfiguredAsync } = await import("./pushService");
     const pushReady = await isPushConfiguredAsync();
     if (pushReady) {

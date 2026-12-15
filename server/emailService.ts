@@ -1,9 +1,10 @@
+import { hostedRestricted, qaRecipientAllowed } from "./hostedQaPolicy";
 import { Resend } from "resend";
 
 let resend: Resend | null = null;
 
 // Initialize Resend transporter
-if (!Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA") && process.env.RESEND_API_KEY) {
+if (!hostedRestricted() && process.env.RESEND_API_KEY) {
   resend = new Resend(process.env.RESEND_API_KEY);
   console.log("✅ Email service initialized with Resend");
 } else {
@@ -22,7 +23,7 @@ export interface EmailTemplate {
    SEND EMAIL (COMMON FUNCTION)
 ============================================ */
 export async function sendEmail({ to, subject, html }: EmailTemplate) {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) return false;
+  if (!qaRecipientAllowed("email", to)) return false;
   if (!resend) {
     console.warn("⚠️ Email service not configured. Skipping email:", to);
     return false;
@@ -650,7 +651,7 @@ export async function sendOperationsEmail(
   email: { from: string; to: string; subject: string; text: string },
   idempotencyKey: string,
 ) {
-  if (Object.hasOwn(process.env, "ROTIHAI_HOSTED_QA")) throw new Error("Email delivery is disabled in hosted QA");
+  if (!qaRecipientAllowed("email", email.to)) throw new Error("Email delivery is disabled in hosted QA");
   const key = process.env.RESEND_API_KEY;
   if (!key) throw new Error("Email provider unavailable");
   const response = await fetch("https://api.resend.com/emails", {

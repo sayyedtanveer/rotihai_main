@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import { effectiveHybridPolicy, matchesPolicy, onOrBefore, policyEffective } from "@shared/hybridDeliveryPolicy";
 import { and, eq, or, sql } from "drizzle-orm";
 import type { db } from "@shared/db";
@@ -77,7 +78,7 @@ function unavailableRoute() {
 
 async function assertHybridRuntimeReady(tx: Transaction) {
   if (process.env.ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED !== "true" ||
-      !["development", "test"].includes(process.env.NODE_ENV ?? "")) throw unavailable();
+      !pilotRuntime()) throw unavailable();
   const { rows } = await tx.execute(sql`
     SELECT
       to_regclass('public.checkout_quotes') IS NOT NULL

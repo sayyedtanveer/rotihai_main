@@ -1,3 +1,4 @@
+import { hostedFeatures } from "./hostedQaPolicy";
 import { environmentReport } from "./environmentReport";
 import { registerAdminPasswordRoutes, temporaryPrefix } from "./adminPasswords";
 import { adminLoginLimit } from "./adminLoginLimit";
@@ -5288,7 +5289,7 @@ export function registerAdminRoutes(app: Express) {
       if (process.env.ROTIHAI_HOSTED_QA === "true") {
         return res.json({
           ...settings, merchantPhone: "", upiId: "", supportPhone: "",
-          orderGateway: "unavailable", deliveryPricingVersion: ordinaryDeliveryPricingVersion(),
+          orderGateway: hostedFeatures() ? publicGatewayMode() : "unavailable", deliveryPricingVersion: ordinaryDeliveryPricingVersion(),
         });
       }
       res.json({ ...settings, orderGateway: publicGatewayMode(), deliveryPricingVersion: ordinaryDeliveryPricingVersion() });

@@ -64,7 +64,7 @@ function harness(enabled = true) {
     '@shared/deliveryUtils': load('shared/deliveryUtils.ts'),
     '@shared/addressLocation': load('shared/addressLocation.ts'),
     './billing': {},
-    './hybridDeliveryPolicyResolver': load('server/hybridDeliveryPolicyResolver.ts', {
+    './hybridDeliveryPolicyResolver': load('server/hybridDeliveryPolicyResolver.ts', {"./hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),
       '@shared/schema': schema, '@shared/deliveryUtils': {}, '@shared/hybridDeliveryPolicy': source,
       './billing': {}, './hybridDeliveryConsent': {}, './storage': {},
     }),

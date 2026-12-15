@@ -13,7 +13,7 @@ function adminRouteFixture() {
   const broadcast = [];
   const registered = new Map();
   const manager = () => {};
-  const dependencies = {
+  const dependencies = {"./hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),
     zod: require("zod"),
     "@shared/hybridDeliveryExecution": {},
     "@shared/db": {},

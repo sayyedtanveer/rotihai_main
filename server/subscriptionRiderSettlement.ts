@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import { requireApprovedPayoutEvidence, ReviewError } from "./payoutEvidence";
 import { db, sql } from "@shared/db";
 import { deliveryPersonnel, subscriptionDeliveryLogs, subscriptions } from "@shared/schema";
@@ -105,7 +106,7 @@ export function registerSubscriptionRiderReconciliation(app: Express) {
         agreement: agreement.rows[0] ?? null, events: events.rows,
         canRecord: (req as AuthenticatedAdminRequest).admin?.role === "super_admin",
         enrollmentOpen: process.env.ROTIHAI_SUBSCRIPTION_RIDER_AGREEMENTS_ENABLED === "true" &&
-          ["development", "test"].includes(process.env.NODE_ENV ?? ""),
+          pilotRuntime(),
         drops: drops.rows.map(row => ({
           id: String(row.drop_id), riderId: String(row.rider_id), earnedPaise: Number(row.earned),
           paidPaise: Number(row.paid), reversedPaise: Number(row.reversed),
@@ -136,7 +137,7 @@ export function registerSubscriptionRiderReconciliation(app: Express) {
             conflict("A different agreement already exists for this subscription.");
           }
           if (process.env.ROTIHAI_SUBSCRIPTION_RIDER_AGREEMENTS_ENABLED !== "true" ||
-              !["development", "test"].includes(process.env.NODE_ENV ?? "")) {
+              !pilotRuntime()) {
             throw new HybridDeliveryError(403, "SUBSCRIPTION_RIDER_DISABLED", "Subscription rider agreement enrollment is disabled.");
           }
           const paidPaise = sub.finalAmount == null ? 0 : (sub.finalAmount + (sub.walletAmountUsed ?? 0)) * 100;

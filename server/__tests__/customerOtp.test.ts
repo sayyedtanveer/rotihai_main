@@ -107,3 +107,22 @@ test.each(["customer", "partner", "rider"] as const)(
     expect(get).not.toHaveBeenCalled();
   },
 );
+
+test.each(["customer","partner","rider"] as const)("hosted QA verifies %s only for registered testers", async purpose => {
+  const ref = "sxbkqyuhmpvvnybvtttc";
+  process.env = {
+    ...process.env, RENDER:"true", NODE_ENV:"production", ENABLE_VITE:"false",
+    ROTIHAI_HOSTED_QA:"true", ROTIHAI_QA_FEATURES_ENABLED:"true", ROTIHAI_QA_TEST_PHONES:phone,
+    ROTIHAI_QA_SUPABASE_REF:ref, ROTIHAI_PRODUCTION_SUPABASE_REFS:"b".repeat(20),
+    ROTIHAI_QA_FRONTEND_ORIGINS:"https://qa.example.invalid",
+    DATABASE_URL:"postgresql://postgres:fixture@db."+ref+".supabase.co:5432/postgres?sslmode=verify-full",
+    ROTIHAI_PARTNER_OTP_PROVIDER:"2factor", ROTIHAI_PARTNER_OTP_TEMPLATE:"PARTNER_OTP",
+    ROTIHAI_RIDER_OTP_PROVIDER:"2factor", ROTIHAI_RIDER_OTP_TEMPLATE:"RIDER_OTP",
+  };
+  await expect(sendCustomerOtp("9000000001",false,purpose)).rejects.toMatchObject({status:503});
+  expect(get).not.toHaveBeenCalled();
+  get.mockResolvedValueOnce({data:{Status:"Success",Details:providerId}});
+  const challenge = await sendCustomerOtp(phone,false,purpose);
+  get.mockResolvedValueOnce({data:{Status:"Success",Details:"OTP Matched"}});
+  await expect(checkCustomerOtp(phone,"123456",challenge,false,purpose)).resolves.toBeUndefined();
+});

@@ -16,6 +16,7 @@ function load(file, dependencies = {}, env = {}) {
 
 function resolver(env = {}) {
   const deps = {
+    "./hostedQaPolicy": load("server/hostedQaPolicy.ts", {}, env),
     "@shared/db": {},
     "@shared/schema": { chefs: {}, hybridDeliveryPolicyRevisions: {} },
     "@shared/deliveryUtils": { ordinaryDeliveryPricingVersion: () => env.ROTIHAI_ORDINARY_DELIVERY_FEE_V2_ENABLED === "true" ? 2 : 1 },

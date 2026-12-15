@@ -146,7 +146,7 @@ function subscriptionFixture(options = {}) {
       return turn;
     },
   };
-  const service = load("server/subscriptionRiderSettlement.ts", {
+  const service = load("server/subscriptionRiderSettlement.ts", {"./hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),
     "@shared/db": { db, sql }, "@shared/schema": names, "drizzle-orm": { eq() {} },
     "@shared/hybridDeliveryExecution": hybrid, "./adminAuth": {}, "./hybridDeliveryRoutes": {}, "./payoutEvidence": {},
   });

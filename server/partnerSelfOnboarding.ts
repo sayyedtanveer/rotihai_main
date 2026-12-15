@@ -1,3 +1,4 @@
+import { hostedFeatures, pilotRuntime, onboardingRuntimeEnabled } from "./hostedQaPolicy";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -10,6 +11,12 @@ import { checkCustomerOtp, normalizeCustomerPhone, OtpError, sendCustomerOtp } f
 import { directLoopbackOtpRequest } from "./services/sharedDevOtp";
 
 export const applicationPath = "/api/business-operations/application";
+// The QA SPA and API are on different sites. Keep the application session
+// HTTP-only and scope cross-site cookies to the embedding site.
+function applicationCookieOptions(req: Request) {
+  return hostedFeatures() ? { sameSite: "none" as const, secure: true, partitioned: true } :
+    { sameSite: "strict" as const, secure: req.secure };
+}
 export const applicationCookie = "rh_partner_application";
 export const riderApplicationCookie = "rh_rider_application";
 export const riderProviderReviewer = "rider_phone_otp";
@@ -41,7 +48,7 @@ type Challenge = {
 };
 
 export function selfOnboardingEnabled(kind: "partner" | "rider" = "partner") {
-  return ["development", "test"].includes(process.env.NODE_ENV ?? "") &&
+  return pilotRuntime() && onboardingRuntimeEnabled(process.env) &&
     (kind === "rider" ? process.env.ROTIHAI_RIDER_SELF_ONBOARDING_ENABLED : process.env.ROTIHAI_PARTNER_SELF_ONBOARDING_ENABLED) === "true" &&
     process.env.ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED === "true" &&
     process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true" &&
@@ -117,7 +124,7 @@ async function issue(tx: Tx, record: Owner, handoff = false) {
 
 function session(req: Request, res: Response, value: string, rider = false) {
   res.cookie(rider ? riderApplicationCookie : applicationCookie, value, {
-    httpOnly: true, sameSite: "strict", secure: req.secure,
+    httpOnly: true, ...applicationCookieOptions(req),
     path: applicationPath, maxAge: 24 * 60 * 60 * 1000,
   });
   return res.json({ signedIn: true });
@@ -374,7 +381,7 @@ function registerRiderAccountRoutes(
     const value = tokenInput.safeParse(req.cookies?.[riderApplicationCookie]);
     if (value.success) await db.execute(sql`UPDATE public.business_onboarding_invites SET revoked_at=now()
       WHERE token_digest=${digest(value.data)} AND issued_by LIKE 'rider:%' AND revoked_at IS NULL`);
-    res.clearCookie(riderApplicationCookie, { path: applicationPath, httpOnly: true, sameSite: "strict", secure: req.secure });
+    res.clearCookie(riderApplicationCookie, { path: applicationPath, httpOnly: true, ...applicationCookieOptions(req) });
     return res.json({ signedIn: false });
   }));
 }

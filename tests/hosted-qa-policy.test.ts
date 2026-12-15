@@ -95,3 +95,51 @@ test("production Cashfree is rejected without invoking a provider", () => {
   assert.throws(() => gatewayConfiguration({ ROTIHAI_ORDER_PAYMENT_PROVIDER: "cashfree_production" }),
     /production execution is disabled/);
 });
+
+import { hostedFeatures, pilotRuntime, qaGpaySimulator, qaRecipientAllowed } from "../server/hostedQaPolicy";
+
+const full = {
+  ...safe, NODE_ENV:"production", RENDER:"true", ROTIHAI_QA_FEATURES_ENABLED:"true",
+  ROTIHAI_QA_ONBOARDING_WRITES_ENABLED:"true", ROTIHAI_QA_AGREEMENT_WRITES_ENABLED:"true",
+  ROTIHAI_QA_TEST_PHONES:"9000000001,9000000002", ROTIHAI_QA_TEST_EMAILS:"qa@example.invalid",
+  RESEND_API_KEY:"fixture", CLOUDINARY_API_KEY:"fixture", VAPID_PRIVATE_KEY:"fixture",
+  WHATSAPP_API_TOKEN:"fixture", EXPO_ACCESS_TOKEN:"fixture",
+};
+test("full workflow opt-in still validates the QA deployment and existing pilot switches", () => {
+  assert.ok(hostedFeatures(full));
+  assert.ok(pilotRuntime(full));
+  assert.ok(onboardingRuntimeEnabled(full));
+  assert.ok(hostedQaAgreementWritesEnabled(full));
+  assert.equal(pilotRuntime({NODE_ENV:"production"}),false);
+  for (const overrides of [{RENDER:"false"},{ROTIHAI_QA_FEATURES_ENABLED:"false"},{DATABASE_URL:"postgres://other"},
+    {NODE_ENV:"test"},{ROTIHAI_QA_SUPABASE_REF:prod},{ROTIHAI_HOSTED_QA:"false"},{ENABLE_VITE:"true"}]) {
+    assert.equal(hostedFeatures({...full,...overrides}),false);
+  }
+});
+
+test("QA contact controls cover email and normalized Indian phone recipients", () => {
+  assert.ok(qaRecipientAllowed("email","QA@example.invalid",full));
+  assert.ok(qaRecipientAllowed("phone","+919000000001",full));
+  assert.ok(qaRecipientAllowed("phone","9000000002",full));
+  assert.equal(qaRecipientAllowed("phone","9000000003",full),false);
+  assert.equal(qaRecipientAllowed("email","qa@example.invalid,other@example.invalid",full),false);
+  assert.equal(qaRecipientAllowed("phone","9000000001",safe),false);
+});
+
+test("hosted sandbox binds callbacks to QA and never admits live credentials or simultaneous simulation", () => {
+  const env = {...full, ROTIHAI_ORDER_PAYMENT_PROVIDER:"cashfree_sandbox",CASHFREE_ENV:"sandbox",
+    CASHFREE_SANDBOX_CLIENT_ID:"fixture",CASHFREE_SANDBOX_CLIENT_SECRET:"fixture-secret",
+    RENDER_EXTERNAL_URL:"https://api.example.invalid",CASHFREE_SANDBOX_RETURN_ORIGIN:full.ROTIHAI_QA_FRONTEND_ORIGINS,
+    CASHFREE_SANDBOX_NOTIFY_URL:"https://api.example.invalid/api/payments/gateway/webhook",
+    ROTIHAI_QA_GPAY_SIMULATOR_ENABLED:"false"};
+  assert.equal(gatewayConfiguration(env)?.mode,"cashfree_sandbox");
+  assert.equal(qaGpaySimulator(env),false);
+  assert.ok(qaGpaySimulator({...env,ROTIHAI_ORDER_PAYMENT_PROVIDER:"manual",ROTIHAI_QA_GPAY_SIMULATOR_ENABLED:"true"}));
+  assert.throws(()=>gatewayConfiguration({...env,ROTIHAI_QA_GPAY_SIMULATOR_ENABLED:"true"}));
+  for (const overrides of [{CASHFREE_ENV:"production"},{CASHFREE_PRODUCTION_CLIENT_ID:"fixture"},
+    {CASHFREE_SANDBOX_NOTIFY_URL:"https://other.invalid/api/payments/gateway/webhook"},
+    {CASHFREE_SANDBOX_RETURN_ORIGIN:"https://other.invalid"},{ROTIHAI_ORDER_PAYMENT_PROVIDER:"cashfree_production"},
+    {ROTIHAI_QA_FEATURES_ENABLED:"false"},{DATABASE_URL:"postgresql://other"}]) {
+    assert.throws(()=>gatewayConfiguration({...env,...overrides}));
+  }
+});

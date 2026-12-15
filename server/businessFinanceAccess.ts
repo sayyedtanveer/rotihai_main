@@ -1,3 +1,4 @@
+import { pilotRuntime } from "./hostedQaPolicy";
 import { currentNamedAccess } from "./adminAccessPolicy";
 import type { Request, Response } from "express";
 import { db, sql } from "@shared/db";
@@ -8,12 +9,12 @@ export class FinanceError extends Error {
 }
 
 export function financePilot() {
-  return ["development","test"].includes(process.env.NODE_ENV ?? "") &&
+  return pilotRuntime() &&
     process.env.ROTIHAI_BUSINESS_FINANCE_ENABLED === "true";
 }
 
 export async function financePermission(tx: FinanceTransaction, actor: string, permission: string) {
-  if (permission !== "invoice_read" && !financePilot()) throw new FinanceError(409, "Finance writes require the authorized development or test pilot.");
+  if (permission !== "invoice_read" && !financePilot()) throw new FinanceError(409, "Finance writes require the authorized QA, development or test pilot.");
   const capabilities: Record<string, string> = {
     invoice_read:"finance.view", invoice_prepare:"finance.prepare", invoice_issue:"finance.execute",
     tax_prepare:"finance.prepare", tax_approve:"finance.approve", settlement_prepare:"finance.prepare",
