@@ -1,4 +1,5 @@
 import { hostedQaMode, localQaMode } from "./env";
+import { randomUUID as requestUUID } from "node:crypto";
 import { checkHostedQaDatabase } from "./hostedQaReadiness";
 import express, { type Request, Response, NextFunction } from "express";
 import { sql } from "drizzle-orm";
@@ -199,31 +200,15 @@ app.use((req, res, next) => {
 
 app.use((req, res, next) => {
   const start = Date.now();
-  const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    if (!["/api/delivery/", "/api/chefs", "/api/admin/", "/api/partner/", "/api/business-operations/"].some(prefix => path.startsWith(prefix))) {
-      capturedJsonResponse = bodyJson;
-    }
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
+  const isApi = req.path === "/api" || req.path.startsWith("/api/");
+  const requestId = requestUUID();
+  if (isApi) res.setHeader("X-Request-Id", requestId);
 
   res.on("finish", () => {
     const duration = Date.now() - start;
-    if (path.startsWith("/api") && !path.includes('craving-analytics')) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && !path.startsWith("/api/user/otp/") && !path.startsWith("/api/payments/gateway") &&
-          path !== "/api/checkout/quote" && path !== "/api/orders" && !path.startsWith("/api/geocode") && !path.includes("/business-invoices")) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-
-      if (logLine.length > 80) {
-        logLine = logLine.slice(0, 79) + "…";
-      }
-
-      log(logLine);
+    if (isApi) {
+      const route = typeof req.route?.path === "string" ? req.route.path : "<unmatched>";
+      log(`${req.method} ${route} ${res.statusCode} in ${duration}ms requestId=${requestId}`);
     }
   });
 
@@ -332,9 +317,10 @@ export const startup = (async () => {
 
   // Global error handler - MUST set JSON content-type
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    console.error("Global error handler caught:", err);
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
+    const candidate = err?.status || err?.statusCode;
+    const status = Number.isInteger(candidate) && candidate >= 400 && candidate <= 599 ? candidate : 500;
+    const message = status >= 500 ? "Internal Server Error" : "Request could not be processed";
+    if (status >= 500) console.error("API request failed", { status, requestId: res.getHeader("X-Request-Id") });
 
     // Force JSON content-type
     res.setHeader('Content-Type', 'application/json');

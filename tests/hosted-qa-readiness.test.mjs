@@ -53,12 +53,23 @@ test("bundled hosted QA starts normal Express after a read-only check", async (t
   for (const route of ["/api/health", "/api/ready", "/api/categories"]) {
     const res = await request(route);
     assert.equal(res.status, 200, route);
+    assert.match(res.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
     await res.json();
   }
   for (const route of ["/api/upload", "/api/payments/verify-gpay"]) {
     assert.equal((await request(route, { method: "POST" })).status, 503, route);
   }
   const settings = await (await request("/api/payment-settings")).json();
+  for (let i = 0; i < 9; i++) {
+    const response = await request("/api/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: i % 2 ? "QA_FIXTURE" : "qa_fixture" }),
+    });
+    assert.equal(response.status, i < 8 ? 400 : 429);
+    if (i === 8) assert.ok(Number(response.headers.get("retry-after")) > 0);
+    await response.json();
+  }
   assert.equal(settings.orderGateway, "unavailable");
   assert.equal(settings.upiId, "");
   assert.equal(settings.merchantPhone, "");

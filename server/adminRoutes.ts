@@ -1,4 +1,5 @@
 import { registerAdminPasswordRoutes, temporaryPrefix } from "./adminPasswords";
+import { adminLoginLimit } from "./adminLoginLimit";
 import { registerAdminAccessRoutes } from "./adminAccessRoutes";
 import { registerOnboardingNotifications } from "./onboardingNotifications";
 import { registerBusinessDashboard } from "./businessOperationsDashboard";
@@ -218,19 +219,10 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/admin/auth/test-login", requireSuperAdmin(), (_req, res) => res.sendStatus(410));
 
-  app.post("/api/admin/auth/login", async (req, res) => {
-    const loginAttempt = {
-      timestamp: new Date().toISOString(),
-      username: req.body.username,
-      ip: req.ip || req.connection.remoteAddress,
-      userAgent: req.headers['user-agent'],
-      success: false,
-    };
-
+  app.post("/api/admin/auth/login", adminLoginLimit(), async (req, res) => {
     try {
       const validation = adminLoginSchema.safeParse(req.body);
       if (!validation.success) {
-        console.log('[Admin Login Failed]', { ...loginAttempt, reason: 'Invalid credentials format' });
         res.status(400).json({ message: fromZodError(validation.error).toString() });
         return;
       }
@@ -240,14 +232,12 @@ export function registerAdminRoutes(app: Express) {
       let admin;
       try {
         admin = await storage.getAdminByUsername(username);
-      } catch (dbError) {
-        console.error("Database error while fetching admin:", dbError);
-        res.status(500).json({ message: "Database error. Please ensure admin user exists." });
+      } catch {
+        res.status(503).json({ message: "Login is temporarily unavailable." });
         return;
       }
 
       if (!admin) {
-        console.log('[Admin Login Failed]', { ...loginAttempt, reason: 'User not found' });
         res.status(401).json({ message: "Invalid credentials" });
         return;
       }
@@ -255,7 +245,6 @@ export function registerAdminRoutes(app: Express) {
       const temporary = admin.passwordHash.startsWith(temporaryPrefix);
       const isPasswordValid = await verifyPassword(password, temporary ? admin.passwordHash.slice(temporaryPrefix.length) : admin.passwordHash);
       if (!isPasswordValid) {
-        console.log('[Admin Login Failed]', { ...loginAttempt, reason: 'Invalid password' });
         res.status(401).json({ message: "Invalid credentials" });
         return;
       }
@@ -265,13 +254,6 @@ export function registerAdminRoutes(app: Express) {
       await storage.updateAdminLastLogin(admin.id);
       const accessToken = generateAccessToken(admin);
       const refreshToken = generateRefreshToken(admin);
-
-      console.log('[Admin Login Success]', {
-        ...loginAttempt,
-        success: true,
-        adminId: admin.id,
-        role: admin.role
-      });
 
       res.cookie("refreshToken", refreshToken, {
         httpOnly: true,
@@ -289,8 +271,7 @@ export function registerAdminRoutes(app: Express) {
           role: admin.role,
         },
       });
-    } catch (error) {
-      console.error('[Admin Login Error]', { ...loginAttempt, error: error instanceof Error ? error.message : 'Unknown error' });
+    } catch {
       res.status(500).json({ message: "Login failed" });
     }
   });
