@@ -73,6 +73,7 @@ function RenderCopy({target,changes}: {target:Target; changes:Map<Row,string>}) 
 }
 
 export default function AdminEnvironment() {
+  const [advanced,setAdvanced] = useState(false);
   const [search,setSearch] = useState("");
   const [filter,setFilter] = useState("All");
   const client = useQueryClient();
@@ -81,6 +82,7 @@ export default function AdminEnvironment() {
   const changes = { QA:renderChanges(rows,"QA"), Production:renderChanges(rows,"Production") };
   const target: Target | null = filter==="QA" || filter==="Production" ? filter : null;
   const get = (key:string) => rows.find(row=>row.key===key);
+  const testSite = get("ROTIHAI_HOSTED_QA")?.value==="true";
   const mode = get("NODE_ENV")?.value;
   const qa = mode === "development" || mode === "test" || (get("ROTIHAI_QA_FEATURES_ENABLED")?.on && get("ROTIHAI_QA_ONBOARDING_WRITES_ENABLED")?.on);
   const checks = ["PARTNER","RIDER"].map(kind=>{
@@ -99,14 +101,19 @@ export default function AdminEnvironment() {
   });
   return <AdminLayout><main className="mx-auto max-w-6xl space-y-5 p-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold">Features and settings</h1>
+      <h1 className="text-2xl font-bold">{advanced?"Advanced Settings":"Features and settings"}</h1>
+      <div className="flex flex-wrap items-center gap-2">
+      {testSite && <Button variant="outline" onClick={()=>setAdvanced(value=>!value)}>
+        {advanced?"← Back to features":"Advanced Settings"}
+      </Button>}
       <Button variant="outline" disabled={query.isFetching} onClick={()=>{void query.refetch();void client.invalidateQueries({queryKey:["/api/admin/business-switches"]});}}>{query.isFetching?"Checking…":"Check again"}</Button>
+      </div>
     </div>
     {query.isError ? <p role="alert">We couldn’t load settings. Sign in as a Super Admin and try again.</p> : query.data && <>
-      {get("ROTIHAI_HOSTED_QA")?.value==="true" && <BusinessSwitches/>}
+      {testSite && !advanced ? <BusinessSwitches/> : <>
       <details className="rounded-xl border bg-card p-4">
         <summary className="cursor-pointer font-medium">More settings and checks</summary>
-        <p className="my-3 text-sm text-muted-foreground">These checks show the original site settings. The switches above control your choices for testing.</p>
+        <p className="my-3 text-sm text-muted-foreground">These checks show the original site settings. Your choices on the Features page may differ.</p>
       <div className="flex flex-wrap gap-4 text-sm"><strong>{get("ROTIHAI_HOSTED_QA")?.value==="true"?"Test site (QA)":"This site"}</strong><span>Checked {new Date(query.dataUpdatedAt).toLocaleTimeString()}</span></div>
       <FeatureOverview rows={rows} timestamp={query.dataUpdatedAt} localWeb={import.meta.env.DEV && ["localhost","127.0.0.1","[::1]"].includes(window.location.hostname)} />
     <nav className="flex flex-wrap gap-3 rounded-xl border p-4 text-sm">
@@ -176,6 +183,7 @@ export default function AdminEnvironment() {
         </article>;
       })}{!visible.length && <p className="p-4">{target && !search.trim() ? "No mismatches found for the checked "+target+" settings." : "No matching settings."}</p>}</div>
         </div></details>
+      </>}
     </>}
   </main></AdminLayout>;
 }

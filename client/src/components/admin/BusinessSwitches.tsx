@@ -36,7 +36,6 @@ export function BusinessSwitches() {
       <span className="rounded-full bg-teal-100 px-3 py-1 font-semibold text-teal-950">QA · {rows.filter(r=>r.enabled).length} of {choices.length} on</span>
       <span role="status" className="font-medium">{save.isPending?"Saving…":notice}</span>
     </div>
-    <p className="text-sm text-muted-foreground">Choose what to allow on the test site. On means allowed. Some features still need setup.</p>
     <div className="columns-1 gap-3 lg:columns-2">
       {[[0,5,"Sign-in and registration"],[5,8,"Messages and alerts"],[8,10,"Delivery and search"],[10,13,"Business records"]].map(([start,end,title])=>
         <div key={title} className="mb-3 break-inside-avoid overflow-hidden rounded-xl border bg-card">
@@ -44,12 +43,22 @@ export function BusinessSwitches() {
           {choices.slice(Number(start),Number(end)).map(([id,name,hint])=>{
             const row=rows.find(r=>r.id===id)!;
             const asking=confirm?.id===id && confirm.revision===row.revision;
+            const reason=row.reason==="Document protection is missing."
+              ? "Applications can’t be saved until document protection is set up."
+              : row.reason;
+            const status=!row.enabled?"Paused":reason?"Needs setup":"No setup issue found";
             return <div className="border-t px-4 py-3" key={id}>
               <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-medium">{name}
-                  {row.enabled && row.reason && <div className="mt-1 text-xs font-normal text-amber-800 dark:text-amber-300">{row.reason}</div>}
+                <div className="min-w-0">
+                  <div className="text-sm font-medium">{name}</div>
+                  <div id={"status-"+id} className="mt-1 text-xs leading-5">
+                    <span className={(!row.enabled?"text-muted-foreground":reason?"text-amber-800 dark:text-amber-300":"text-teal-800 dark:text-teal-300")+" font-medium"}>
+                      {status}
+                    </span>
+                    {row.enabled && reason && <span className="block text-muted-foreground">{reason}</span>}
+                  </div>
                 </div>
-                <button type="button" role="switch" aria-label={name} aria-checked={row.enabled} aria-expanded={asking}
+                <button type="button" role="switch" aria-label={name} aria-describedby={"status-"+id} aria-checked={row.enabled} aria-expanded={asking}
                   className={"flex h-9 w-[74px] shrink-0 items-center justify-between rounded-full px-2 text-xs font-bold text-white disabled:opacity-60 "+(row.enabled?"bg-teal-700":"flex-row-reverse bg-slate-600")}
                   disabled={save.isPending} onClick={()=>{setNotice("");setConfirm(asking?undefined:row)}}>
                   {row.enabled?"ON":"OFF"}<span className="h-5 w-5 rounded-full bg-white shadow-sm"/>
