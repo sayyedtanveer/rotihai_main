@@ -1,0 +1,23 @@
+# Decision register
+
+All proposals below await recorded approval unless marked directed. Capture decision, approver, date, scope and evidence here before changing status.
+
+|ID and gate|Owner|Decision and recommended default|
+|---|---|---|
+|D01 P0|Product and engineering|Backend main is production and excluded. QA integration directed. The clean sync completed at 305c160. Owner directed P0 documentation to QA only. BRD acceptance and P1 scope still require approval.|
+|D02 P1|Platform|Approve official adapter with mock only initially, PostgreSQL leases and transactional outbox, environment boundaries and kill switch.|
+|D03 P1|Hotel and operations|Nominate one consenting Kurla West hotel, test identities, accountable staff and incident owner. Confirm readiness and explicit disconnect support.|
+|D04 P1–2|Security and privacy|Approve isolated sender, optional verified linking, staff membership model, access audit, encryption, retention periods, export/deletion and legal holds.|
+|D05 P2|Operations|Choose languages, hours, capacity, cart expiry, human response target and escalation. Default explicit resume. Keep canonical delivery thresholds and exclusions.|
+|D06 P3|Finance and owner|Decide merchant of record, payee, settlement responsibility, COD eligibility, gateway link route, late funds, refunds, chargebacks and maker/checker approvals.|
+|D07 Before charging|Commercial and finance|Free pilot is a proposal. Compare INR 5/completed order with INR 999/month only after defining allowance, overage, refund credits, taxes and cycle. Neither price is approved.|
+|D08 Before live|Legal and finance|Review agreements, food-business compliance, Indian privacy, GST, e-commerce operator obligations, invoice issuer and evidence requirements. No rate presumed.|
+|D09 P5|Platform and hotel|Choose direct provider versus authorized intermediary, account migration/coexistence, templates, recipient lists, limits and token rotation.|
+|D10 P5|Operations and owner|Approve load targets, retention, RPO/RTO, monitoring, backup drill, signed UAT, pilot scope and separate production release authority.|
+|D11 P6–7|Owner|Review pilot economics and retention before expansion. Separately approve automation, AI and voice data processing.|
+
+## Instruction conflicts and interpretation
+
+The original local AGENTS pricing and Cashfree rules are retained in QA along with deployment instructions. The addendum requires no production connection. The request describes explicit authorization as necessary. Keep the stricter prohibition in this scope and require a separate owner resolution before any exception. Legacy QA switches and Evolution configuration do not authorize Direct sending. The addendum's start-at-P0 and stop rules apply until a recorded phase approval.
+
+The owner separately authorized the initial backend sync and the P0 documentation push to QA. Keep backend-modernization separate for DDD and SOLID work. The general promotion workflow in the deployment guide does not authorize merging future architecture changes into QA or starting P1. QA tracks Render and a push can trigger builds. Never transfer dirty history blindly. Native main permission is limited to the three nonlive app repositories when a change is actually requested. Rider currently uses dev. Preserve local testing constraints, including explicit database authorization. If guidance conflicts, stop the affected action and report it.

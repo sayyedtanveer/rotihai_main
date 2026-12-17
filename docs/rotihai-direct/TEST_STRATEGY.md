@@ -1,0 +1,50 @@
+# Verification plan
+
+## Observed baseline
+
+On 17 December 2026 in the detached qa-assisted-intake checkout at 96dc95d, ran the following offline tests against the QA source.
+
+```text
+node --import tsx --test tests/hosted-qa-policy.test.ts tests/hybrid-delivery-engine.test.cjs
+36 tests, 36 passed, 0 failed, 0 skipped, 0 cancelled
+```
+
+These cover existing policy and hybrid fixture behavior only. No known failure in this subset. The historical deployment guide reports a skipped Android/web parity check and a TLS trust failure during earlier investigation. Neither was retested. No current full build, broad regression result, live DB state, device or hosted verification. Do not interpret baseline results as Direct acceptance.
+
+## BRD §14 cases • all pending
+
+|Test|Required result|
+|---|---|
+| T01 Invalid signature / unknown number | No order or unauthorized message; audit safe rejection |
+| T02 Duplicate/concurrent inbound events | One state transition and one order/payment intent |
+| T03 Hotel A attempts Hotel B access | Denied across API, UI and worker paths |
+| T04 Closed hotel / unavailable variant | No invalid checkout; clear recovery |
+| T05 Changed price / expired quote | Requote and explicit confirmation |
+| T06 Invalid address / outside zone | No order until valid serviceable address |
+| T07 COD eligible/ineligible | Existing rules enforced |
+| T08 Payment success / duplicate / mismatch / late | Correct reconciliation; no double fulfilment |
+| T09 Partner rejection after payment | Approved refund workflow and status |
+| T10 Self-delivery vs rider claim | Existing policy and atomic assignment preserved |
+| T11 Bot handoff / staff reply / resume | No competing replies; audit complete |
+| T12 Provider outage / retry / dead letter | Durable recovery; no duplicated side effects |
+| T13 Service window / opt-out | Only permitted messages sent |
+| T14 Existing web/mobile checkout | No regression in price, payment, delivery or push |
+| T15 QA environment safety | No production DB, recipients, credentials or live payments |
+| T16 Invoice and settlement reconciliation | Direct order attribution and financial totals correct |
+| T17 Disconnect hotel with active orders | New orders blocked; existing obligations preserved |
+| T18 Repeat order / identity link | Current prices, no unauthorized history disclosure |
+
+## Execution design
+
+- P1 use fixed signed byte fixtures with invalid signature, wrong account, mixed child batches and duplicate receipts. Kill the worker before commit and after intent commit. Replay and compare inbox, state version, orders and provider calls. Deny forged hotel IDs across list, detail, cursor, WebSocket, retry and queue. Check redacted logs, revocation, least privilege and disabled QA recipients.
+- P2 run a model-based walk over each BUSINESS_RULES state and recovery row. Include all greeting actions, fallback, pagination, quantity limits, variant removal, notes, clear, back, expired review, wrong sender and repeat. Compare quote components with web fixtures. Race two staff claims and a bot reply.
+- P3 race confirmation under two workers and conflicting hashes. Reconcile gateway sandbox success before and after expiry, repeated callbacks, wrong currency/amount, spoofed screenshot, paid rejection, partial and orphan refunds. Assert one order, one usable tender and balanced evidence across invoice, settlement and report.
+- P4 test restaurant subtotal just below, at and above threshold, home chef exclusion, two competing riders and stale revision. Verify customer charge separately from payout. Check partner badge, notes, alarm and legacy payloads. Exercise every lifecycle notification, support and cancellation, all inbox filters, operator pause, delayed sends past the window, template revocation and disconnect.
+- P5 rerun all scenarios with synthetic tagged records in the explicitly authorized local development PostgreSQL database after identity and schema approval. Preserve records for inspection. Exercise actual web, customer, partner and rider apps. Disposable fixtures supplement these runs. Then use separate approved hosted QA accounts, test devices, allowlisted recipients and sandbox payments. Verify API and WebSocket targets, backup restore, revocation and rollback. Never point at production.
+- L22 rotate two tenants independently and prove revoked tokens and expired signup state fail. L23 replay a signed Flow and change menu price between selection and submission. L24 replay usage across rate boundaries and reconcile invoice credits. L25 inject ambiguous, multilingual, voice and malicious input, require clarification and prove zero unauthorized commands.
+
+## Proposed measurable gates
+
+Sustain 10 inbound events/s for 10 minutes (6,000 events). Record acknowledgement p95 ≤2 seconds and bot processing p95 ≤5 seconds excluding provider latency. Reconcile every accepted unique ID to a terminal or recoverable state. Require zero lost accepted events, duplicate orders or tenant leaks. Exercise outage, lease expiry and poisoned messages. Record queue drain time and recovery against approved RPO/RTO.
+
+Pilot one authorized Kurla West hotel. Track chat-to-order conversion (ordering sessions / eligible sessions), completed orders, median first inbound to confirmation, handoff share, duplicate orders, payment exceptions and delivery success. Divide messaging, gateway, delivery, support and infrastructure costs by completions, flag zero denominator. Track hotel retention by cohort, manual entries, missed chats and reconciliation effort against pre-pilot observations. Proposed gates include zero duplicate paid orders, zero cross-hotel leaks, 100% reconciled payments and at least 95% scripted checkout success. Any unresolved critical security or fiscal failure blocks release regardless of averages.
