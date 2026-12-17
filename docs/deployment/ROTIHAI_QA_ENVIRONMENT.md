@@ -160,3 +160,9 @@ Open Features and settings on the verified test site. For first use, back up QA 
 Changes require current Super Admin rights and are recorded with an actor and a revision. No new hosting variables are required for the switches. Database polling picks up the change on other instances in about three seconds. Each open page checks again within fifteen seconds. A request already admitted may finish. New sign-in requests, new registrations and new alerts are separate controls. Existing sessions, sign-in verification and recovery remain available. The QA identity, recipient lists, provider accounts, document encryption, business tables and permissions still apply. On means requested, not a delivery guarantee.
 
 For rollback, record current choices, check the original settings and restore the previous QA release. Older releases use their existing configuration and do not enforce these pauses. Keep audit tables and review pending delivery and notification work before any rollback.
+
+### Backend development baseline • 17 December 2026
+
+The backend-modernization branch starts from reviewed QA commit 96dc95d. Use it for future API architecture changes. Preserve the hosted QA safeguards, existing API contracts and application behavior. Publish reviewed changes to backend-modernization first, verify its remote commit, then promote the reviewed revision to qa. Confirm the current QA tip before promotion and reconcile any intervening changes. Never force a sync or include production main in this workflow.
+
+The initial sync restores the offline bcrypt helper referenced by database/manual-migrations/admin-setup/02_PROVISION_SUPER_ADMIN.sql. It introduces no schema or runtime change. Keep generated hashes and passwords outside Git. No database action is part of branch synchronization. A Git update alone does not verify a Render deployment.
