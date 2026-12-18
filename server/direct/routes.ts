@@ -152,6 +152,24 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     next();
   };
   if(rt.journey)operations(app,rt,[rate,guard,secure],[rate,partnerGuard]);
+  app.get(admin+"/orders",rate,guard,secure,async(_req,res)=>{
+    if(!rt.checkoutSchema)return res.json([]);
+    try{
+      const {rows}=await rt.pool.query(`SELECT o.id,c.chef_id AS "chefId",h.name AS "chefName",
+        o.payment_status AS "paymentStatus",o.status,o.total,o.created_at AS "createdAt",
+        CASE WHEN d.state->'entitlement'->>'route'='hotel' OR d.state->>'route' IN ('hotel_pending','hotel_confirmed') THEN 'hotel'
+          WHEN d.state->'entitlement'->>'route'='platform' OR d.state->>'route' IN ('platform_offer','platform_assigned') OR o.assigned_to IS NOT NULL THEN 'rider'
+          ELSE 'unassigned' END AS method,d.state->>'route' AS route,
+        ${rt.checkout?"(SELECT state FROM order_gateway_refunds WHERE order_id=o.id ORDER BY CASE WHEN state IN ('created','pending') THEN 0 WHEN state='success' THEN 1 ELSE 2 END LIMIT 1)":"NULL"} AS refund
+        FROM wa_checkouts w JOIN wa_connections c ON c.id=w.connection_id JOIN chefs h ON h.id=c.chef_id
+        JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id AND o.chef_id=c.chef_id
+        ${rt.hybridSchema?"LEFT JOIN hybrid_delivery_executions d ON d.order_id=o.id":"CROSS JOIN (SELECT NULL::jsonb AS state) d"}
+        WHERE c.environment=$1 AND o.billing_snapshot->>'orderSource'='WHATSAPP'
+        AND ($2::uuid[] IS NULL OR (c.id=ANY($2) AND o.billing_snapshot->>'verificationRun'=$3))
+        ORDER BY o.created_at DESC LIMIT 500`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null,rt.verification?.run??null]);
+      res.json(rows);
+    }catch{res.status(503).json(unavailable);}
+  });
   app.get(admin+"/connections",rate,guard,secure,async(_req,res)=>{
     try {res.json(await dashboard(rt));} catch {res.status(503).json(unavailable);}
   });

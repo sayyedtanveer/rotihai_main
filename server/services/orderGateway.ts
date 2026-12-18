@@ -101,7 +101,7 @@ export async function startGatewaySession(order: SavedOrder, local?:Runtime) {
   // Commit the merchant ID and idempotency key before the network call, including when it times out.
   const merchantId = "rh_" + order.id;
   await db.execute(sql`INSERT INTO order_gateway_attempts(order_id,provider,merchant_order_id,request_key,amount_paise,expires_at)
-    VALUES (${order.id},${config.mode},${merchantId},${randomUUID()},${amountPaise},${order.expiresAt!.toISOString()}) ON CONFLICT (order_id) DO NOTHING`);
+    VALUES (${order.id},${config.mode},${merchantId},${randomUUID()},${amountPaise},${order.expiresAt!.toISOString()}) ON CONFLICT DO NOTHING`);
   return db.transaction(async tx => {
     const [latest] = await tx.select().from(orders).where(eq(orders.id, order.id)).for("update");
     if (!latest) throw new GatewayError(404, "Order not found.");
@@ -109,7 +109,9 @@ export async function startGatewaySession(order: SavedOrder, local?:Runtime) {
     payable(latest);
     const { rows } = await tx.execute(sql`SELECT * FROM order_gateway_attempts WHERE order_id=${order.id} FOR UPDATE`);
     const attempt = rows[0] as unknown as Attempt;
-    if (attempt.provider !== config.mode || Number(attempt.amount_paise) !== savedAmount(latest)) {
+    // Concurrent inserts can conflict on either unique key. Reuse only the locked attempt for this bill.
+    if (!attempt || attempt.merchant_order_id !== merchantId || attempt.provider !== config.mode ||
+        Number(attempt.amount_paise) !== amountPaise || amountPaise !== savedAmount(latest)) {
       throw new GatewayError(409, "This order already has an incompatible payment attempt.");
     }
     let session = attempt.payment_session_id;

@@ -88,3 +88,7 @@ Require negative environment and cross-run tests from [profile review](P3_PAYMEN
 ## Current verification record
 
 Use [P3 verification](P3_VERIFICATION_REPORT.md) for the non-overlapping baseline and [runtime scenarios](P3_RUNTIME_TEST_EVIDENCE.md) for PostgreSQL checks. Keep the unseeded gateway fixture, physical device evidence and real provider tests separate. Treat skipped and blocked checks explicitly.
+
+## P4 evidence
+
+See [verified runs](P4_VERIFICATION_REPORT.md) and [A–L matrix](P4_ACCEPTANCE_REPORT.md). The isolated race test starts a temporary PostgreSQL cluster. The local application test requires the approved loopback profile, a disabled Direct switch and synthetic hotel fixtures. Run serially and verify rollback. Keep the dedicated gateway fixture separate.

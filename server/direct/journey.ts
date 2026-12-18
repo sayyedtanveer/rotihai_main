@@ -22,7 +22,7 @@ type Action={op:string;value?:string};
 type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECTION"|"VARIANT_SELECTION"|
   "QUANTITY_SELECTION"|"ITEM_INSTRUCTIONS"|"CART_REVIEW"|"LINE"|"CART_NOTE"|"ADDRESS_SELECTION"|
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
-export type Session={question?:string;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
+export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};
 export type Context={config:Config;chef:string;catalog:Item[];open:boolean;now:number;binding:string;
   quote:(items:Line[],fields:string[],point:[number,number])=>Promise<Review>};
@@ -32,7 +32,7 @@ const money=(paise:number)=>"₹"+(paise/100).toFixed(2);
 const same=(a:Line|Item,b:Line|Item)=>a.id===b.id && a.variantId===b.variantId;
 export function supportAllowed(action:string,assigned:string|null,partner:string,actual:number,expected:number){
   return !!partner && actual===expected && (action==="claim"?assigned===null:
-    ["reply","resume","release"].includes(action) && assigned===partner);
+    ["close","read","reply","resume","release"].includes(action) && assigned===partner);
 }
 export function validCart(lines:Line[],ctx:Context){
   return lines.length<=10 && lines.every((line,index)=>{

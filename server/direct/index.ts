@@ -26,6 +26,7 @@ export function directFoundation(app:Express){
   return async()=>{
     const result=await pool.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='wa_connections' AND column_name='journey_config') AS installed");
     runtime.journey=result.rows[0].installed===true;
+    if(runtime.journey)runtime.hybridSchema=(await pool.query("SELECT to_regclass('public.hybrid_delivery_executions') IS NOT NULL AS installed")).rows[0].installed;
     if(runtime.journey)runtime.checkoutSchema=(await pool.query("SELECT to_regclass('public.wa_checkouts') IS NOT NULL AS installed")).rows[0].installed;
     if(runtime.journey && ((env==="local" && process.env.DIRECT_LOCAL_CHECKOUT==="true") ||
       (env==="qa" && process.env.DIRECT_QA_SANDBOX_CHECKOUT==="true" && runtime.allowed() &&

@@ -40,3 +40,34 @@ The approved 1.20 s notification asset passes the unchanged contract. P3 rerun 3
 ## P3 owner decision
 
 Owner accepted P3 with the recorded verification limitations and authorized checkpoint publication followed by P4 on a separate branch after remote SHA verification. This supersedes prior pending gate decisions. Outstanding device and provider checks remain open. COD stays blocked. P7 remains on hold.
+
+## P4 started from verified P3 f68a91b
+
+[Inventory and inbox](P4_IMPLEMENTATION_REPORT.md) · [Checks](P4_VERIFICATION_REPORT.md) · [Runtime](P4_RUNTIME_TEST_EVIDENCE.md) · [Security](P4_SECURITY_REVIEW.md) · [Open gate](P4_ACCEPTANCE_REPORT.md). No P4 commit or merge.
+
+## P4 support update
+
+Partner main checkpoint 92fff5d verified. Partner Web latest-message unread handling and local connection restrictions added on P4. Authenticated runtime, device validation and remaining operational gates open.
+
+## P4 verification gate • 18 December 2026
+
+[Acceptance decision](P4_ACCEPTANCE_REPORT.md) remains open. 2,604 automated tests passed, zero failed, one isolated fixture skipped. Verified P3 base f68a91b. Only local hybrid migration 09 applied with explicit approval. No P4 commit or push, no P5, P7 deferred. Resume with handset evidence and a single fully linked order, including the remaining payment fixture and financial checkpoints.
+
+## Physical Rider follow-up
+
+[Android Rider evidence](P4_RIDER_DEVICE.md) supersedes the previous disconnected-device entry. Physical fixture sign-in, claim eligibility, claim, acceptance, pickup gating and Out for delivery passed. On 18 December the unlocked device passed confirmation, Delivered status, return to the claim queue and fixture API status verification. See [run markers](evidence/P4-rider-android.json). The full Direct checkout and settlement flow remains open. Keep P4 acceptance open. No Git publication or P5.
+
+## P4 follow-up · WA-09, WA-11, WA-12, WA-13 and WA-15
+
+[Payment regression](P4_PAYMENT_VERIFICATION.md) supersedes the earlier skipped gateway case. The shared gateway concurrency fix and expanded persistence checks passed 6/6 including Chrome and Mobile API, zero skips. Earlier suite counts overlap. Three USB test APKs matched their installed SHA-256 hashes and cold-launched with embedded JavaScript. Customer reached the pincode screen, Partner reached the dashboard and Rider reached sign-in. The phone received HTTP 200 from the local backend through USB. These are startup checks. The separate Rider fixture completed delivery. Full native checkout, cross-device notification lifecycle and one linked Direct order through financial reporting remain open. P4 acceptance pending. P5 and P6 have not started.
+## 18 December · WA-12, WA-13, WA-15 and WA-16
+
+[Android and settlement evidence](P4_ANDROID_FOLLOWUP.md) supersedes the earlier device and migration status. Customer reached native ₹91 review and removed the test item. Owner confirmed the custom Partner alarm on a synthetic v2 background push. The isolated device and server tests remain separate. Partner npm test passed 49/49, chef push messages 6/6 and cross-app alarm checks 6/6. Both typechecks passed. Hybrid reconciliation and rollback passed. Approved SQL 07 and 08 completed locally only, after disposable validation. The owner selected latest support question and event metadata only. No full transcript. Outstanding checks include one linked Direct journey through settlement, integrated native registration and paid-order foreground handling, cross-device resolution and customer cancellation. P4 is open and remains uncommitted. P5 NO-GO.
+
+## P4 final local result · 18 December 2026
+
+[Final acceptance report and evidence](P4_ACCEPTANCE_REPORT.md) supersedes prior linked-flow gaps. WA-09 and WA-11–15 passed the local checkout, payment retry, release, Rider, notice and tracking path. WA-20 reached mock paid reconciliation and invoice on the same order. Rejected, cancelled and missing-cost cases generated no hotel payout. Direct reporting now requires confirmed delivery and payment. Partner foreground resolution passed on one phone with an independent API session. Full three-app UI verification remains separate. WA-16 and WA-19 retain latest question and event metadata only. COD blocked. Owner acceptance pending. P5 NO-GO.
+
+## P4 owner decision
+
+Local P4 accepted with documented limitations. Owner authorized P4 feature branch publication and P5 development from the verified backend checkpoint. No live pilot, QA merge or production release. P7 deferred.

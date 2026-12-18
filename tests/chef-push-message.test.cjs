@@ -15,6 +15,9 @@ test('only actionable incoming kitchen pushes use the versioned urgent sound', (
  const urgent = chefPushMessage({...base,kind:'new'}, 45);
  assert.equal(urgent.data.kind,'incoming_order');
  assert.equal(urgent.channelId,'kitchen-incoming-v1');
+ assert.equal(chefPushMessage({...base,kind:'new'},45,true,true).channelId,'kitchen-incoming-v2');
+ assert.equal(chefPushMessage({...base,kind:'new'},45,false,true).channelId,'kitchen');
+ assert.equal(chefPushMessage({...base,kind:'cancelled'},45,true,true).channelId,'kitchen');
  assert.equal(urgent.sound,'rotihai_kitchen_order.wav');
  assert.equal(urgent.ttl,45);
  assert.ok(Date.parse(urgent.data.expiresAt)>Date.now());

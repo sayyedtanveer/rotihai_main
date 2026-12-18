@@ -57,9 +57,12 @@ export function installCheckout(app:Express,rt:Runtime){
     if(!user||user.phone!==auth.phone||!auth.phoneVerified)throw denied();
     const input=bodySchema.parse(req.body);
     if("reference" in input){
-      const {rows:[ref]}=await rt.pool.query(`SELECT w.order_id,c.chef_id FROM wa_checkouts w
+      const {rows:[ref]}=await rt.pool.query(`SELECT w.order_id,c.chef_id,
+       ${rt.hybridSchema?"(SELECT state FROM hybrid_delivery_executions WHERE order_id=w.order_id)":"NULL"} AS delivery,
+       (SELECT state FROM order_gateway_refunds WHERE order_id=w.order_id AND state IN ('success','created','pending')
+        ORDER BY (state='success') LIMIT 1) AS refund FROM wa_checkouts w
        JOIN wa_connections c ON c.id=w.connection_id JOIN wa_settings g USING(environment)
-       WHERE w.id=$1 AND w.customer_id=$2 AND c.environment=$3 AND c.status='active' AND g.enabled`,[input.reference,user.id,rt.env]);
+       WHERE w.id=$1 AND w.consent_at>now()-interval '24 hours' AND w.customer_id=$2 AND c.environment=$3 AND c.status='active' AND g.enabled`,[input.reference,user.id,rt.env]);
       if(!ref?.order_id)throw denied();
       if(local)await (await import('./localVerification')).localOperation(rt,ref.order_id);
       const order=await storage.getOrderById(ref.order_id);
@@ -72,7 +75,7 @@ export function installCheckout(app:Express,rt:Runtime){
         return res.json(await startGatewaySession(order,local));
       }
       const result=paymentMode?await reconcileGatewayOrder(order,local):undefined;
-      return res.json({reference:input.reference,orderId:order.id,mode:paymentMode,localMock:!!local,status:order.status,payment:result?.state??order.paymentStatus,
+      return res.json({progress:notice(order.status,order.paymentStatus,result?.state,ref.refund,ref.delivery,(order.billingSnapshot as any).directLocale),reference:input.reference,orderId:order.id,mode:paymentMode,localMock:!!local,status:order.status,payment:result?.state??order.paymentStatus,
         amount:(order.billingSnapshot as any).bill.payablePaise,expiresAt:order.expiresAt});
     }
     const hash=digest(rt.key,"checkout:"+input.token);
@@ -124,7 +127,7 @@ export function installCheckout(app:Express,rt:Runtime){
         paymentSource:paymentMode,expectedPayerPhone:user.phone,expiresAt:new Date(Date.now()+30*60000),
         status:"pending",paymentStatus:"pending",chefName:config.name,deliveryPartnerPayout:payout,
         billingSnapshot:{...reviewed.values.billingSnapshot,orderSource:"WHATSAPP",directReference:w.id,
-          verificationRun:rt.verification?.run,paymentMethod:input.method}},tx,false,async()=>{
+          directLocale:s.lang,verificationRun:rt.verification?.run,paymentMethod:input.method}},tx,false,async()=>{
             if(Date.now()>=Date.parse(w.expires_at)||!rt.allowed())throw new CheckoutConflict("REVIEW_AGAIN");
           });
       if(saved.userId!==user.id||saved.chefId!==w.chef_id||saved.billingQuoteId!==w.review_id)throw denied();
@@ -147,20 +150,21 @@ export function installCheckout(app:Express,rt:Runtime){
 export async function projectNotice(rt:Runtime){
  await transaction(rt.pool,async client=>{
    const {rows:[w]}=await client.query(`SELECT w.*,v.version,v.last_inbound_at,v.journey_state,
-     c.journey_revision,g.revision,o.status,o.payment_status,
+     c.journey_revision,g.revision,o.status,o.payment_status,o.billing_snapshot->>'directLocale' AS locale,
+     ${rt.hybridSchema?"(SELECT state FROM hybrid_delivery_executions WHERE order_id=w.order_id)":"NULL"} AS delivery,
      a.last_payment_state,(SELECT r.state FROM order_gateway_refunds r WHERE r.order_id=o.id
        ORDER BY CASE WHEN r.state IN ('created','pending') THEN 0 WHEN r.state='success' THEN 1 ELSE 2 END LIMIT 1) AS refund
      FROM wa_checkouts w JOIN wa_conversations v ON v.id=w.conversation_id
      JOIN wa_connections c ON c.id=w.connection_id JOIN wa_settings g USING(environment)
      JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id AND o.chef_id=c.chef_id
      LEFT JOIN order_gateway_attempts a ON a.order_id=o.id
-     WHERE g.enabled AND c.status='active' AND c.environment=$1 AND w.consent_at IS NOT NULL
+     WHERE g.enabled AND c.status='active' AND c.environment=$1 AND w.consent_at IS NOT NULL AND o.billing_snapshot->>'orderSource'='WHATSAPP'
        AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
        AND v.state='OPEN' AND v.journey_state<>'HUMAN_HANDOVER'
        AND w.consent_at>now()-interval '24 hours' AND (w.checked_at IS NULL OR w.checked_at<now()-interval '5 seconds')
      ORDER BY w.checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF v,w SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
    if(!w)return;
-   const message=notice(w.status,w.payment_status,w.last_payment_state,w.refund);
+   const message=notice(w.status,w.payment_status,w.last_payment_state,w.refund,w.delivery,w.locale);
    if(message!==w.last_notice && openWindow(w.last_inbound_at)){
      await enqueue(client,rt,w.connection_id,w.conversation_id,w.version,w.journey_revision,w.revision,randomUUID(),
        {body:message+" · "+checkoutUrl(rt)+"#track="+w.id,label:"",choices:[]},"order",":"+randomUUID());

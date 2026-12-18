@@ -16,7 +16,7 @@ export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   } catch(error){await db.query("ROLLBACK");throw error;}
   finally{db.release();}
 }
-export type Runtime={verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+export type Runtime={hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
 const gate=`FROM wa_connections c JOIN wa_settings s USING(environment)
  JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
  AND h.is_active AND h.is_verified AND c.provider='mock'
@@ -39,6 +39,19 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
       if(rt.journey && insert.rowCount && e.input)await db.query(
         "UPDATE wa_inbox_events SET sealed_input=$3 WHERE connection_id=$1 AND event_key=$2",
         [c.id,key,seal(rt.key,c.id+":"+message,e.input)]);
+      const command=e.input?.text?.trim().toUpperCase();
+      if(insert.rowCount && e.kind==="text" && (command==="STOP" || command==="START")){
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[c.id+":"+sender]);
+        const last=await db.query(`SELECT occurred_at FROM wa_audit WHERE connection_id=$1 AND request_hash=$2
+          AND action IN ('opt_out','opt_in') ORDER BY occurred_at DESC,id DESC LIMIT 1`,[c.id,sender]);
+        if(!last.rowCount || +last.rows[0].occurred_at<=+e.at){
+          await db.query(`INSERT INTO wa_audit(actor,connection_id,action,correlation,request_hash,occurred_at)
+            VALUES('channel',$1,$2,gen_random_uuid(),$3,$4)`,[c.id,command==="STOP"?"opt_out":"opt_in",sender,e.at]);
+          if(command==="STOP")await db.query(`UPDATE wa_conversations SET state='EXPIRED',version=version+1
+            WHERE connection_id=$1 AND sender_key=$2 AND state<>'EXPIRED'`,[c.id,sender]);
+        }
+        await db.query("UPDATE wa_inbox_events SET state='done'"+(rt.journey?",sealed_input=NULL":"")+" WHERE connection_id=$1 AND event_key=$2",[c.id,key]);
+      }
       accepted+=insert.rowCount??0;
     }
     return accepted;
@@ -98,6 +111,15 @@ export async function consume(rt:Runtime){
       if(!active || !rt.allowed()){
         await db.query("UPDATE wa_inbox_events SET state='dead',error_code='disabled' WHERE id=$1",[e.id]);
         return true;
+      }
+      if(!statuses.includes(e.kind)){
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[e.connection_id+":"+e.sender_key]);
+        const {rows:[preference]}=await db.query(`SELECT action,occurred_at FROM wa_audit WHERE connection_id=$1
+          AND request_hash=$2 AND action IN ('opt_out','opt_in') ORDER BY occurred_at DESC,id DESC LIMIT 1`,[e.connection_id,e.sender_key]);
+        if(preference && (preference.action==="opt_out" || +e.occurred_at<+preference.occurred_at)){
+          await db.query("UPDATE wa_inbox_events SET state='done'"+(rt.journey?",sealed_input=NULL":"")+" WHERE id=$1",[e.id]);
+          return true;
+        }
       }
       if(!rt.journey || statuses.includes(e.kind) || !await (await import("./session")).journeyEvent(db,rt,e,active.revision)){
         await apply(db,e,active.revision);

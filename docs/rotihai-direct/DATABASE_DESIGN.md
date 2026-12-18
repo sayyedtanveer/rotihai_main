@@ -75,3 +75,11 @@ On failure before commit roll back. After commit disable the feature, retain the
 ## Verified local state
 
 The existing 05 plus earlier additive 05a schema passed [read-only 06 inspection](P3_RUNTIME_TEST_EVIDENCE.md). No new migration is needed for the A/B filters, Admin release guards or refund webhook. Do not replay installation scripts. Existing canonical gateway and receipt tables remain authoritative.
+
+## P4 local evidence
+
+Existing hybrid-delivery 09 script was authorized and applied only to local rotihai. It extends agreement versions, adds hybrid_delivery_partner_events and protects append-only events. No new ordering, delivery or finance tables were introduced. Support activity uses wa_audit.before_state for the conversation UUID and the existing action and after_state fields. Notification preferences store the sender digest in request_hash. Latest question read state stays in the encrypted session. Locale is included in the saved order snapshot. Review indexes and data retention before scale.
+
+## Partner device alarm preference
+
+07_partner_alarm.sql adds chef_push_devices.alarm_channel_version with default 1. 08_verify_partner_alarm.sql verifies type, default, constraint and aggregate counts. Both were approved and executed on disposable and local instances only. Rollback uses the previous application and leaves the additive column unused. See [verification](P4_ANDROID_FOLLOWUP.md).

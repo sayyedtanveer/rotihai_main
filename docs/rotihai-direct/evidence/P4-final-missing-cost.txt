@@ -1,0 +1,38 @@
+Scenario missing-cost
+UTC 2026-12-18T16:01:31.5289407Z
+LANGUAGE_SELECTION language,language,language
+MAIN_MENU browse,cart,talk,help
+CATEGORY_SELECTION category,back,cart
+PRODUCT_SELECTION product,back,cart
+VARIANT_SELECTION size,back,cart
+QUANTITY_SELECTION back,cart
+CART_REVIEW line,back,notes,clear,address,browse
+ADDRESS_SELECTION add,back
+ADDRESS_CAPTURE back
+LOCATION back
+DELIVERY_VALIDATION confirm,add,back
+CHECKOUT_QUOTE accept,cart,menu
+READY_FOR_CHECKOUT cart,menu
+quote {
+  subtotalPaise: 23800,
+  deliveryFeePaise: 2100,
+  platformFeePaise: 0,
+  discountPaise: 0,
+  walletCreditPaise: 0,
+  bonusCreditPaise: 0,
+  payablePaise: 25900
+}
+order 2941f318-ef95-4a92-9b01-47c464f189bc
+HTTP /api/orders/2941f318-ef95-4a92-9b01-47c464f189bc/cancel 403
+failed payment, retry on same order
+paid once
+HTTP /api/partner/orders/2941f318-ef95-4a92-9b01-47c464f189bc/accept 404
+HTTP /api/orders/2941f318-ef95-4a92-9b01-47c464f189bc/cancel 400
+released
+HTTP /api/partner/orders/2941f318-ef95-4a92-9b01-47c464f189bc/accept 403
+push events [ { chef_id: 'RH-DIRECT-TEST-HOTEL-A', kind: 'new' } ]
+DELIVERED
+notice Order delivered
+details 2026-12-18T16:01:25.711Z 1 0 0
+missing cost blocked settlement
+ROLLBACK verified

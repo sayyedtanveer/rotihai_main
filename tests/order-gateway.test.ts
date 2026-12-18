@@ -171,6 +171,11 @@ test("Web guest and verified Mobile share order, receipt and refund gates", { sk
       const [started, duplicate] = await Promise.all([post(gateway(order, "session"), { amountPaise: 1 }, 200, auth),
         post(gateway(order, "session"), {}, 200, auth)]);
       assert.deepEqual(started, duplicate);
+      const attempts = await db.execute(sql`SELECT merchant_order_id, amount_paise FROM order_gateway_attempts
+        WHERE order_id = ${order.id} OR merchant_order_id = ${"rh_" + order.id}`);
+      assert.equal(attempts.rows.length, 1);
+      assert.equal(attempts.rows[0].merchant_order_id, "rh_" + order.id);
+      assert.equal(Number(attempts.rows[0].amount_paise), started.amountPaise);
       assert.equal(started.amountPaise, order === guest ? guestQuote.bill.payablePaise : walletQuote.bill.payablePaise);
       assert.equal(started.amountPaise, Math.round(Number(order.total) * 100));
       assert.equal((await post(gateway(order, "reconcile"), {}, 200, auth)).state, "pending");

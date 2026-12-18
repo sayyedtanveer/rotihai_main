@@ -1,0 +1,28 @@
+Scenario cancel
+UTC 2026-12-18T16:01:17.0396918Z
+LANGUAGE_SELECTION language,language,language
+MAIN_MENU browse,cart,talk,help
+CATEGORY_SELECTION category,back,cart
+PRODUCT_SELECTION product,back,cart
+VARIANT_SELECTION size,back,cart
+QUANTITY_SELECTION back,cart
+CART_REVIEW line,back,notes,clear,address,browse
+ADDRESS_SELECTION add,back
+ADDRESS_CAPTURE back
+LOCATION back
+DELIVERY_VALIDATION confirm,add,back
+CHECKOUT_QUOTE accept,cart,menu
+READY_FOR_CHECKOUT cart,menu
+quote {
+  subtotalPaise: 23800,
+  deliveryFeePaise: 2100,
+  platformFeePaise: 0,
+  discountPaise: 0,
+  walletCreditPaise: 0,
+  bonusCreditPaise: 0,
+  payablePaise: 25900
+}
+order 6280f877-d479-494a-a0f8-1d07f9b59562
+HTTP /api/orders/6280f877-d479-494a-a0f8-1d07f9b59562/cancel 403
+owned unpaid cancellation passed
+ROLLBACK verified

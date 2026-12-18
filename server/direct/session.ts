@@ -32,6 +32,7 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   if(previous?.state==="HUMAN_HANDOVER"){
     if(input.text){
       previous.question=input.text.slice(0,500);
+      previous.questionRead=false;
       await db.query("UPDATE wa_conversations SET sealed_session=$2 WHERE id=$1",[v.id,seal(rt.key,scope,previous)]);
     }
     return true;

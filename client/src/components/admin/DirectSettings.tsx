@@ -22,7 +22,7 @@ type Config={name:string;welcome:string;languages:string[];minutes:number;orderi
 type Setup={id:string;journey_revision:number;journey_config:Config|null};
 type Chat={id:string;connection_id:string;name:string;state:string;journey_state:string;cart_units:number;
   last_inbound_at:string;cart_until:string|null;last_problem?:string;claimed:boolean;items?:{id:string;quantity:number;variantId?:string}[]};
-type Order={id:string;chefId:string;chefName:string;paymentStatus:string;status:string;total:number;createdAt:string;billingSnapshot?:{orderSource?:string}};
+type Order={id:string;chefId:string;chefName:string;paymentStatus:string;status:string;total:number;createdAt:string;method:string;route?:string;refund?:string};
 const tabs=["Hotels","Conversations","Orders","Activity"] as const;
 const icons=[Store,MessagesSquare,ShoppingBag,Activity];
 type Tab=typeof tabs[number];
@@ -57,6 +57,7 @@ export default function AdminDirect(){
  const [testing,test]=useState(false);
  const [tab,select]=useState<Tab>(()=>tabs.find(t=>"#"+t.toLowerCase()===window.location.hash)??"Hotels");
  const [dialog,show]=useState<"add"|"guide"|"welcome"|"pause"|Connection>();
+ const [criteria,setCriteria]=useState({status:"",paymentStatus:"",method:"",date:""});
  const [filter,filterBy]=useState("");
  const [search,find]=useState("");
  const [feedback,report]=useState("");
@@ -68,8 +69,7 @@ export default function AdminDirect(){
  const journeys=useQuery({queryKey:[path+"/journeys"],retry:false,gcTime:0,refetchInterval:15000,
     queryFn:async()=>(await api.get<{sessions:Chat[];links:Setup[]}>(path+"/journeys")).data});
  const orders=useQuery({queryKey:[path,"orders",query.data?.testOrders],enabled:tab==="Orders"&&!!query.data,retry:false,gcTime:0,refetchInterval:tab==="Orders"?15000:false,
-    queryFn:async()=>(await api.get<Order[]>("/api/admin/orders")).data.filter(o=>o.billingSnapshot?.orderSource==="WHATSAPP"&&(!query.data?.simulator||query.data.testOrders?.some(row=>row.id===o.id)))
-      .map(({id,chefId,chefName,status,paymentStatus,total,createdAt})=>({id,chefId,chefName,status,paymentStatus,total,createdAt}))});
+    queryFn:async()=>(await api.get<Order[]>(path+"/orders")).data});
  const hotels=useQuery({queryKey:[path,"eligible"],enabled:dialog==="add",retry:false,gcTime:0,
     queryFn:async()=>(await api.get<{id:string;name:string;isActive:boolean;isVerified:boolean}[]>("/api/admin/chefs")).data
       .filter(h=>h.isActive&&h.isVerified).map(({id,name})=>({id,name}))});
@@ -114,7 +114,9 @@ export default function AdminDirect(){
  ];
  const next=!current.length?0:!ready.length?1:!online?2:3;
  const chats=(journeys.data?.sessions??[]).filter(s=>!filter||s.connection_id===filter);
- const visibleOrders=(orders.data??[]).filter(o=>!filter||o.chefId===current.find(c=>c.id===filter)?.chef_id);
+ const visibleOrders=(orders.data??[]).filter(o=>(!filter||o.chefId===current.find(c=>c.id===filter)?.chef_id)
+   && (!criteria.date||new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date(o.createdAt))===criteria.date)
+   && (["method","paymentStatus","status"] as const).every(k=>!criteria[k]||criteria[k]===o[k]));
  const issue=error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>;
  return <AdminLayout><div className="mx-auto max-w-6xl space-y-5 py-2 text-sm">
   <header className="flex flex-wrap items-center justify-between gap-4">
@@ -186,6 +188,7 @@ export default function AdminDirect(){
    {(tab==="Conversations"||tab==="Orders")&&<section className={card+" divide-y"}>
     <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">{tab==="Orders"?"WhatsApp orders":"Recent conversations"}</h2>
       <p className={hint}>{tab==="Orders"?"Paid orders need Confirm to Chef before the kitchen can see them.":"Latest 100 chats. Select a conversation to see its cart."}</p></div>
+      {tab==="Conversations" && <span className={hint}>{chats.filter(s=>s.journey_state==="HUMAN_HANDOVER" && s.state==="OPEN").length} open support requests</span>}
       <select aria-label="Filter by hotel" className="max-w-full rounded-lg border bg-background p-2" value={filter} onChange={e=>filterBy(e.target.value)}><option value="">All hotels</option>{current.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select>
     </div>
     {tab==="Conversations"?journeys.isError?<p className="p-5">Could not load chats. Try refreshing.</p>:!chats.length?<p className="p-5">{journeys.isLoading?"Loading…":"No chats yet. Start a test using the mock provider."}</p>:
@@ -200,9 +203,21 @@ export default function AdminDirect(){
         {s.journey_state==="HUMAN_HANDOVER"&&<p>{s.claimed?"Partner is helping":"Waiting for a partner to claim this chat"}</p>}
        </div></details>}):
      orders.isError?<p className="p-5">Could not load orders. Try refreshing.</p>:<>
-      {!visibleOrders.length&&<p className="p-5">{orders.isLoading?"Loading…":"No WhatsApp orders yet. Orders appear after the customer confirms checkout."}</p>}
+      <div className="space-y-3 p-4">
+       <div className="flex flex-wrap items-end gap-3">
+        <label>Order date (IST)<input type="date" className="block rounded border bg-background p-2" value={criteria.date} onChange={e=>setCriteria({...criteria,date:e.target.value})}/></label>
+        {(["method","paymentStatus","status"] as const).map(k=><label key={k}>{k==="method"?"Delivery":k==="status"?"Order":"Payment"}
+          <select className="block rounded border bg-background p-2" value={criteria[k]} onChange={e=>setCriteria({...criteria,[k]:e.target.value})}>
+            <option value="">All</option>{Array.from(new Set((orders.data??[]).map(o=>o[k]))).sort().map(x=><option key={x} value={x}>{readable(x)}</option>)}
+          </select></label>)}
+        <Button variant="outline" onClick={()=>{filterBy("");setCriteria({date:"",status:"",paymentStatus:"",method:""})}}>Clear filters</Button>
+       </div>
+       <p className={hint}>WhatsApp only · Latest 500 · {visibleOrders.length} matching · {visibleOrders.filter(o=>o.paymentStatus==="pending").length} payment pending · {visibleOrders.filter(o=>o.paymentStatus==="confirmed").length} confirmed · {visibleOrders.filter(o=>o.status==="cancelled").length} cancelled</p>
+      </div>
+      {!visibleOrders.length&&<p className="p-5">{orders.isLoading?"Loading…":orders.data?.length?"No orders match these filters.":"No WhatsApp orders yet. Orders appear after the customer confirms checkout."}</p>}
       {visibleOrders.map(o=><div key={o.id} className="flex flex-wrap items-center gap-4 p-4">
        <div className="min-w-0 flex-1"><strong className="break-all">{o.chefName}</strong><div className={hint}>#{o.id.slice(0,8)} · {when(o.createdAt)}</div></div>
+       <span>{readable(o.method)} · {readable(o.route||o.status)}{o.refund&&!d.simulator?" · Refund "+readable(o.refund):""}</span>
        <strong>₹{Number(o.total).toFixed(2)}</strong><span>{o.status==="confirmed"&&o.paymentStatus!=="confirmed"?"Check payment before release":readable(o.status)}</span><Badge text={"Payment "+readable(o.paymentStatus).toLowerCase()} good={["paid","confirmed"].includes(o.paymentStatus)}/>
        {d.testOrders?.find(row=>row.id===o.id)?.refund?
          <Badge text={"Mock refund · "+readable(d.testOrders.find(row=>row.id===o.id)!.refund!)} good={d.testOrders.find(row=>row.id===o.id)?.refund==="success"}/>:

@@ -28,7 +28,7 @@ export function decryptToken(key: Buffer, id: string, value: string) {
   return Buffer.concat([decoder.update(data.subarray(12,-16)), decoder.final()]).toString();
 }
 
-export function chefPushMessage(event: {event_id:string; chef_id:string; source_id:string; kind:string; driverName?:string|null}, alarmSeconds = 0, customSound = true) {
+export function chefPushMessage(event: {event_id:string; chef_id:string; source_id:string; kind:string; driverName?:string|null}, alarmSeconds = 0, customSound = true, channelV2 = false) {
   const data: {eventId:string; chefId:string; orderId?:string; kind?:string; expiresAt?:string} = {eventId:'chef:'+event.event_id, chefId:event.chef_id};
   if (['new','assigned','cancelled','driver_accepted'].includes(event.kind)) data.orderId = event.source_id;
   const urgent = alarmSeconds > 0 && (event.kind === 'new' || event.kind === 'assigned');
@@ -42,7 +42,7 @@ export function chefPushMessage(event: {event_id:string; chef_id:string; source_
     body: event.kind === 'driver_accepted'
       ? (driverName ? driverName+' accepted this delivery. Open the order for details.' : 'A delivery partner accepted this delivery. Open the order for details.')
       : 'Open RotiHai Partner to review your kitchen.',
-    data, channelId:urgent && customSound ? 'kitchen-incoming-v1' : 'kitchen',
+    data, channelId:urgent && customSound ? (channelV2 ? 'kitchen-incoming-v2' : 'kitchen-incoming-v1') : 'kitchen',
     sound:urgent && customSound ? 'rotihai_kitchen_order.wav' : 'default',
     priority:'high' as const, ttl:urgent ? alarmSeconds : 900,
     ...(urgent ? { collapseId: data.eventId, tag: data.eventId } : {}),

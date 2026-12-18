@@ -1,0 +1,44 @@
+Scenario settlement
+UTC 2026-12-18T16:01:39.8842277Z
+LANGUAGE_SELECTION language,language,language
+MAIN_MENU browse,cart,talk,help
+CATEGORY_SELECTION category,back,cart
+PRODUCT_SELECTION product,back,cart
+VARIANT_SELECTION size,back,cart
+QUANTITY_SELECTION back,cart
+CART_REVIEW line,back,notes,clear,address,browse
+ADDRESS_SELECTION add,back
+ADDRESS_CAPTURE back
+LOCATION back
+DELIVERY_VALIDATION confirm,add,back
+CHECKOUT_QUOTE accept,cart,menu
+READY_FOR_CHECKOUT cart,menu
+quote {
+  subtotalPaise: 23800,
+  deliveryFeePaise: 2100,
+  platformFeePaise: 0,
+  discountPaise: 0,
+  walletCreditPaise: 0,
+  bonusCreditPaise: 0,
+  payablePaise: 25900
+}
+order 6bfcb618-30ba-4a34-8576-18088d489c5e
+HTTP /api/orders/6bfcb618-30ba-4a34-8576-18088d489c5e/cancel 403
+failed payment, retry on same order
+paid once
+HTTP /api/partner/orders/6bfcb618-30ba-4a34-8576-18088d489c5e/accept 404
+HTTP /api/orders/6bfcb618-30ba-4a34-8576-18088d489c5e/cancel 400
+released
+HTTP /api/partner/orders/6bfcb618-30ba-4a34-8576-18088d489c5e/accept 403
+push events [ { chef_id: 'RH-DIRECT-TEST-HOTEL-A', kind: 'new' } ]
+DELIVERED
+notice Order delivered
+details 2026-12-18T16:01:32.949Z 1 160 0
+sql 23505 business_settlement_initial_period_idx INSERT INTO public.business_settlement_stateme
+HTTP /api/admin/business-finance/settlements 409
+HTTP /api/admin/business-finance/settlements/409eb16a-bce8-4235-9fdf-032e44b904d3/actions 403
+HTTP /api/admin/business-finance/settlements/409eb16a-bce8-4235-9fdf-032e44b904d3/actions 409
+settled 409eb16a-bce8-4235-9fdf-032e44b904d3 60232ce8-bea5-46b6-add7-ef8a2d2f500c 10
+issued acbed7db-5e59-483b-bec8-718e99c2732f TACAB/26/000001 2037
+FINAL {"order":"6bfcb618-30ba-4a34-8576-18088d489c5e","invoice":"acbed7db-5e59-483b-bec8-718e99c2732f","series":"TACAB/26/000001","pdfBytes":2037,"pdfSha256":"ec1d35f1618328a0be023642a80e3625c8764abd32bdb4385bd0e550b999be7f","totalPaise":25900,"taxable":24447,"cgst":726,"sgst":727,"riderEarned":10,"hotelPaid":160,"statement":"409eb16a-bce8-4235-9fdf-032e44b904d3","batch":"60232ce8-bea5-46b6-add7-ef8a2d2f500c","status":"paid"}
+ROLLBACK verified

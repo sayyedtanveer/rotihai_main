@@ -138,3 +138,49 @@ WA-09 supplementary transaction fault checks passed in tests/direct-rollback.cjs
 ## P3 owner decision
 
 Owner accepted P3 with the recorded verification limitations and authorized checkpoint publication followed by P4 on a separate branch after remote SHA verification. This supersedes prior pending gate decisions. Outstanding device and provider checks remain open. COD stays blocked. P7 remains on hold.
+
+## P4.1 and P4.3 in progress
+
+[Source matrix](P4_IMPLEMENTATION_REPORT.md). DirectJourneys and operations.ts reuse scoped conversations. Public field search and assignment filters covered by direct-inbox.test.ts. Require authenticated A/B evidence for confirmed order linkage and handover. Remaining P4.2–11 checks stay open.
+
+## P4.3 latest unread state
+
+session.ts resets encrypted questionRead. operations.ts enforces agent ownership and optimistic version. DirectJourneys filters unread rows. Handler fixture passed denied access, one audit and stale read checks. Real A/B transactions and full history remain pending.
+
+## P4 operations verification
+
+[Files and dependencies](P4_IMPLEMENTATION_REPORT.md) · [Scenario evidence](P4_RUNTIME_TEST_EVIDENCE.md) · [Gate](P4_ACCEPTANCE_REPORT.md)
+
+|Case|Result and scope|Remaining evidence|
+|---|---|---|
+|A Hotel|Local SQL and service pass. Missing agreement denied. Synthetic agreement, acceptance, approval and availability enabled hotel commitment. Rider claim denied, ready and pickup persisted. Evidence dispute left payout pending. Admin completion earned ₹25.|Actual onboarding and real Partner/Admin screens on the same order.|
+|B Rider|Local SQL and service pass. A confirmed Direct fixture produced an offer. Address hidden before claim and after release. New assignee saw pickup and customer addresses. Acceptance, preparation, pickup and delivery earned ₹22. Rider Web fixture passed.|Phone-to-dispatch E2E on a newly billed order.|
+|C Rejection|Other kitchen denied. Owning kitchen rejected a confirmed synthetic order. Mock refund was separately verified.|One receipt-linked rejection through final refund and reconciliation.|
+|D Cancellation|Customer cancelled an unpaid pending order. Kitchen acceptance was denied. Paid cancellation remains subject to support policy.|Customer UI cancellation through the authenticated tracking journey.|
+|E Payment retry|Real local gateway handler processed failure, retry and duplicate success. Exactly one confirmed ₹240 receipt, order paid. No manual payment update.|Full signed payment UI replay on the same delivery scenario.|
+|F Competing claims|Passed. Two separate PostgreSQL sessions waited for the same row. One committed, one returned 409. One busy rider and one claim event. Disposable cluster with reduced schema.|Real simultaneous device requests still unobserved.|
+|G Recovery|Before pickup, release and reassignment succeeded. After pickup, Rider release failed. Admin cancellation cleared assignment, voided entitlement and blocked stale completion. Hotel evidence dispute and resolution tested.|Physical failed drop and customer messaging through the same workflow.|
+|H Handover|Edge rendered DirectJourneys with the Partner API, real auth middleware and synthetic session. Claimed, marked read, replied and closed. SQL audit order verified. Human handover suppressed automated order messages.|Full app login, release and resume across devices. History is event metadata and latest question only.|
+|I Retry|Transient mock provider result queued a retry. After advancing its due time, attempt two sent. One Hindi notice after repeated projection. STOP suppressed pending dispatch. START allowed inbound support again.|Live provider delivery, templates and device alerts excluded.|
+|J Isolation|Hotel B could not see Hotel A session. Wrong kitchen rejection denied. Admin response restricted to the test run, one row without address or phone. Support role denied.|Concurrent real accounts and full Admin browser smoke.|
+|K Regression|Web, Android source tests and app typechecks passed. Physical Partner fixture rendered WhatsApp, the order reference and Test meal. Rider Web browser fixture passed.|Customer pincode screen opened. Rider handset fixture and isolated Chrome/Mobile API payment regression passed. Full native checkout and linked delivery remain open.|
+|L Reconciliation|Mock refund events progressed to success and replay retained one ₹240 row. Separate regression tests cover wallet, invoice PDF, tax display, settlement and payout math.|Single linked order through invoice, settlement reports, wallet adjustments and payout evidence. No bank movement or live tax approval.|
+
+## Physical Rider follow-up
+
+[Android Rider evidence](P4_RIDER_DEVICE.md) supersedes the previous disconnected-device entry. Physical fixture sign-in, claim eligibility, claim, acceptance, pickup gating and Out for delivery passed. On 18 December the unlocked device passed confirmation, Delivered status, return to the claim queue and fixture API status verification. See [run markers](evidence/P4-rider-android.json). The full Direct checkout and settlement flow remains open. Keep P4 acceptance open. No Git publication or P5.
+
+## P4 follow-up · WA-09, WA-11, WA-12, WA-13 and WA-15
+
+[Payment regression](P4_PAYMENT_VERIFICATION.md) supersedes the earlier skipped gateway case. The shared gateway concurrency fix and expanded persistence checks passed 6/6 including Chrome and Mobile API, zero skips. Earlier suite counts overlap. Three USB test APKs matched their installed SHA-256 hashes and cold-launched with embedded JavaScript. Customer reached the pincode screen, Partner reached the dashboard and Rider reached sign-in. The phone received HTTP 200 from the local backend through USB. These are startup checks. The separate Rider fixture completed delivery. Full native checkout, cross-device notification lifecycle and one linked Direct order through financial reporting remain open. P4 acceptance pending. P5 and P6 have not started.
+## 18 December · WA-12, WA-13, WA-15 and WA-16
+
+[Android and settlement evidence](P4_ANDROID_FOLLOWUP.md) supersedes the earlier device and migration status. Customer reached native ₹91 review and removed the test item. Owner confirmed the custom Partner alarm on a synthetic v2 background push. The isolated device and server tests remain separate. Partner npm test passed 49/49, chef push messages 6/6 and cross-app alarm checks 6/6. Both typechecks passed. Hybrid reconciliation and rollback passed. Approved SQL 07 and 08 completed locally only, after disposable validation. The owner selected latest support question and event metadata only. No full transcript. Outstanding checks include one linked Direct journey through settlement, integrated native registration and paid-order foreground handling, cross-device resolution and customer cancellation. P4 is open and remains uncommitted. P5 NO-GO.
+
+## P4 final local result · 18 December 2026
+
+[Final acceptance report and evidence](P4_ACCEPTANCE_REPORT.md) supersedes prior linked-flow gaps. WA-09 and WA-11–15 passed the local checkout, payment retry, release, Rider, notice and tracking path. WA-20 reached mock paid reconciliation and invoice on the same order. Rejected, cancelled and missing-cost cases generated no hotel payout. Direct reporting now requires confirmed delivery and payment. Partner foreground resolution passed on one phone with an independent API session. Full three-app UI verification remains separate. WA-16 and WA-19 retain latest question and event metadata only. COD blocked. Owner acceptance pending. P5 NO-GO.
+
+## P4 owner decision
+
+Local P4 accepted with documented limitations. Owner authorized P4 feature branch publication and P5 development from the verified backend checkpoint. No live pilot, QA merge or production release. P7 deferred.

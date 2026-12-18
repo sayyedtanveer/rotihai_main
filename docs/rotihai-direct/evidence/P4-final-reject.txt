@@ -1,0 +1,35 @@
+Scenario reject
+UTC 2026-12-18T16:01:24.1996180Z
+LANGUAGE_SELECTION language,language,language
+MAIN_MENU browse,cart,talk,help
+CATEGORY_SELECTION category,back,cart
+PRODUCT_SELECTION product,back,cart
+VARIANT_SELECTION size,back,cart
+QUANTITY_SELECTION back,cart
+CART_REVIEW line,back,notes,clear,address,browse
+ADDRESS_SELECTION add,back
+ADDRESS_CAPTURE back
+LOCATION back
+DELIVERY_VALIDATION confirm,add,back
+CHECKOUT_QUOTE accept,cart,menu
+READY_FOR_CHECKOUT cart,menu
+quote {
+  subtotalPaise: 23800,
+  deliveryFeePaise: 2100,
+  platformFeePaise: 0,
+  discountPaise: 0,
+  walletCreditPaise: 0,
+  bonusCreditPaise: 0,
+  payablePaise: 25900
+}
+order 9045a4d0-c476-42d0-bdad-97841cc5a7af
+HTTP /api/orders/9045a4d0-c476-42d0-bdad-97841cc5a7af/cancel 403
+failed payment, retry on same order
+paid once
+HTTP /api/partner/orders/9045a4d0-c476-42d0-bdad-97841cc5a7af/accept 404
+HTTP /api/orders/9045a4d0-c476-42d0-bdad-97841cc5a7af/cancel 400
+released
+HTTP /api/partner/orders/9045a4d0-c476-42d0-bdad-97841cc5a7af/accept 403
+push events [ { chef_id: 'RH-DIRECT-TEST-HOTEL-A', kind: 'new' } ]
+rejection, full refund, replay and no payout passed
+ROLLBACK verified

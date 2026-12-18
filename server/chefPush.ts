@@ -69,8 +69,14 @@ export function registerChefPushRoutes(app:Express) {
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
           [id,partnerId,chefId,cfg.projectId,platform,encryptToken(cfg.key,id,token),tokenHash,fingerprint(secret),expires]);
       }
+      // Permit rolling deployment before the optional device capability migration.
+      const column = await client.query("SELECT 1 FROM pg_attribute WHERE attrelid='chef_push_devices'::regclass AND attname='alarm_channel_version' AND NOT attisdropped");
+      const version = column.rowCount && platform === 'android' && req.body.alarmChannelVersion === 2 ? 2 : 1;
+      if (column.rowCount) {
+        await client.query('UPDATE chef_push_devices SET alarm_channel_version=$2 WHERE id=$1',[id,version]);
+      }
       await client.query('COMMIT');
-      res.json({registrationId:id,revocationSecret:secret});
+      res.json({registrationId:id,revocationSecret:secret,alarmChannelVersion:version});
     } catch {
       await client.query('ROLLBACK').catch(() => {});
       res.status(503).json({message:'Chef registration is temporarily unavailable.'});
@@ -144,7 +150,7 @@ export async function deliverChefPush(cfg:Config, send:Provider=sendExpoPush) {
         } else if (receipt.status==='ok') await finish('sent');
         else throw Object.assign(new Error('Receipt rejected'),{code:receipt.details?.error});
       } else {
-        const {rows:[device]} = await client.query(`SELECT d.token_ciphertext FROM chef_push_devices d JOIN partner_users p
+        const {rows:[device]} = await client.query(`SELECT d.token_ciphertext, to_jsonb(d)->>'alarm_channel_version' AS channel_version FROM chef_push_devices d JOIN partner_users p
           ON p.id=d.partner_id AND p.chef_id=d.chef_id WHERE d.id=$1 AND d.chef_id=$2 AND d.project_id=$3
           AND d.revoked_at IS NULL AND d.active_until>now() FOR SHARE OF p FOR UPDATE OF d`,
           [row.device_id,row.chef_id,cfg.projectId]);
@@ -193,7 +199,7 @@ export async function deliverChefPush(cfg:Config, send:Provider=sendExpoPush) {
           const alarmSeconds = incomingNow
             ? Math.max(0, Math.min(60, Math.floor((new Date(row.created_at).getTime() + 60_000 - Date.now()) / 1000))) : 0;
           const ticket = (await send('send',{to:token,...chefPushMessage({...row,driverName},alarmSeconds,
-            process.env.CHEF_ORDER_ALARM_V1 === 'true')},process.env.CHEF_EXPO_ACCESS_TOKEN)).data;
+            process.env.CHEF_ORDER_ALARM_V1 === 'true',device.channel_version === '2')},process.env.CHEF_EXPO_ACCESS_TOKEN)).data;
           if (ticket?.status!=='ok' || !ticket.id) throw Object.assign(new Error('Ticket rejected'),{code:ticket?.details?.error});
           await finish('receipt',null,ticket.id,900);
         }

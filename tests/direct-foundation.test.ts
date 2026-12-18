@@ -34,6 +34,8 @@ function fixture(){
         message_key:a[5],occurred_at:a[6],id:inbox.length,attempts:0});
       return rows({});
     }
+    if(sql.startsWith("SELECT pg_advisory_xact_lock"))return rows();
+    if(sql.startsWith("SELECT action,occurred_at FROM wa_audit"))return rows();
     if(sql.startsWith("SELECT i.*"))return rows(...inbox.filter(i=>!i.done));
     if(sql.startsWith("SELECT s.revision") || sql.startsWith("SELECT s.welcome"))
       return hotel && global?rows({revision:1,welcome:"Welcome to the mock hotel",phone_number_id:"test-number"}):rows();

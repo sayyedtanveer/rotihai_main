@@ -28,7 +28,7 @@ export default function DirectCheckout(){
         setGateway(data.orderId?data:undefined);
         setReference(data.reference);history.replaceState(null,"","#track="+data.reference);
         setReview(undefined);
-        setMessage(data.status?"Order "+data.status+" · Payment "+data.payment+" · "+money(data.amount):"Order saved. Refresh status to check payment options.");
+        setMessage(data.status?(data.progress||"Order "+data.status)+" · Payment "+data.payment+" · "+money(data.amount):"Order saved. Refresh status to check payment options.");
       }else if(data.review){
         setReview(data);setMessage(data.changed?"Your bill changed. Check the new total.":"");
       }else setMessage("Payment session "+data.state+". Refresh status before retrying.");

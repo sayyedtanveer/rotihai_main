@@ -1,0 +1,8 @@
+order 85a7f1c0-8b9d-4e89-b300-7b94c28dcd9f
+phone /api/partner/auth/login 200
+initial banner Order ready to accept
+released
+new banner 2 orders ready to accept
+after independent acceptance Order ready to accept
+FINAL {"order":"85a7f1c0-8b9d-4e89-b300-7b94c28dcd9f","invoice":"83add190-c36d-442f-8bb9-843d22b193e4","series":"T8756/26/000001","pdfBytes":2037,"pdfSha256":"a1ed40e1b3bfcacbce73d7ec38bdaf0d7d571a1a698b03eca8d1ccb2c694c715","totalPaise":25900,"taxable":24447,"cgst":726,"sgst":727,"riderEarned":10,"hotelPaid":160,"statement":"43e01cc3-5a6c-485e-b570-991edbaf7694","batch":"3722b3b3-6f89-490a-81fb-a496271fee4c","status":"paid"}
+ROLLBACK verified

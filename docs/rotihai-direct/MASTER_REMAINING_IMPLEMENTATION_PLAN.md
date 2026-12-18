@@ -10,8 +10,8 @@ Only deterministic menus, interactive choices, predefined replies and existing b
 
 |Gate|Evidence to advance|Current disposition|
 |---|---|---|
-|P3.1–5|[Closure report](P3_ACCEPTANCE_REPORT.md), runtime matrix, security, regression, owner acceptance and Git authorization|Open|
-|P4.1–11|Verified P3 parent, native change approvals, A–L workflows and financial evidence|Blocked on P3|
+|P3.1–5|[Closure report](P3_ACCEPTANCE_REPORT.md), runtime matrix, security, regression, owner acceptance and Git authorization|Approved and verified f68a91b|
+|P4.1–11|Verified P3 parent, native change approvals, A–L workflows and financial evidence|[Verification gate open](P4_ACCEPTANCE_REPORT.md)|
 |P5.1–7|Accepted P4, current official documentation, provider and pilot permissions, actual test-number evidence|Blocked|
 |P6.1–10|Accepted P5, approved commercial and tax decisions, onboarding, usage, billing and measured load|Blocked|
 |Readiness|Section 12 without AI, plus non-deferred section 13 criteria|Not assessed|

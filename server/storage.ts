@@ -493,6 +493,13 @@ function serializeSubscription(sub: any): any {
   return serialized;
 }
 
+// The legacy payout report can create a liability while reading orders.
+// Direct checkout saves the hotel basis before payment and fulfillment.
+function directEarningsFilter(order: Pick<typeof orders, "billingSnapshot" | "status" | "paymentStatus" | "deliveredAt">) {
+  return sql`(${order.billingSnapshot}->>'orderSource' IS DISTINCT FROM 'WHATSAPP'
+    OR (${order.status} = 'delivered' AND ${order.paymentStatus} = 'confirmed' AND ${order.deliveredAt} IS NOT NULL))`;
+}
+
 export class MemStorage implements IStorage {
   private users: Map<string, User>;
   private categories: Map<string, Category> = new Map();
@@ -2226,7 +2233,7 @@ export class MemStorage implements IStorage {
       const allChefs = await db.query.chefs.findMany();
 
       // Get all orders in date range
-      const allOrders = await db.query.orders.findMany();
+      const allOrders = await db.query.orders.findMany({ where: order => directEarningsFilter(order) });
       const periodOrders = allOrders.filter(o => {
         const createdAt = new Date(o.createdAt);
         return createdAt >= from && createdAt <= to;
@@ -2316,7 +2323,7 @@ export class MemStorage implements IStorage {
   async getRothiaiEarningsReport(from: Date, to: Date) {
     try {
       // Get all orders in date range
-      const allOrders = await db.query.orders.findMany();
+      const allOrders = await db.query.orders.findMany({ where: order => directEarningsFilter(order) });
       const periodOrders = allOrders.filter(o => {
         const createdAt = new Date(o.createdAt);
         return createdAt >= from && createdAt <= to;
@@ -2415,7 +2422,7 @@ export class MemStorage implements IStorage {
   async getChefPayoutDetails(from: Date, to: Date, chefId?: string) {
     try {
       // Get all orders in date range
-      const allOrders = await db.query.orders.findMany();
+      const allOrders = await db.query.orders.findMany({ where: order => directEarningsFilter(order) });
       const periodOrders = allOrders.filter(o => {
         const createdAt = new Date(o.createdAt);
         return createdAt >= from && createdAt <= to;

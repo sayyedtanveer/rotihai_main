@@ -64,3 +64,11 @@ Owner approved leaving an additional local mapping untouched while exercising on
 ## P3 owner decision
 
 Owner accepted P3 with the recorded verification limitations and authorized checkpoint publication followed by P4 on a separate branch after remote SHA verification. This supersedes prior pending gate decisions. Outstanding device and provider checks remain open. COD stays blocked. P7 remains on hold.
+
+## P4 local scope
+
+Owner approved local native changes, device verification, synthetic A/B workflows and specifically hybrid consent migration 09 on local rotihai. No P4 publication, hosted migration or P5. Tracking references expire after 24 hours from order consent as a conservative implementation choice. Support history is metadata-only pending a decision on retention of conversation content.
+
+## 18 December 2026 · P4 scope confirmation
+
+The owner chose to retain only the latest support question and event metadata. Full message history is out of scope. The owner allowed controlled notification testing on the USB-connected synthetic Partner device only. This does not authorize production dispatch or real customer messaging.

@@ -86,3 +86,21 @@ POST /api/direct/checkout uses existing verified customer bearer auth, a matchin
 POST /api/admin/whatsapp/simulator requires Super Admin, loopback origin, JSON, active attested profile and an A/B selection. Start verifies synthetic OTP. Subsequent actions require the returned session identifier. Supported operations include text, choice, pin, review, consent-bound confirm, pay, failed, success and track. The server retains OTP credentials, checkout capabilities and provider secrets. One active test session per hotel.
 
 POST /api/direct/local-payments/refund uses Super Admin, order ID, stable UUID refund ID and positive amountPaise. Only a run-bound paid order can reserve funds. POST /api/direct/local-payments/webhook verifies the raw signature and timestamp before processing mock payment or refund status. PATCH /api/admin/orders/:orderId/payment confirms a paid, pending, receipt-matched order with no held refund. Mismatched evidence returns a conflict. Production never enables this mock profile.
+
+## P4 Partner journey extension
+
+GET /api/partner/whatsapp/journeys may return released_order_id per session when checkout schema is installed. Nullable latest confirmed WhatsApp order ID for this conversation and hotel, ordered by cart revision. No additional query parameters. Search is local to the latest 100 sessions.
+
+## P4 support status
+
+Partner journey rows expose support_available and unread for the latest support text. POST /api/partner/whatsapp/journeys/:id/handoff accepts action "read" with current version and a UUID Idempotency-Key. Omit text. Success returns 200 and advances version without sending. Stale, unavailable or already-read requests conflict with 409. No WhatsApp read receipt is sent.
+
+## P4 operations
+
+* GET /api/admin/whatsapp/orders uses the existing Super Admin middleware. Returns at most 500 newest environment-scoped WhatsApp orders with id, chefId, chefName, total, createdAt, paymentStatus, status, method, route and refund. A local verification run restricts the result to its connections and run identifier. The date filter uses India time.
+* GET /api/partner/whatsapp/journeys adds history and support_events metadata for up to 12 recent entries in each collection. Only eligible handovers can be actioned. POST /api/partner/whatsapp/journeys/:id/handoff accepts close with version and a fresh UUID Idempotency-Key. Closing expires the session and clears the cart without changing a placed order.
+* POST /api/direct/checkout track adds progress in the selected locale. Owner and 24-hour consent limits apply to tracking and payment reference requests. STOP and START are scoped by sender and connection.
+
+## Partner push device preference
+
+POST /api/partner/mobile/push/devices accepts optional numeric alarmChannelVersion (1 or 2). Android only, version 2 requires explicit user selection. Response adds effective alarmChannelVersion. Other platforms, missing values and older schemas use version 1. Existing authenticated device ownership and revocation rules apply. No token appears in the response.

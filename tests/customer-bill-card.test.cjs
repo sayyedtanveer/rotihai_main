@@ -17,7 +17,7 @@ function load(entry) {
 
 const { CustomerBillCard, billChargeRows } = load('client/src/components/CustomerBillCard.tsx');
 const { customerTaxDisclosure: web } = load('shared/customerTaxDisclosure.ts');
-const nativeAdapter = '.local/gst-mobile/src/core/api/customerTaxDisclosure.ts';
+const nativeAdapter = require('node:path').join(process.env.ROTIHAI_TEST_MOBILE_ROOT || '.local/gst-mobile','src/core/api/customerTaxDisclosure.ts');
 
 const line = (id, charge, inclusive, gstPaise) => ({
   id, charge, inclusive, gstPaise, description: 'Fixture secret product', ruleId: 'internal-rule',
