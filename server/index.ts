@@ -240,7 +240,7 @@ export const startup = (async () => {
     });
     if (!hostedFeatures()) app.post("/api/upload", (_req, res) => res.status(503).json({ message: "External uploads are disabled in hosted QA." }));
   }
-  startDirect?.();
+  await startDirect?.();
   registerPartnerAccountRoutes(app);
 
   // ===== IMAGE UPLOAD & SERVING =====

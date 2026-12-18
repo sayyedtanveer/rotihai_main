@@ -37,3 +37,7 @@ Owner approved local runtime testing after local migration confirmation. Only th
 ## Owner acceptance after runtime verification
 
 P1 mock foundation accepted with documented limits. Owner authorized its Git checkpoint and separate P2 work after push verification. No QA merge or production activity. Remaining BRD requirements stay open.
+
+## P2 decisions pending acceptance
+
+Use a scoped synthetic guest until verified account linking exists. Defer saved account addresses, repeat orders and customer benefits. Require a shared location and explicit review instead of guessing coordinates. Use one encrypted cart per live conversation because the browser cart cannot carry durable server authority. Confirm ten-line cap, idle timeout, support text retention, key rotation and eligibility for scheduled menus before broader use. Keep live transport disabled.

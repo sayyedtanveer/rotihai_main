@@ -77,3 +77,20 @@ WA-01, WA-02, WA-06, WA-18 and T01–03, T12, T15 remain partial. Static migrati
 ## Owner acceptance after runtime verification
 
 P1 mock foundation accepted with documented limits. Owner authorized its Git checkpoint and separate P2 work after push verification. No QA merge or production activity. Remaining BRD requirements stay open.
+
+## P2 progress against the supplied phase prompt
+
+|Sections|Implementation and dependency|Evidence and outstanding acceptance|
+|---|---|---|
+|1–3|Approved P1, isolated branch|Published hash in PHASE_STATUS|
+|4–7|journey and words, connection configuration|Three locales and navigation offline. Verify actual restart and hours. Repeat orders blocked by identity linking.|
+|8–10|catalog, provider, session and worker|Menu, cart, stale and encrypted round trips offline. Verify two real menus and concurrent writers.|
+|11|Scoped mock sender, structured address, shared pin validation|Session reuse and invalid pin tested. Account saved addresses require verified linking. No automatic geocoding.|
+|12–13|Shared billing and delivery policy|Guest parity fixtures pass. Verify both real policy paths and web totals.|
+|14–15|operations and DirectJourneys|Owner checks offline. Verify browser roles, redaction, pause and resume.|
+|16–19|03, 04 and local runtime plan|Syntax and offline suites pass. Manual installation, PostgreSQL and browser acceptance pending.|
+|20–23|Preview only and phase reports|No downstream execution. Acceptance report gated on runtime.|
+
+## P2 local acceptance result
+
+[Acceptance](P2_ACCEPTANCE_REPORT.md) and [runtime evidence](P2_RUNTIME_TEST_EVIDENCE.md) supersede installation and runtime items above for P2 sections 4–19. Guest preview passed for both hotels, 180 offline and one PostgreSQL regression passed. Account address book and history remain deferred.

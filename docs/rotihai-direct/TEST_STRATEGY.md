@@ -60,3 +60,13 @@ See [P1 verification](P1_VERIFICATION_REPORT.md) for commands, mock evidence and
 ## Acceptance preparation • migration review
 
 Use only the authorized local acceptance profile after local installation confirmation. Exercise two independent hotel sessions and concurrent workers. See P1_RUNTIME_TEST_EVIDENCE for the checkpoint.
+
+## P2 local acceptance after owner confirmation
+
+Re-run [offline checks](P2_VERIFICATION_REPORT.md) and authorized local P1 database regression. Start backend and web with the local acceptance profile and mock transport. Use RH-DIRECT-TEST hotels A and B with distinct active test mappings, menus, stock, variants and approved delivery policies. Preserve revoked mappings. Enable only for the test. Use signed synthetic webhooks and inspect scoped mock outbox replies locally. Never export raw addresses or keys.
+
+Repeat the [walkthrough](P2_CUSTOMER_JOURNEY.md) with the same sender across hotels. Compare full guest web and channel bills for identical pins, products and quantities, including self and platform eligibility. Test outside coverage, changed offers, expiry, worker restart, simultaneous updates, duplicate events, stale actions and revoked access. Verify partner B cannot read or claim A. Verify staff resume and Super Admin status in browsers. Check unchanged order, payment and rider records. Preserve synthetic data, restore disabled setting and record redacted results before acceptance.
+
+## P2 local acceptance result
+
+[Acceptance](P2_ACCEPTANCE_REPORT.md) and [runtime evidence](P2_RUNTIME_TEST_EVIDENCE.md) supersede installation and runtime items above for P2 sections 4–19. Guest preview passed for both hotels, 180 offline and one PostgreSQL regression passed. Account address book and history remain deferred.

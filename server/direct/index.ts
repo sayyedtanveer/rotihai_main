@@ -6,7 +6,7 @@ import {businessOn} from "../businessSwitchState";
 import {hostedFeatures} from "../hostedQaPolicy";
 import {scope} from "./protocol";
 import {installControls,installWebhook} from "./routes";
-import {startWorker,accept} from "./store";
+import {startWorker,accept,type Runtime} from "./store";
 
 export function directFoundation(app:Express){
   const env=scope(process.env);
@@ -15,9 +15,11 @@ export function directFoundation(app:Express){
   if(!env || !sign || !verify || !key || !jwt ||
     [sign,verify,key,jwt].some(v=>v.length<32) || new Set([sign,verify,key,jwt]).size!==4) return;
   const allowed=()=>scope(process.env)===env && (env==="local" || (hostedFeatures() && businessOn("whatsapp",false)));
-  const runtime={env,pool,key,allowed};
+  const runtime:Runtime={env,pool,key,allowed};
   installWebhook(app,{sign,verify},allowed,(events,id)=>accept(runtime,events,id));
-  return ()=>{
+  return async()=>{
+    const result=await pool.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='wa_connections' AND column_name='journey_config') AS installed");
+    runtime.journey=result.rows[0].installed===true;
     installControls(app,runtime,requireSuperAdmin(),requirePartner());
     startWorker(runtime);
   };

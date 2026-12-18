@@ -57,3 +57,13 @@ Example PATCH bodies, one command per request
 ```
 
 Use current server revisions. Status accepts active, paused or revoked. Revocation is terminal. Retry only covers definitely transient exhausted outbound attempts. No replay of uncertain sends.
+
+## P2 mock contracts
+
+P1 signed webhook and tenant resolution remain authoritative. Accept test senders only. Input supports text.body, interactive.button_reply.id or list_reply.id, location latitude and longitude, and image.id as a reference. Non-text input retains the P1 unsupported envelope kind with typed encrypted content. Outbound text or interactive responses use opaque HMAC identifiers, up to three buttons or ten rows. No media download.
+
+* GET /api/admin/whatsapp/journeys returns {sessions,links} for Super Admin. GET /api/partner/whatsapp/journeys returns sessions for the authenticated hotel and empty links. No partner query parameters. Latest 100 by inbound time, no-store. Units, product and variant identifiers, quantities, state, deadlines, last problem and claim status are projections. Only the assigned partner can see the latest support text during the window.
+* PATCH /api/admin/whatsapp/journeys takes {id,version,config}. Use link id and journey_revision. Config requires name (1–60), welcome (up to 200), languages (distinct en, hi, hinglish), ordering and support booleans and integer minutes (5–1440).
+* POST /api/partner/whatsapp/journeys/:id/handoff takes {version,action,text?}. Use the session version. Actions are claim, reply (requires 1–900 characters), release and resume.
+* Mutations use a fresh UUID Idempotency-Key for audit uniqueness. Success 200. Invalid input 400, scope denial 403 or missing row 404, stale or blocked transition 409, unavailable storage 503. Refresh before retry. P2 routes require the installed schema at startup.
+* Checkout uses issueQuote internally. No new public quote, address, customer or order endpoint.

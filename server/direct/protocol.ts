@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type {Input} from "./journey";
 import { z } from "zod";
 
 export type Scope="qa"|"local";
@@ -23,13 +24,15 @@ export const synthetic=z.string().regex(/^test-[a-z0-9-]{1,48}$/);
 const id=z.string().regex(/^[a-zA-Z0-9_.+=/-]{1,256}$/);
 const base=z.object({id,timestamp:z.string().regex(/^\d{10}$/)});
 const change=z.object({metadata:z.object({phone_number_id:id}),
-  messages:z.array(base.extend({from:synthetic,type:id})).max(100).default([]),
+  messages:z.array(base.extend({from:synthetic,type:id,text:z.object({body:z.string().max(1024)}).optional(),
+    interactive:z.object({type:z.enum(["list_reply","button_reply"]),button_reply:z.object({id}).optional(),list_reply:z.object({id}).optional()}).optional(),
+    location:z.object({latitude:z.number().finite(),longitude:z.number().finite()}).optional(),image:z.object({id}).optional()})).max(100).default([]),
   statuses:z.array(base.extend({recipient_id:synthetic,status:id})).max(100).default([])});
 const envelope=z.object({object:z.literal("whatsapp_business_account"),entry:z.array(z.object({
   id, changes:z.array(z.object({field:id,value:z.unknown()})).max(100)
 })).min(1).max(100)});
 export const statuses=["sent","delivered","read","failed"];
-export type Event={account:string;phone:string;sender:string;kind:string;message:string;at:Date};
+export type Event={account:string;phone:string;sender:string;kind:string;message:string;at:Date;input?:Input};
 export function decode(raw:Buffer,now=Date.now()){
   const events:Event[]=[];
   let ignored=0;
@@ -40,7 +43,14 @@ export function decode(raw:Buffer,now=Date.now()){
       const at=new Date(Number(row.timestamp)*1000);
       if(+at>now || +at<now-7*86400000){ignored++;continue;}
       if("status" in row && !statuses.includes(row.status)){ignored++;continue;}
-      events.push({account:entry.id,phone:value.metadata.phone_number_id,
+      let input:Input|undefined;
+      if("from" in row){
+        if(row.type==="text")input={text:row.text?.body??""};
+        if(row.type==="interactive" && row.interactive)input={token:row.interactive[row.interactive.type]?.id};
+        if(row.type==="location" && row.location)input={point:[row.location.latitude,row.location.longitude]};
+        if(row.type==="image" && row.image)input={media:row.image.id};
+      }
+      events.push({input,account:entry.id,phone:value.metadata.phone_number_id,
         sender:"from" in row?row.from:row.recipient_id,message:row.id,at,
         kind:"status" in row?row.status:row.type==="text"?"text":"unsupported"});
       if(events.length>100) throw Error();

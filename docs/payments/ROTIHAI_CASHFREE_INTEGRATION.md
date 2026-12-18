@@ -85,3 +85,7 @@ The sandbox client ID, secret, return origin and approved disposable DB URL were
 ### QA business controls
 
 The optional QA switch installation affects eligibility for new hybrid deliveries during quote and order preparation. Prior approval and readiness checks still apply. Payment provider selection, signature verification, saved amounts, GST calculation, receipts and refunds do not read a new payment switch. The original checkout finance flag continues to govern GST independently of Super Admin finance edits. The 268-test offline run covered billing, payment verification, hybrid policy, finance and test-site startup. No live charge, settlement, refund or webhook was attempted.
+
+## Direct P2 boundary
+
+Direct uses a server-only preview scope and omits the guest payment token and hash. It stops after review without creating an order, Cashfree session, payment link or reconciliation entry. Existing checkout callers omit the optional scope. A later payment phase requires separate approval.

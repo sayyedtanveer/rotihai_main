@@ -1,3 +1,4 @@
+import {operations} from "./operations";
 import express,{type Express,type RequestHandler} from "express";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
@@ -147,6 +148,7 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     if(!user?.adminId || user.managed || user.role!=="super_admin") return res.sendStatus(403);
     next();
   };
+  if(rt.journey)operations(app,rt,[rate,guard,secure],[rate,partnerGuard]);
   app.get(admin+"/connections",rate,guard,secure,async(_req,res)=>{
     try {res.json(await dashboard(rt));} catch {res.status(503).json(unavailable);}
   });

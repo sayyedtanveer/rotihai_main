@@ -2,6 +2,7 @@ import { useRegistration } from "@/lib/useRegistration";
 import { PartnerCommissionDocuments } from "@/components/PartnerCommissionDocuments";
 import {orderMilestones,orderStatusLabel} from '@/lib/orderPresentation';
 import { useQuery, useMutation } from "@tanstack/react-query";
+import {DirectJourneys} from "@/components/DirectJourneys";
 import api from "@/lib/apiClient";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Package, DollarSign, Clock, CheckCircle, Bell, Wifi, WifiOff, TrendingUp, Calendar, UserCircle, LogOut, Store, UtensilsCrossed, ToggleLeft, ToggleRight, Repeat, Truck, Loader2, Star, MapPin, Phone, AlertCircle, Sun, Moon } from "lucide-react";
@@ -648,6 +649,7 @@ export default function PartnerDashboard() {
       )}
 
       <main className="px-3 md:px-6 py-4 md:py-8">
+        <DirectJourneys partner/>
         <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-4 md:space-y-6">
           <TabsList className="grid w-full grid-cols-2 md:grid-cols-8 h-auto">
             <TabsTrigger value="dashboard" className="text-xs md:text-sm py-2">Dashboard</TabsTrigger>

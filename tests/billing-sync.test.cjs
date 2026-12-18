@@ -563,3 +563,18 @@ test('Phase 4 failure after insert rolls back the order and keeps customer bill 
  assert.equal(h.orders.length, 0);
  assert.deepEqual(h.quotes[0].data.bill, quote.bill);
 });
+
+test('Direct preview matches guest checkout for delivery versions, offers and variants',async()=>{
+ for(const mode of [1,2])for(const variant of [true,false]){
+  const h=harness(mode);
+  if(variant)h.variants.push({id:'half',productId:'p',name:'Half',price:60,isAvailable:true,isActive:true,stockQuantity:10});
+  else h.promotions.set('p',{id:'offer',promotionalPrice:70,maxDiscountedQuantity:5,maxOrderQuantity:10});
+  const items=[{id:'p',quantity:2,...(variant?{variantId:'half'}:{})}];
+  const web=await h.api.issueQuote({...h.input,items},'guest');
+  const direct=await h.api.issueQuote({...h.input,address:undefined,items:[{...items[0],price:1}],total:1},'guest','direct-test');
+  for(const key of ['bill','delivery','tax','items','productSavingsPaise'])assert.deepEqual(direct[key],web[key]);
+  assert.equal(h.quotes.at(-1).owner,'direct-preview:direct-test');
+  assert.equal(direct.paymentAccessToken,undefined);
+  assert.equal(h.orders.length,0);
+ }
+});

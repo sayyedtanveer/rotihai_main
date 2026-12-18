@@ -115,3 +115,7 @@ The same physical device opened the empty cart from customer browsing. [Android 
 ### QA switches for new work
 
 On the verified hosted QA service, once the operator installs qa_business.switches, Super Admin can pause or resume new hybrid delivery decisions, finance writes and invoice issue without rebuilding. See server/businessSwitchState.ts, server/businessFinanceAccess.ts and server/businessInvoiceRoutes.ts. The default requested choice on first installation is on. Hybrid enrollment still depends on its reviewed pricing version, prerequisites, policy, agreements and database checks. The choice is read for new quotes and order preparation. Refresh the quote if terms change during checkout. Existing execution snapshots, timers and reconciliation continue. Disabling finance writes leaves invoice reads and the original checkout GST decision intact. It does not change GST rates, discounts, fee schedules, markups or payout formulas.
+
+## Direct P2 mock preview
+
+Direct uses guest calculateQuote through issueQuote after verifying the kitchen, basket and customer pin. The server reprices on confirmation. Product offers, GST, fees and delivery stay with ordinary checkout and its configured policy resolver. No new rates or payout rules. The stored owner is scoped to the conversation. Direct cannot redeem the preview as an ordinary guest.

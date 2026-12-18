@@ -102,3 +102,7 @@ Enabled the existing finance, GST, invoice, hybrid and subscription rider gates 
 ## 2026-12-15 — QA Super Admin choices
 
 Verified hosted QA now reads the hybrid choice during quote and order preparation. Finance write authorization and invoice issue use separate choices. Existing checkout tax flags, approval rules, price calculations, payment verification and existing delivery reconciliation remain in place. Before the optional QA SQL is installed the original environment decisions apply. The offline QA run passed 268 checks including billing, delivery, finance, settlement and session fixtures. No real financial transactions were used.
+
+## Direct P2 preview on 3d6c71b baseline
+
+Added optional internal preview scope to issueQuote and guest parity fixtures for both ordinary delivery versions. No pricing formula or rate change. Live application parity remains a local acceptance test.

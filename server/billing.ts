@@ -361,12 +361,13 @@ export async function previewLocalHotelQuote(input: {
  return { mode: 'LOCAL QA', bill, tax, distance, delivery, items, privatePricing };
 }
 
-export async function issueQuote(body:any,owner:string){
+export async function issueQuote(body:any,owner:string,directPreview?:string){
+ if(directPreview && owner!=='guest') throw new BillingError(403,'INVALID_OWNER','Preview requires guest pricing.');
  const data=await calculateQuote(body,owner);const quoteId=randomUUID(),expiresAt=new Date(Date.now()+5*60*1000);
  const gateway = process.env.ROTIHAI_ORDER_PAYMENT_PROVIDER;
- const paymentAccessToken = owner === "guest" && ["cashfree_sandbox","mock"].includes(gateway ?? "") &&
+ const paymentAccessToken = !directPreview && owner === "guest" && ["cashfree_sandbox","mock"].includes(gateway ?? "") &&
   pilotRuntime() ? randomUUID()+randomUUID() : undefined;
- const values={id:quoteId,owner,inputHash:data.inputHash,
+ const values={id:quoteId,owner:directPreview?'direct-preview:'+directPreview:owner,inputHash:data.inputHash,
   data:{...data,...(paymentAccessToken ? {guestPaymentHash:digest(paymentAccessToken)} : {})},expiresAt};
  if (data.delivery.rateScope === 'global' && data.privatePricing && hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true')) {
   await db.transaction(async tx => {
