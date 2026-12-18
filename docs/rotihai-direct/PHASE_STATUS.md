@@ -81,3 +81,7 @@ Local P4 accepted with documented limitations. Owner authorized P4 feature branc
 P5 development on codex/rotihai-direct-p5. Local tests 121 passed, one opt-in DB test skipped. Hosted QA, live Meta and pilot UAT pending. P6 NO-GO. P7 held.
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+## P5 QA mock correction
+
+Local checks on isolated P5 base 2987dd6 passed including a signed loopback webhook and mock delivery with live notifications disabled. The linked PostgreSQL rollback run reached a single ₹259 payment and ₹160 hotel settlement. Hosted activation and hosted hotel E2E require separate evidence. No P6 code or schema included.

@@ -12,9 +12,12 @@ export function replaceChoices(next:ReadonlyMap<Choice,boolean>) {
   }
 }
 export function managedChoices() {return settings!==undefined}
+export function choicesFresh() {
+  return settings!==undefined && Date.now()-lastRead < 15000;
+}
 export function businessOn(id:Choice,legacy=true) {
   if (!settings) return legacy;
-  return Date.now()-lastRead < 15000 && settings.get(id)===true;
+  return choicesFresh() && settings.get(id)===true;
 }
 export function hybridForNewOrders(legacy:boolean) {
   // A preference alone must never select unreviewed pricing or dispatch.

@@ -170,3 +170,9 @@ The initial sync restores the offline bcrypt helper referenced by database/manua
 ### Direct P5 QA promotion
 
 The owner approved QA integration from P5. The previous remote QA commit 346d828 is an ancestor. Follow [Direct QA prerequisites](../rotihai-direct/P5_PILOT.md) before enabling features. Keep provider and health flags off pending explicit approval. The branch update does not provision schema or credentials, prove a hosted build, or authorize production.
+
+## Direct QA mock activation
+
+For the isolated P5 fix, use the Render QA frontend /admin/direct. Verify QA revision and check the provider before enabling test mode. Mock requires verified hosted QA features, current business settings and distinct server-only signing, verification, subject and JWT secrets. The WhatsApp notification switch controls live delivery and remains required for Meta. Do not turn it on for mock traffic. The Direct Super Admin switch and approved active test hotel still control processing. Pause Direct to stop intake. Never enable the local OTP or payment verification profile on Render.
+
+A bare webhook GET should return 403 and an unsigned JSON POST 401 when registered and available. Only an authenticated challenge should return its digits. A signed request with no eligible hotel may return 200 with no delivery. Confirm the conversation and outbound status separately.

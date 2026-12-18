@@ -3,7 +3,7 @@ import type {Express} from "express";
 import {pool} from "@shared/db";
 import {requireSuperAdmin} from "../adminAuth";
 import {requirePartner} from "../partnerAuth";
-import {businessOn} from "../businessSwitchState";
+import {directQaEnabled} from "./qaGate";
 import {hostedFeatures} from "../hostedQaPolicy";
 import {createPilot,type Pilot} from "./pilot";
 import {scope} from "./protocol";
@@ -25,7 +25,7 @@ export function directFoundation(app:Express){
     try {pilot=createPilot(process.env,key,fetch);}
     catch {console.warn("Direct QA provider configuration rejected");return;}
   }
-  const allowed=()=>(!pilot || pilot.enabled()) && scope(process.env)===env && (env==="local" || (hostedFeatures() && businessOn("whatsapp",false)));
+  const allowed=()=>(!pilot || pilot.enabled()) && scope(process.env)===env && (env==="local" || directQaEnabled(hostedFeatures(),!!pilot));
   const verification=readRun();
   const runtime:Runtime={env,pool,key,pilot,verification,allowed:()=>allowed()&&(!verification||verification.until>Date.now())};
   if(verification)app.use("/api",(req,res,next)=>{

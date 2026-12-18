@@ -1,3 +1,5 @@
+import {directQaEnabled} from "../server/direct/qaGate";
+import {replaceChoices} from "../server/businessSwitchState";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {once} from "node:events";
@@ -73,7 +75,11 @@ function fixture(){
 
 async function http(fn:(base:string,f:ReturnType<typeof fixture>)=>Promise<void>,mode="ready"){
   const app=express(),f=fixture();
-  installWebhook(app,{verify,sign:key},()=>mode!=="off",async(data,id)=>{
+  if(mode==="qa-mock"){
+    replaceChoices(new Map([["whatsapp",false]]));
+    Object.assign(f.rt,{env:"qa",allowed:()=>directQaEnabled(true,false)});
+  }
+  installWebhook(app,{verify,sign:key},()=>mode!=="off" && f.rt.allowed(),async(data,id)=>{
     if(mode==="error") throw Error("private");
     return accept(f.rt,data,id);
   });
@@ -221,3 +227,16 @@ test("same provider message and sender derive different keys for two hotels",asy
   assert.equal(keys.length,2);
   for(const column of [1,4,5])assert.notEqual(keys[0][column],keys[1][column]);
 });
+
+test("QA mock signed ingress through delivery with live messaging disabled",()=>http(async(base,f)=>{
+  assert.equal((await post(base,envelope(),"invalid")).status,401);
+  assert.equal((await post(base,envelope())).status,200);
+  await consume(f.rt);
+  await dispatch(f.rt);
+  assert.equal(f.out.length,1);
+  const receipt=await new MockProvider().send({intent:f.out[0].intent_key,body:"",phoneId:"test-number",recipient:"subject:x"});
+  assert.ok(receipt.kind==="sent");
+  assert.equal((await post(base,envelope(receipt.id,"test-number","test-account","delivered"))).status,200);
+  await consume(f.rt);
+  assert.equal(f.messages[1].status,"delivered");
+},"qa-mock"));
