@@ -1,3 +1,4 @@
+import {commerce} from "./commerce";
 import {operations} from "./operations";
 import express,{type Express,type RequestHandler} from "express";
 import {randomUUID} from "node:crypto";
@@ -130,6 +131,8 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
         WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.id=$2 AND c.revision=$3 FOR UPDATE OF c`,[rt.env,input.id,input.revision]);
       if(!c || c.status==="revoked" || (input.status==="active" && !c.eligible)) return 409;
       id=input.id;
+      if(input.status==="active" && rt.commerce && rt.pilot && process.env.DIRECT_EMBEDDED_SIGNUP==="true" &&
+        !(await db.query("SELECT 1 FROM wa_commerce_profiles WHERE connection_id=$1 AND validated_at IS NOT NULL AND NOT demo AND (expires_at IS NULL OR expires_at>now())",[input.id])).rowCount)return 409;
       before=c.status;
       after=input.status;
       await db.query(`UPDATE wa_connections SET status=$2, revision=revision+1,
@@ -163,6 +166,7 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     if(!user?.adminId || user.managed || user.role!=="super_admin") return res.sendStatus(403);
     next();
   };
+  if(rt.commerce)commerce(app,rt,[rate,guard,secure],[rate,partnerGuard]);
   if(rt.journey)operations(app,rt,[rate,guard,secure],[rate,partnerGuard]);
   if(rt.pilot)app.post(admin+"/provider-health",rate,guard,secure,async(req,res)=>{
     const id=uuid.safeParse(req.body?.connection);

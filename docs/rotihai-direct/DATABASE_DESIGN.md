@@ -89,3 +89,11 @@ Existing hybrid-delivery 09 script was authorized and applied only to local roti
 Manual 09_meta_qa.sql permits QA synthetic Meta bindings and preserves mock uniqueness. Multiple phone IDs may share one WABA. 10_verify_meta_qa.sql inspects constraints and counts. No new recipient table. Resolve a connection-scoped sender HMAC against the protected test allowlist after restart. No new plaintext recipient or token columns.
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+## P6 local integration
+
+11_commerce.sql adds wa_commerce_profiles, wa_plan_versions, wa_usage and wa_preview_entries. Usage is unique on connection, event kind and source. Only identifiers, event categories and amounts are metered. No message text or customer phone is copied. Verified hotel number supports approved click-to-chat. No historical backfill. Read-only 12 verifies structure. Rollback stops triggers and leaves historical tables intact. Manual review and approval required.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+11 now includes wa_invoice_previews alongside four other RLS tables. Verify all five and five triggers with 12. Profile dispatch_after and recipient_slots coordinate the pilot workers with a 250 ms connection interval and six seconds per recipient. Verify the revised schema before restart.

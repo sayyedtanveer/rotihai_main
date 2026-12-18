@@ -53,6 +53,8 @@ export function directFoundation(app:Express){
       local.installVerification(app,runtime,requireSuperAdmin());
       (await import("./simulator")).installSimulator(app,runtime,requireSuperAdmin());
     }
+    runtime.commerce=runtime.checkoutSchema && (await pool.query("SELECT to_regclass('public.wa_usage') IS NOT NULL AND to_regclass('public.wa_invoice_previews') IS NOT NULL AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='wa_commerce_profiles' AND column_name='recipient_slots') AND to_regprocedure('public.wa_capture_usage()') IS NOT NULL AS installed")).rows[0].installed;
+    if(runtime.commerce)await (await import("./invoicePreview")).registerPreview(app,runtime);
     installControls(app,runtime,requireSuperAdmin(),requirePartner());
     startWorker(runtime);
   };

@@ -110,3 +110,11 @@ POST /api/partner/mobile/push/devices accepts optional numeric alarmChannelVersi
 Existing GET and POST /api/webhooks/whatsapp switch exclusively to Meta in approved QA. Signed raw body required. Unknown routes reject the batch. POST /api/admin/whatsapp/provider-health accepts connection UUID in the connection field and returns state disabled, reachable or unavailable for Super Admin only. Existing settings command accepts action pilot plus an approved id UUID and idempotency key for pending registration. No browser credentials.
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+## P6 local integration
+
+GET /api/{partner|admin}/whatsapp/commerce?period=YYYY-MM&after=<uuid> returns at most 20 scoped hotels and a next cursor. POST to the same resource followed by /:id requires Idempotency-Key UUID. Begin and finish are Partner actions. Profile changes require journey version. Lifecycle permits pause and revoke, admin controls activation. Only Super Admin can simulate plans and adjustments. POST /api/partner/whatsapp/commerce/enroll accepts authorized=true and binds the authenticated chef. No operator token entry. Requests use existing guards. No commercial funds move.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+POST /api/admin/business-finance/direct-preview requires an authorized invoice_prepare operator, enabled commerce, UUID Idempotency-Key and JSON connection UUID, period YYYY-MM, supplyDay YYYY-MM-DD within period, place (two digits), jurisdiction (cgst_sgst, cgst_utgst or igst) and rule (approved inclusive platform_service). Returns a frozen calculation. Conflicting replay returns 409. No invoice number or charge.

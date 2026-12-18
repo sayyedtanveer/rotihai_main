@@ -72,3 +72,11 @@ Owner approved local native changes, device verification, synthetic A/B workflow
 ## 18 December 2026 · P4 scope confirmation
 
 The owner chose to retain only the latest support question and event metadata. Full message history is out of scope. The owner allowed controlled notification testing on the USB-connected synthetic Partner device only. This does not authorize production dispatch or real customer messaging.
+
+## P6 local integration
+
+Owner requested real onboarding UX with dummy authorization until Meta is ready. Embedded Signup is the implementation path. Only pre-authorized assets qualify for hosted verification. Local price examples are non-posting simulations. Real commercial rates, finance and tax treatment require approval. Owner requested local PostgreSQL testing. Schema changes were rehearsed in a rolled-back transaction only.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+P6 uses a non-posting finance preview pending approved commercial and GST terms. QA mock credentials authorize route registration only. Activation across hotels is a separate operational decision.

@@ -110,3 +110,7 @@ Added optional internal preview scope to issueQuote and guest parity fixtures fo
 ## Direct P3 on 3c559f7
 
 Added authenticated account review, price reconfirmation and order-source snapshot using canonical billing. Fixture tests cover stale pricing and tampered paise. Real P3 parity and native UI remain pending.
+
+## Direct P6 commercial simulation
+
+Subscription previews use paise and a UTC month. The example trial suppresses the base for any trial overlap month and meters usage after trial expiry. These are test assumptions awaiting approval. No order price, GST, delivery, actual subscription collection or hotel settlement rule changed. [Test evidence](../rotihai-direct/P6_READINESS.md)

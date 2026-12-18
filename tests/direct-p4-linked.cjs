@@ -8,6 +8,7 @@ const { Pool } = require("pg"),
   bcrypt = require("bcryptjs");
 assert.equal(process.argv[2], "--rollback");
 
+const commerceTest=process.argv.includes("--commerce");
 const config = process.argv[3] || ".env";
 const e = require("dotenv").parse(fs.readFileSync(config)),
   u = new URL(e.DATABASE_URL);
@@ -101,6 +102,18 @@ async function main() {
     await q("BEGIN ISOLATION LEVEL SERIALIZABLE");
   }
   try {
+    if(commerceTest){
+      // Rehearse the DDL in the rollback-only transaction. Never execute transaction control from the file.
+      assert.equal((await q("select to_regclass('public.wa_usage') t"))[0].t,null);
+      const ddl=fs.readFileSync("migrations/rotihai-direct/11_commerce.sql","utf8").trim();
+      assert(ddl.endsWith("COMMIT;"));
+      const body=ddl.slice(ddl.indexOf("BEGIN;")+6,-7);
+      assert(!/\b(commit|rollback|end transaction)\b/i.test(body));
+      await client.query(body);
+      const checks=await client.query(fs.readFileSync("migrations/rotihai-direct/12_verify_commerce.sql","utf8"));
+      assert.equal(checks[0].rows.filter(r=>r.relrowsecurity).length,5);
+      assert.equal(checks[1].rowCount,5);
+    }
     for (const h of ["A", "B"]) {
       const j = h.toLowerCase(),
         customer = "RH-DIRECT-TEST-" + run + "-" + j,
@@ -206,6 +219,7 @@ async function main() {
       esm.pool.connect = shared.pool.connect;
     }
     const rt = {
+      commerce:commerceTest,
       env: "local",
       pool: shared.pool,
       allowed: () => load("server/direct/protocol").scope(process.env) === "local",
@@ -245,6 +259,18 @@ async function main() {
     );
     load("server/direct/checkout").installCheckout(app, rt);
     load("server/direct/localVerification").installVerification(app, rt, requireSuperAdmin());
+    const admin6=random();
+    if(commerceTest){
+      load("server/direct/routes").installControls(app,rt,requireSuperAdmin(),load("server/partnerAuth").requirePartner());
+      // Separate test-only mount to exercise application code without provisioning or borrowing a Super Admin.
+      await load("server/direct/invoicePreview").registerPreview(app,rt);
+      const router=express.Router();
+      load("server/direct/commerce").commerce(router,rt,[(req,res,next)=>{
+        if(req.headers.authorization!=="Bearer "+admin6)return res.sendStatus(403);
+        req.admin={adminId:"p6-test-"+run,role:"super_admin"};next();
+      }],[(_req,res)=>res.sendStatus(403)]);
+      app.use("/fixture",router);
+    }
     server = await load("server/routes").registerRoutes(app);
     await new Promise((resolve, reject) => server.once("error", reject).listen(5002, "127.0.0.1", resolve));
     async function actor(suffix) {
@@ -279,7 +305,7 @@ async function main() {
     const maker = await actor("maker"),
       checker = await actor("checker"),
       executor = await actor("executor");
-    async function request(token, path, body, method = "POST", expected = 200) {
+    async function request(token, path, body, method = "POST", expected = 200,requestKey = uid()) {
       const res = await fetch(base + path, {
         method,
         headers: {
@@ -287,7 +313,7 @@ async function main() {
           "Content-Type": "application/json",
           Origin: base,
           Authorization: "Bearer " + token,
-          "Idempotency-Key": uid(),
+          "Idempotency-Key": requestKey,
         },
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(20000),
@@ -431,6 +457,10 @@ async function main() {
       assert.equal((await report()).totalChefEarnings, 0);
       assert.equal((await track()).status, "cancelled");
       assert.equal((await q("select id from payout_transactions where order_id=$1", [order])).length, 0);
+      if(commerceTest){
+        const {count}=await load("server/direct/meter").statement(client,f.connection,new Date().toISOString().slice(0,7));
+        assert.equal(count.cancelled,1);assert(!count.completed);log("P6 cancellation metered once");
+      }
       log("owned unpaid cancellation passed");
       return;
     }
@@ -539,6 +569,11 @@ async function main() {
       assert.equal(refunds[0].state, "success");
       assert.equal(Number(refunds[0].amount_paise), amount);
       assert.equal((await q("select id from payout_transactions where order_id=$1", [order])).length, 0);
+      if(commerceTest){
+        const {count,amount:balance}=await load("server/direct/meter").statement(client,f.connection,new Date().toISOString().slice(0,7));
+        assert.equal(count.cancelled,1);assert.equal(count.refund,1);assert.equal(balance.refund,25900);assert(!count.completed);
+        log("P6 refund metered once");
+      }
       log("rejection, full refund, replay and no payout passed");
       return;
     }
@@ -689,9 +724,9 @@ async function main() {
     const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(
       (await storage.getOrderById(order)).deliveredAt,
     );
-    for (const kind of ["food", "delivery"]) {
+    for (const kind of commerceTest?["food","delivery","platform"]:["food","delivery"]) {
       const facts = {
-        category: kind === "food" ? "restaurant_service" : "delivery_service",
+        category: kind === "food" ? "restaurant_service" : kind==="platform"?"platform_service":"delivery_service",
         legalBasis: "P4 synthetic only",
         classificationCode: kind === "food" ? "996331" : "996812",
         supplierId: kind === "food" ? chef : "fixture-issuer",
@@ -764,6 +799,91 @@ async function main() {
     assert.equal((await q("select 1 from payout_transactions where order_id=$1", [order])).length, 1);
     assert.equal(posted.n, 1);
     assert.equal(posted.paid, 160);
+    if(commerceTest){
+      await request(maker,"/api/admin/whatsapp/commerce",null,"GET",403);
+
+
+      const ap="/fixture/api/admin/whatsapp/commerce",pp="/api/partner/whatsapp/commerce";
+      const cid=f.connection,period=new Date().toISOString().slice(0,7);
+      const dashboard=async(token=pToken,path=pp)=>request(token,path,null,"GET");
+      const [a]=(await dashboard()).hotels;
+      assert.equal(a.id,cid);
+      assert.equal((await dashboard(partnerToken(fixtures[1]))).hotels[0].id,fixtures[1].connection);
+      const act=(token,path,input,status=200)=>request(token,path+"/"+cid,input,"POST",status);
+      await request(pToken,pp+"/enroll",{authorized:true},"POST",409);
+      await request(pToken,pp+"/enroll",{authorized:true,chefId:fixtures[1].chef},"POST",403);
+      const begin={action:"begin",authorization:true};
+      await act(partnerToken(fixtures[1]),pp,begin,404);
+      const {nonce}=await act(pToken,pp,begin);
+      const proof={action:"finish",proof:{nonce,code:"local-demo",phone:"100000",account:"123456",coexist:false}};
+      await act(pToken,pp,proof);
+      await act(pToken,pp,proof,403);
+      const profile={action:"profile",config:{...a.config,name:"P6 Test Kitchen"},preferences:{opens:"00:00",closes:"00:00",supportFrom:"00:00",supportUntil:"00:00",greeting:"Hi",notifications:true,payment:"online",delivery:"hotel-policy"},version:a.version};
+      await act(pToken,pp,profile);await act(pToken,pp,profile,409);
+      const terms={name:"P6 demo",effective:period,status:"simulation",frequency:"monthly",trialDays:0,allowance:0,
+        base:1000,perOrder:125,perMessage:0,overage:"charge",features:["ordering"]};
+      await act(pToken,pp,{action:"plan",terms},403);
+      await act(admin6,ap,{action:"plan",terms});
+      await act(admin6,ap,{action:"plan",terms},409);
+      const summary=async()=>(await dashboard()).hotels[0];
+      const meter=load("server/direct/meter");
+      const t0=performance.now();
+      await q("SAVEPOINT p6_load");
+      const upsert="insert into wa_usage(connection_id,kind,source,amount_paise,conversation_id) select $1,'completed','load-'||i,100,gen_random_uuid() from generate_series(1,5000) i on conflict do nothing";
+      for(const fixture of fixtures)for(let n=0;n<2;n++)await q(upsert,[fixture.connection]);
+      const written=performance.now();
+      const times=[];
+      for(let i=0;i<20;i++){
+        const started=performance.now();
+        const bill=await meter.statement(client,fixtures[i%2].connection,period);
+        assert.equal(bill.count.completed,i%2?5000:5001);
+        times.push(performance.now()-started);
+      }
+      times.sort((a,b)=>a-b);
+      log("P6 LOAD",JSON.stringify({attempts:20000,distinct:10000,insertMs:Math.round(written-t0),statements:20,p95Ms:Math.ceil(times[18])}));
+      await q("ROLLBACK TO SAVEPOINT p6_load");
+      const first=await summary();
+      assert(first.verified && first.demo && !first.url);
+      assert.equal(first.statement.count.completed,1);
+      assert.equal(first.statement.amount.completed,25900);
+      assert.equal(first.statement.fees.outstanding,1125);
+      await q("update orders set status=status where id=$1",[order]);
+      assert.equal((await summary()).statement.count.completed,1);
+      for(const [kind,paise] of [["credit",125],["payment",1000],["refund",50],["payment",50],["cost",25]])
+        await act(admin6,ap,{action:"entry",kind,paise,period});
+      const after=(await summary()).statement;
+      assert.equal(after.fees.outstanding,0);
+      assert.equal(after.fees.contribution,975);
+      const previewPath="/api/admin/business-finance/direct-preview";
+      const proposal={connection:cid,period,supplyDay:period+"-01",place:"27",jurisdiction:"cgst_sgst",rule:run+"platform"};
+      const issueDay=day.slice(0,7)===period?day:period+"-01";
+      proposal.supplyDay=issueDay;
+      await request(maker,previewPath,{...proposal,rule:run+"food"},"POST",409);
+      const previewKey=uid();
+      const preview=await request(maker,previewPath,proposal,"POST",200,previewKey);
+      assert.deepEqual(await request(maker,previewPath,proposal,"POST",200,previewKey),preview);
+      await request(maker,previewPath,{...proposal,place:"29"},"POST",409,previewKey);
+      assert.equal((await q("SELECT count(*)::int AS n FROM wa_invoice_previews WHERE connection_id=$1",[cid]))[0].n,1);
+      assert.equal(preview.total,1125);assert.equal(preview.fees.outstanding,0);
+      assert.equal(preview.mode,"simulation");
+      log("P6 INVOICE",preview.total,preview.lines.length);
+      await act(pToken,pp,{action:"lifecycle",status:"paused"});
+      await act(pToken,pp,{action:"lifecycle",status:"active"},403);
+      await act(admin6,ap,{action:"lifecycle",status:"active"});
+      await act(pToken,pp,{action:"lifecycle",status:"revoked"});
+      await act(pToken,pp,begin,404);
+      await q("SAVEPOINT enrollment");
+      const enroll=await request(pToken,pp+"/enroll",{authorized:true});
+      assert.notEqual(enroll.id,cid);
+      const pending=(await q("select status,chef_id from wa_connections where id=$1",[enroll.id]))[0];
+      assert.deepEqual(pending,{status:"pending",chef_id:f.chef});
+      // The P3 signed fixture scope must remain fixed to its original connection even after enrollment.
+      assert(!(await dashboard()).hotels.some(h=>h.id===enroll.id));
+      assert(!(await dashboard(partnerToken(fixtures[1]))).hotels.some(h=>h.id===enroll.id));
+      await q("ROLLBACK TO SAVEPOINT enrollment");
+      log("P6 VERIFIED",JSON.stringify({usage:after.count,traffic:after.traffic,fees:after.fees}));
+    }
+
     log(
       "FINAL",
       JSON.stringify({
@@ -796,7 +916,8 @@ async function main() {
         .n,
       0,
     );
-    assert.equal((await q("select id from users where id=$1", [fixtures[0].customer])).length, 0);
+    if(fixtures.length)assert.equal((await q("select id from users where id=$1", [fixtures[0].customer])).length, 0);
+    if(commerceTest)assert.equal((await pool.query("select to_regclass('public.wa_usage') t")).rows[0].t,null);
     log("ROLLBACK verified");
   }
 }

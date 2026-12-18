@@ -81,3 +81,9 @@ Local P4 accepted with documented limitations. Owner authorized P4 feature branc
 P5 development on codex/rotihai-direct-p5. Local tests 121 passed, one opt-in DB test skipped. Hosted QA, live Meta and pilot UAT pending. P6 NO-GO. P7 held.
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+## P6 local integration
+
+Owner authorized P5 publication and parallel P6 development. Remote QA and P5 at 2987dd6. QA recovered after redeployment. Health and readiness 200, Admin connections 401 without login, webhook gated 503. P6 local rollback E2E passed. 166 tests passed across Direct, QA policy and finance suites and one opt-in PostgreSQL test skipped. Both builds and TypeScript passed. Formal acceptance pending. Production NO-GO. P7 deferred.
+
+[Evidence and remaining gates](P6_READINESS.md)

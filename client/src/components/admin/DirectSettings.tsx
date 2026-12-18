@@ -1,3 +1,4 @@
+import {Commerce} from "@/components/DirectCommerce";
 import {CustomerSimulator} from "./CustomerSimulator";
 import {useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
@@ -140,6 +141,7 @@ export default function AdminDirect(){
   {!dialog&&issue}
   {feedback&&<p role="status" className="rounded-xl bg-emerald-100 p-3 text-emerald-950">{feedback}</p>}
   {d&&<>
+   <Commerce/>
    {d.provider==="meta_qa"&&<p role="status" className="rounded-xl bg-amber-100 p-4 text-amber-950"><strong>WhatsApp Cloud API · QA</strong> {d.outbound?"Real messages enabled for approved test phones only.":"Outbound messages disabled. Do not start a test order."} Use the provisioned test number for each hotel.</p>}
    <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
     <div className="flex flex-wrap items-center justify-between gap-4 p-5">

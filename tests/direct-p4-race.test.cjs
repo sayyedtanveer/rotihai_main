@@ -60,4 +60,25 @@ test('two Direct riders contend on separate PostgreSQL sessions, one assignment 
   assert.equal((await pool.query("select count(*)::int n from delivery_personnel where status='busy'")).rows[0].n,1);
   assert.equal((await pool.query("select count(*)::int n from hybrid_delivery_events where command->>'type'='claim'")).rows[0].n,1);
  }finally{blocker.release(true)}
+ await t.test("P6 independent PostgreSQL workers reserve each recipient once and share the hotel limit",async()=>{
+  const {reserveDelivery}=load("server/direct/dispatchSlots");
+  await pool.query(`CREATE TABLE wa_commerce_profiles(connection_id text primary key,dispatch_after timestamptz,recipient_slots jsonb);
+    CREATE TABLE wa_outbox(id text primary key,connection_id text,state text,next_attempt_at timestamptz,attempts int default 0);
+    INSERT INTO wa_outbox(id,connection_id,state,next_attempt_at) SELECT i::text,'A','pending',now() FROM generate_series(1,8)i`);
+  const clients=await Promise.all(Array.from({length:8},()=>pool.connect()));
+  try{
+   const outcomes=await Promise.all(clients.map((db,i)=>reserveDelivery(db,"A","same",String(i+1))));
+   assert.equal(outcomes.filter(Boolean).length,1);
+   const query=await pool.query("SELECT count(*)::int n FROM wa_outbox WHERE next_attempt_at>now() AND attempts=0");
+   assert.equal(query.rows[0].n,7);
+   assert.equal(await reserveDelivery(clients[0],"B","same","other"),true);
+   await pool.query("UPDATE wa_commerce_profiles SET dispatch_after=now()+interval '1 second' WHERE connection_id='A'");
+   assert.equal(await reserveDelivery(clients[1],"A","different","1"),false);
+   await pool.query("UPDATE wa_commerce_profiles SET dispatch_after=now()-interval '1 second' WHERE connection_id='A'");
+   await pool.query(`UPDATE wa_commerce_profiles SET recipient_slots=recipient_slots||jsonb_build_object('expired',now()-interval '1 minute') WHERE connection_id='A'`);
+   assert.equal(await reserveDelivery(clients[1],"A","different","1"),true);
+   assert.equal((await pool.query("SELECT recipient_slots ? 'expired' AS stale FROM wa_commerce_profiles WHERE connection_id='A'")).rows[0].stale,false);
+   assert.equal(await reserveDelivery(clients[0],"A","same","2"),false);
+  }finally{clients.forEach(c=>c.release());}
+ });
 });

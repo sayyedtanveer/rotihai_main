@@ -200,3 +200,15 @@ Local P4 accepted with documented limitations. Owner authorized P4 feature branc
 |WA-22|Coexistence and signup checklist only.|Partner eligibility and separate authorization|
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+## P6 local integration
+
+WA-01–03, WA-18–19 and WA-21–22 · Partner enrollment, tenant-bound link, scoped settings, QA proof and admin controls. Real Meta and UI verification pending.
+
+WA-04–16, WA-20 and WA-23 · Existing deterministic ordering, verified checkout and settlement with P6 metering. Hosted Flows and catalog sync pending approval. WA-17 remains deferred for secure identity. COD blocked.
+
+WA-24 · Unique usage sources, simulated plan versions, statements and credits measured. Commercial postings, cost import and scale gates open. WA-25 deferred.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+WA-24 / P6.6–10 · Finance preview tested with operator permissions, replay and rule rejection. Worker reservations tested in eight sessions. Posting, real grants, sustained capacity and signed-in UAT remain open. See [P6 evidence](P6_READINESS.md).

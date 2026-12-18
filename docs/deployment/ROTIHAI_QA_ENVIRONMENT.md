@@ -170,3 +170,7 @@ The initial sync restores the offline bcrypt helper referenced by database/manua
 ### Direct P5 QA promotion
 
 The owner approved QA integration from P5. The previous remote QA commit 346d828 is an ancestor. Follow [Direct QA prerequisites](../rotihai-direct/P5_PILOT.md) before enabling features. Keep provider and health flags off pending explicit approval. The branch update does not provision schema or credentials, prove a hosted build, or authorize production.
+
+## Direct mock configuration on QA
+
+Render QA recovered on 2987dd6 after the original readiness timeout on port 10000. The underlying startup delay remains unexplained. A same-revision retry succeeded. After owner-approved generation of DIRECT_MOCK_SIGNING_SECRET, DIRECT_MOCK_VERIFY_TOKEN and DIRECT_SUBJECT_KEY the second deploy succeeded too. Health and readiness returned 200 with the P5 revision. Unauthenticated connections changed from 404 to 401 and webhook GET from 404 to 503. The latter is the Direct intake guard. Check hosted feature eligibility and the WhatsApp business switch before enabling any hotel. No change to those switches, hosted schema or Meta configuration. No authenticated hosted order test.
