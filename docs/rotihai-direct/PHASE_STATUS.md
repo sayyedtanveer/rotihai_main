@@ -71,3 +71,13 @@ Partner main checkpoint 92fff5d verified. Partner Web latest-message unread hand
 ## P4 owner decision
 
 Local P4 accepted with documented limitations. Owner authorized P4 feature branch publication and P5 development from the verified backend checkpoint. No live pilot, QA merge or production release. P7 deferred.
+
+## P5 started on verified P4 a14ee59
+
+[QA pilot preparation](P5_PILOT.md) covers initial WA-01–03 and WA-21–22 work. Offline signed routing and receipt parsing passed. Actual provider, hotel pilot and acceptance pending. P7 on hold.
+
+## P5 · Meta QA adapter
+
+P5 development on codex/rotihai-direct-p5. Local tests 121 passed, one opt-in DB test skipped. Hosted QA, live Meta and pilot UAT pending. P6 NO-GO. P7 held.
+
+[Verification and open gates](P5_VERIFICATION.md)

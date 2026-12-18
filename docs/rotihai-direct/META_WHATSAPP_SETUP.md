@@ -13,3 +13,9 @@ P1 can use fixtures without provider credentials. Block external trials until ow
 ## Provider gate
 
 Local mock evidence does not authorize Meta access. Revalidate current official provider instructions in P5 before any adapter work. Test numbers, recipients, hosted access and live calls all require separate approvals. AI and transcription are outside the approved scope.
+
+## P5 · Meta QA adapter
+
+Use the [current Meta test-number setup guide](P5_PILOT.md) and [template inventory](P5_TEMPLATES_AND_COSTS.md).
+
+[Verification and open gates](P5_VERIFICATION.md)

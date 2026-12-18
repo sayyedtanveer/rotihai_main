@@ -40,8 +40,8 @@ const stages={
  refund:["Refund initiated","रिफ़ंड शुरू हुआ","Refund shuru hua"],
  refunded:["Refund recorded. Check the amount in your account","रिफ़ंड दर्ज हुआ। खाता जाँचें","Refund record hua. Account check karein"]
 };
-export function notice(status:string,payment:string,attempt?:string,refund?:string,delivery?:DeliveryProgress,lang="en"){
-  const label=(key:keyof typeof stages)=>stages[key][lang==="hi"?1:lang==="hinglish"?2:0];
+function noticeParts(status:string,payment:string,attempt?:string,refund?:string,delivery?:DeliveryProgress,lang="en",keys=false){
+  const label=(key:keyof typeof stages)=>keys?key:stages[key][lang==="hi"?1:lang==="hinglish"?2:0];
   const progress=()=>{
     if(status==="cancelled"||status==="rejected"||status==="expired")return label(status);
     if(payment!=="confirmed" && payment!=="paid")
@@ -64,4 +64,13 @@ export function ownedLink(customer:string|undefined,owner:string|null,chef:strin
 export function assertReview(expected:string|null,provided:string|undefined,amount:number,confirmed:number|undefined){
  if(!expected || expected!==provided || !Number.isSafeInteger(amount) || amount!==confirmed)
    throw new CheckoutConflict("REVIEW_AGAIN");
+}
+
+export function notice(status:string,payment:string,attempt?:string,refund?:string,delivery?:DeliveryProgress,lang="en"){
+  return noticeParts(status,payment,attempt,refund,delivery,lang);
+}
+
+export function notificationStage(status:string,payment:string,attempt?:string,refund?:string,delivery?:DeliveryProgress){
+  const parts=noticeParts(status,payment,attempt,refund,delivery,"en",true).split(" · ");
+  return parts.at(-1)!;
 }

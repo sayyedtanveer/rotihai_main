@@ -16,18 +16,21 @@ export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   } catch(error){await db.query("ROLLBACK");throw error;}
   finally{db.release();}
 }
-export type Runtime={hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
-const gate=`FROM wa_connections c JOIN wa_settings s USING(environment)
+export type Runtime={pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+const gate=(rt:Runtime)=>`FROM wa_connections c JOIN wa_settings s USING(environment)
  JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
- AND h.is_active AND h.is_verified AND c.provider='mock'
+ AND h.is_active AND h.is_verified AND c.provider='${rt.pilot?"meta_qa":"mock"}'
+ ${rt.pilot?"AND c.journey_config IS NOT NULL AND c.revoked_at IS NULL":""}
  AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=c.chef_id)`;
 export async function accept(rt:Runtime,events:Event[],correlation:string){
   return transaction(rt.pool,async db=>{
     let accepted=0;
     for(const e of events){
-      const {rows:[c]}=await db.query("SELECT c.id "+gate+
+      const {rows:[c]}=await db.query((rt.pilot?"SELECT c.id,c.chef_id ":"SELECT c.id ")+gate(rt)+
         " AND business_account_id=$2 AND phone_number_id=$3 FOR SHARE OF c,s,h",[rt.env,e.account,e.phone]);
       if(!c || !rt.allowed()) continue;
+      if(rt.pilot && (!rt.journey || !rt.pilot.matches(c.id,c.chef_id,e.account,e.phone) ||
+        !rt.pilot.owns(c.id,digest(rt.key,c.id+":"+e.sender),e.sender)))continue;
       if(rt.verification&&!rt.verification.fixtures.some(f=>f.connection===c.id&&f.sender===e.sender))continue;
       const message=digest(rt.key,c.id+":"+e.message);
       const sender=digest(rt.key,c.id+":"+e.sender);
@@ -94,12 +97,13 @@ async function apply(db:PoolClient,e:Inbox,revision:number){
 
 // Scope claims before locking. A new run cannot decrypt a previous run's messages.
 export function workerSubjects(rt:Runtime){
+  if(rt.pilot)return rt.pilot.subjects;
   return rt.verification?.fixtures.map(f=>f.connection+":"+digest(rt.key,f.connection+":"+f.sender))??null;
 }
 export async function consume(rt:Runtime){
   return transaction(rt.pool,async db=>{
     const {rows:[e]}=await db.query<Inbox>(`SELECT i.* FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id
-      WHERE c.environment=$1 AND i.state='pending' AND i.next_attempt_at<=now()
+      WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND i.state='pending' AND i.next_attempt_at<=now()
       AND ($2::text[] IS NULL OR i.connection_id::text||':'||i.sender_key=ANY($2))
       AND NOT EXISTS(SELECT 1 FROM wa_inbox_events p WHERE p.connection_id=i.connection_id
         AND p.sender_key=i.sender_key AND p.state='pending' AND p.id<i.id)
@@ -107,8 +111,8 @@ export async function consume(rt:Runtime){
     if(!e) return false;
     await db.query("SAVEPOINT effect");
     try {
-      const {rows:[active]}=await db.query("SELECT s.revision "+gate+" AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,e.connection_id]);
-      if(!active || !rt.allowed()){
+      const {rows:[active]}=await db.query("SELECT s.revision,c.chef_id,c.business_account_id,c.phone_number_id "+gate(rt)+" AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,e.connection_id]);
+      if(!active || !rt.allowed() || (rt.pilot && !rt.pilot.matches(e.connection_id,active.chef_id,active.business_account_id,active.phone_number_id))){
         await db.query("UPDATE wa_inbox_events SET state='dead',error_code='disabled' WHERE id=$1",[e.id]);
         return true;
       }
@@ -143,13 +147,15 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
       ${rt.journey?',v.cart_until,v.quote_until':''}
       FROM wa_outbox o JOIN wa_conversations v ON (v.connection_id,v.id)=(o.connection_id,o.conversation_id)
       JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1
-      AND o.state='pending' AND o.next_attempt_at<=now()
+      AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND o.state='pending' AND o.next_attempt_at<=now()
       AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
       ORDER BY o.next_attempt_at LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
     if(!o) return;
-    const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id "+gate+
+    const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id,c.chef_id,c.business_account_id "+gate(rt)+
       " AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,o.connection_id]);
-    if((!rt.checkout && o.intent_key?.startsWith("order:")) || !current || !rt.allowed() || current.revision!==o.settings_revision ||
+    if((!rt.checkout && o.intent_key?.startsWith("order:")) || !current || !rt.allowed() ||
+       (rt.pilot && !rt.pilot.matches(o.connection_id,current.chef_id,current.business_account_id,current.phone_number_id)) ||
+       current.revision!==o.settings_revision ||
        (rt.journey && !o.sealed_reply && (await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_config IS NOT NULL",[o.connection_id])).rowCount) ||
        (o.sealed_reply && ((o.intent_key.startsWith('bot:') && ((o.cart_until && +o.cart_until<=Date.now()) || (o.quote_until && +o.quote_until<=Date.now()))) || o.reply_revision!==o.session_version || !rt.journey ||
         !(await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_revision=$2 AND journey_config IS NOT NULL",
@@ -166,8 +172,12 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
   if(!job) return false;
   let result:Result;
   try {
-    result=rt.allowed() && openWindow(job.last_inbound_at) ? await provider.send({
-      phoneId:job.phone_number_id,recipient:"subject:"+job.sender_key,body:job.reply?.body??job.welcome,reply:job.reply,intent:job.intent_key
+    const recipient=rt.pilot?rt.pilot.recipient(job.connection_id,job.sender_key):"subject:"+job.sender_key;
+    const choice=job.intent_key.startsWith("order:")?job.reply?.notification:undefined;
+    const template=rt.pilot && choice?(rt.pilot.approvedTemplate(job.connection_id,choice.stage,choice.locale) ??
+      (choice.stage==="pending"?rt.pilot.approvedTemplate(job.connection_id,"confirmation",choice.locale):undefined)):undefined;
+    result=recipient && rt.allowed() && openWindow(job.last_inbound_at) ? await (rt.pilot?.provider??provider).send({
+      phoneId:job.phone_number_id,recipient,template,body:job.reply?.body??job.welcome,reply:job.reply,intent:job.intent_key
     }):{kind:"permanent"};
   } catch {result={kind:"uncertain"};}
   const state=result.kind==="sent"?"sent":retry(result.kind,job.attempts+1);

@@ -39,10 +39,10 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
              AND o.payment_status='confirmed'
            ORDER BY w.cart_revision DESC LIMIT 1) AS released_order_id` : ""}
           FROM wa_conversations v JOIN wa_connections c ON c.id=v.connection_id
-          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND v.journey_state IS NOT NULL AND ($5::uuid[] IS NULL OR c.id=ANY($5))
+          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND v.journey_state IS NOT NULL AND ($5::uuid[] IS NULL OR c.id=ANY($5))
           AND ($2::boolean=false OR (c.chef_id=$3 AND c.status='active' AND h.is_active AND h.is_verified
           AND EXISTS(SELECT 1 FROM partner_users WHERE chef_id=c.chef_id AND id=$4)))
-          ORDER BY v.last_inbound_at DESC LIMIT 100`,[rt.env,staff,p?.chefId??null,p?.partnerId??null,staff && fixture?[fixture.connection]:rt.verification?.fixtures.map(f=>f.connection)??null]);
+          ORDER BY v.last_inbound_at DESC LIMIT 100`,[rt.env,staff,p?.chefId??null,p?.partnerId??null,staff && fixture?[fixture.connection]:rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null]);
         const sessions=rows.map(({sealed_session,assigned_partner,...v})=>{
           let session:Session|undefined;
           if(sealed_session && v.state==="OPEN"){
@@ -56,7 +56,7 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
             question:mine && available?session?.question:undefined};
         });
         const links=staff?[]:(await rt.pool.query(`SELECT c.id,h.name,c.journey_config,c.journey_revision FROM wa_connections c
-          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND c.status='active' AND ($2::uuid[] IS NULL OR c.id=ANY($2))`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null])).rows;
+          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.status='active' AND ($2::uuid[] IS NULL OR c.id=ANY($2))`,[rt.env,rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null])).rows;
         res.json({sessions,links});
       }catch{res.sendStatus(503);}
     });
@@ -71,7 +71,7 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
     try {
       const code=await transaction(rt.pool,async db=>{
         const r=await db.query(`UPDATE wa_connections SET journey_config=$3,journey_revision=journey_revision+1
-          WHERE environment=$1 AND id=$2 AND status='active' AND journey_revision=$4`,
+          WHERE environment=$1 AND provider='${rt.pilot?"meta_qa":"mock"}' AND id=$2 AND status='active' AND journey_revision=$4`,
           [rt.env,id,JSON.stringify(config),version]);
         if(!r.rowCount)return 409;
         await db.query(`INSERT INTO wa_audit(actor,connection_id,action,correlation,request_hash,before_state,after_state)
@@ -95,7 +95,7 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
         const {rows:[v]}=await db.query(`SELECT v.*,s.revision AS settings_version,c.journey_revision AS cfg_version
           FROM wa_conversations v JOIN wa_connections c ON c.id=v.connection_id JOIN wa_settings s USING(environment)
           JOIN partner_users p ON p.chef_id=c.chef_id JOIN chefs h ON h.id=c.chef_id
-          WHERE v.id=$1 AND c.environment=$2 AND p.id=$3 AND c.chef_id=$4 AND c.status='active' AND c.journey_config->>'support'='true'
+          WHERE v.id=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.environment=$2 AND p.id=$3 AND c.chef_id=$4 AND c.status='active' AND c.journey_config->>'support'='true'
           AND h.is_active AND h.is_verified AND s.enabled FOR UPDATE OF v FOR SHARE OF c,s`,
           [req.params.id,rt.env,p.partnerId,p.chefId]);
         if(!v || (rt.verification && !rt.verification.fixtures.some(f=>

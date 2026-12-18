@@ -104,3 +104,9 @@ Partner journey rows expose support_available and unread for the latest support 
 ## Partner push device preference
 
 POST /api/partner/mobile/push/devices accepts optional numeric alarmChannelVersion (1 or 2). Android only, version 2 requires explicit user selection. Response adds effective alarmChannelVersion. Other platforms, missing values and older schemas use version 1. Existing authenticated device ownership and revocation rules apply. No token appears in the response.
+
+## P5 · Meta QA adapter
+
+Existing GET and POST /api/webhooks/whatsapp switch exclusively to Meta in approved QA. Signed raw body required. Unknown routes reject the batch. POST /api/admin/whatsapp/provider-health accepts connection UUID in the connection field and returns state disabled, reachable or unavailable for Super Admin only. Existing settings command accepts action pilot plus an approved id UUID and idempotency key for pending registration. No browser credentials.
+
+[Verification and open gates](P5_VERIFICATION.md)

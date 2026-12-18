@@ -12,7 +12,7 @@ export const configSchema=z.object({
 export type Config=z.infer<typeof configSchema>;
 export type Input={text?:string;token?:string;point?:[number,number];media?:string};
 export type Choice={id:string;title:string;description?:string};
-export type Reply={body:string;choices:Choice[];label:string;image?:string};
+export type Reply={notification?:{stage:string;locale:string};body:string;choices:Choice[];label:string;image?:string};
 export type Item={chef:string;category:string;id:string;variantId?:string;name:string;description:string;image?:string;
   stock:number;price:number;offer?:number;limit?:number;size?:string};
 type Line={id:string;variantId?:string;quantity:number;specialInstructions?:string};

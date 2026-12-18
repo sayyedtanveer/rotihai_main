@@ -10,7 +10,7 @@ import {Input} from "@/components/ui/input";
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 
 type Dashboard={
-  environment:string; allowed:boolean; simulator?:boolean;testOrders?:{id:string;refund:string|null}[];
+  pilots?:{hotel:string;connection:string}[];provider?:"mock"|"meta_qa";outbound?:boolean;environment:string; allowed:boolean; simulator?:boolean;testOrders?:{id:string;refund:string|null}[];
   settings:{enabled:boolean;revision:number;welcome:string;healthy:boolean;heartbeat:string|null};
   connections:Array<{id:string;name:string;chef_id:string;phone_number_id:string;business_account_id:string;status:string;revision:number;eligible:boolean}>;
   queue:{inbound:string;outbound:string};
@@ -98,6 +98,11 @@ export default function AdminDirect(){
   onSuccess:()=>{report("Mock refund requested. Check the order row for the latest result.");refresh();},
   onError:()=>{fail("Refund not verified. Refresh and check the receipt and reserved amount.");refresh();}
  });
+ const health=useMutation({
+  mutationFn:async(connection:string)=>(await api.post<{state:string}>(path+"/provider-health",{connection})).data,
+  onSuccess:({state})=>report(state==="reachable"?"Meta can read this phone ID. Verify delivery separately.":state==="disabled"?"Health checks are disabled in QA.":"Meta could not verify this number. Check the credential and access."),
+  onError:()=>fail("Health check unavailable. Verify access and the hotel connection.")
+ });
  const busy=save.isPending||query.isError||release.isPending||refund.isPending;
  const active=current.filter(c=>c.status==="active"&&c.eligible);
  const ready=active.filter(c=>link(c.id)?.journey_config?.ordering);
@@ -131,23 +136,24 @@ export default function AdminDirect(){
     <Button variant="outline" size="icon" aria-label="Refresh Direct" onClick={refresh}><RefreshCw size={16} className={query.isFetching?"animate-spin":""}/></Button></div>
   </header>
   {query.isLoading&&<p role="status">Checking hotel connections…</p>}
-  {query.isError&&<div role="alert" className={card+" p-5"}>Direct is unavailable. Check the mock service and Super Admin access. <Button variant="outline" onClick={refresh}>Try again</Button></div>}
+  {query.isError&&<div role="alert" className={card+" p-5"}>Direct is unavailable. Check the Direct service and Super Admin access. <Button variant="outline" onClick={refresh}>Try again</Button></div>}
   {!dialog&&issue}
   {feedback&&<p role="status" className="rounded-xl bg-emerald-100 p-3 text-emerald-950">{feedback}</p>}
   {d&&<>
+   {d.provider==="meta_qa"&&<p role="status" className="rounded-xl bg-amber-100 p-4 text-amber-950"><strong>WhatsApp Cloud API · QA</strong> {d.outbound?"Real messages enabled for approved test phones only.":"Outbound messages disabled. Do not start a test order."} Use the provisioned test number for each hotel.</p>}
    <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
     <div className="flex flex-wrap items-center justify-between gap-4 p-5">
      <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><Badge good={online} text={online?"Test mode on":!d.settings.enabled?"Test mode off":"Service waiting"}/>
        <span className="text-xs font-medium">{readable(d.environment)} · Worker {d.settings.healthy?"online":"offline"}</span></div>
       <h2 className="text-lg font-semibold">{!d.allowed?"Direct is disabled in this environment":!d.settings.healthy?"Waiting for the message worker":next===3?ready.length+" "+(ready.length===1?"hotel is":"hotels are")+" set up for testing":guide[next][0]}</h2>
-      <p className="max-w-xl text-sm opacity-85">{!d.allowed||!d.settings.healthy?"Check the backend connection and refresh this page.":next===3?d.simulator?"Select Test as Customer and send Hi to try an order. No real messages or payments.":"Follow test chats here. No messages go to real WhatsApp numbers.":guide[next][1]}</p>
+      <p className="max-w-xl text-sm opacity-85">{!d.allowed||!d.settings.healthy?"Check the backend connection and refresh this page.":next===3?d.simulator?"Select Test as Customer and send Hi to try an order. No real messages or payments.":d.provider==="meta_qa"?"Send Hi to the Meta test number from an approved phone.":"Follow test chats here. No messages go to real WhatsApp numbers.":guide[next][1]}</p>
      </div>
      <Button className={online?"bg-white text-emerald-950 hover:bg-emerald-100":primary} disabled={busy||(!d.settings.enabled&&(!d.allowed||!d.settings.healthy))}
        onClick={()=>d.settings.enabled?open("pause"):toggle()}>{d.settings.enabled?"Pause Direct":"Enable test mode"}</Button>
     </div>
     <div className="grid grid-cols-2 gap-3 border-t border-emerald-200/70 px-5 py-3 sm:grid-cols-4">
      {[current.length?"Hotel connected":"Connect hotel",ready.length?"Menu enabled":"Set up menu",online?"Test mode on":"Test mode help","View chats"].map((label,i)=><button key={label} className="flex items-center gap-2 text-left text-sm font-medium hover:underline"
-        onClick={()=>i===3?go("Conversations"):i===2?open("guide"):i===0&&!current.length?open("add"):go("Hotels")}>
+        onClick={()=>i===3?go("Conversations"):i===2?open("guide"):i===0&&!current.length&&!d.pilots?open("add"):go("Hotels")}>
         <span className={"grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs "+(([current.length,ready.length,online][i])?"bg-emerald-700 text-white":"border border-emerald-600")}>{[current.length,ready.length,online][i]?<Check size={14}/>:i+1}</span>{label}
      </button>)}
     </div>
@@ -158,7 +164,9 @@ export default function AdminDirect(){
    {tab==="Hotels"&&<section className={card+" divide-y"}>
     <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected hotels</h2>
      <p className={hint}>{active.length} active · {ready.length} with menu enabled</p></div>
-     <Button className={primary} onClick={()=>open("add")}><Plus size={16} className="mr-2"/>Connect hotel</Button></div>
+     {d.pilots?d.pilots.filter(p=>!d.connections.some(c=>c.id===p.connection)).map(p=>
+      <Button key={p.connection} disabled={busy} onClick={()=>commit({action:"pilot",id:p.connection},"Number linked. Activate the hotel and set up its menu.")}>Link {p.hotel}</Button>):
+      <Button className={primary} onClick={()=>open("add")}><Plus size={16} className="mr-2"/>Connect hotel</Button>}</div>
     {journeys.isError&&<p role="alert" className="p-4">Menu settings unavailable. Check the journey service and refresh.</p>}
     {!current.length&&<p className="p-6 text-center">Connect your first test hotel to get started.</p>}
     {current.map(c=>{
@@ -170,6 +178,7 @@ export default function AdminDirect(){
         <p className={hint}>{!c.eligible?"Check hotel verification, active status and partner access.":c.status==="pending"?"Activate this hotel to configure its menu.":c.status==="paused"?"Resume this connection to receive chats.":!cfg?"Configure the welcome message and menu to start.":(cfg.ordering?"Menu on":"Menu off")+" · "+cfg.languages.map(readable).join(", ")+" · "+(cfg.support?"Staff support on":"Automated only")}</p>
        </div>
        <div className="flex flex-wrap gap-2">{c.status==="active"?<>
+         {d.pilots&&<Button variant="outline" disabled={busy||health.isPending} onClick={()=>health.mutate(c.id)}>Check Meta access</Button>}
          <Button variant="outline" disabled={busy||!setup} onClick={()=>open(c)}><Settings2 size={15} className="mr-2"/>Configure</Button>
          <Button variant="ghost" onClick={()=>{go("Conversations");filterBy(c.id)}}>View chats <ArrowRight size={15} className="ml-2"/></Button>
         </>:<Button className={primary} disabled={busy||!c.eligible} onClick={()=>commit({action:"status",id:c.id,status:"active",revision:c.revision},"Hotel activated. Choose Configure to set up its menu.")}>{c.status==="pending"?"Activate hotel":"Resume hotel"}</Button>}
@@ -244,7 +253,7 @@ export default function AdminDirect(){
     <details className="p-5"><summary className="cursor-pointer font-semibold">Revoked connections</summary>
       {d.connections.filter(c=>c.status==="revoked").map(c=><p key={c.id} className="mt-2 break-all">{c.name} · {c.phone_number_id}</p>)}</details>
    </section>}
-   <p className={"flex items-center gap-2 "+hint}><ShieldCheck size={16}/>Test accounts only · No real payments or WhatsApp messages</p>
+   <p className={"flex items-center gap-2 "+hint}><ShieldCheck size={16}/>{d.provider==="meta_qa"?"Meta QA · Test recipients only · Sandbox payments":"Test accounts only · No real payments or WhatsApp messages"}</p>
    <Dialog open={!!dialog} onOpenChange={v=>{if(!v&&!save.isPending)open(undefined)}}>
     <DialogContent className="max-h-[90dvh] max-w-[min(94vw,32rem)] overflow-y-auto">
      <DialogHeader><DialogTitle>{connection?"Configure hotel":dialog==="add"?"Connect a test hotel":dialog==="guide"?"How to test Direct":dialog==="pause"?"Pause all hotels?":"Default greeting"}</DialogTitle>

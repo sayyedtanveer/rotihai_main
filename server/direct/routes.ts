@@ -25,7 +25,7 @@ export function limiter(limit:number):RequestHandler {
 }
 
 export function installWebhook(app:Express,keys:Secrets,allowed:()=>boolean,
-  persist:(events:ReturnType<typeof decode>["events"],id:string)=>Promise<number>){
+  persist:(events:ReturnType<typeof decode>["events"],id:string)=>Promise<number>,pilot?:Runtime["pilot"]){
   const rate=limiter(300);
   app.get(webhook,rate,(req,res)=>{
     res.set("Cache-Control","no-store");
@@ -50,7 +50,7 @@ export function installWebhook(app:Express,keys:Secrets,allowed:()=>boolean,
       return res.sendStatus(401);
     }
     let data;
-    try {data=decode(req.body);} catch{return res.sendStatus(400);}
+    try {data=pilot?pilot.decode(req.body,req.get("X-Hub-Signature-256"),keys.sign):decode(req.body);} catch{return res.sendStatus(400);}
     try {
       const accepted=await persist(data.events,correlation);
       console.info(JSON.stringify({component:"direct",correlation,accepted,ignored:data.ignored+data.events.length-accepted}));
@@ -61,6 +61,7 @@ export function installWebhook(app:Express,keys:Secrets,allowed:()=>boolean,
 const revision=z.number().int().nonnegative().max(2147483646);
 const uuid=z.string().uuid();
 const command=z.discriminatedUnion("action",[
+  z.object({action:z.literal("pilot"),id:uuid}).strict(),
   z.object({action:z.literal("settings"),enabled:z.boolean(),welcome:z.string().trim().min(1).max(400),revision}).strict(),
   z.object({action:z.literal("register"),chefId:z.string().min(1).max(128),account:synthetic,phone:synthetic}).strict(),
   z.object({action:z.literal("status"),id:uuid,status:z.enum(["active","paused","revoked"]),revision}).strict(),
@@ -72,21 +73,21 @@ export async function dashboard(rt:Runtime){
   if(!settings) throw Error();
   const {rows:connections}=await rt.pool.query(`SELECT c.id,c.chef_id,h.name,c.phone_number_id,c.business_account_id,c.status,c.revision,
     h.is_verified AND h.is_active AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id) AS eligible FROM wa_connections c JOIN chefs h ON h.id=c.chef_id
-    WHERE c.environment=$1 AND ($2::uuid[] IS NULL OR c.id=ANY($2)) ORDER BY h.name`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null]);
+    WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND ($2::uuid[] IS NULL OR c.id=ANY($2)) ORDER BY h.name`,[rt.env,rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null]);
   const {rows:failures}=await rt.pool.query(`SELECT * FROM (
       SELECT o.id::text,c.id AS connection_id,o.correlation,o.state,o.error_code,o.attempts,o.created_at,'out' AS direction
       FROM wa_outbox o JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1 AND ($2::uuid[] IS NULL OR c.id=ANY($2)) AND o.state IN ('dead','uncertain')
       UNION ALL SELECT i.id::text,c.id,i.correlation,i.state,i.error_code,i.attempts,i.received_at,'in'
       FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id WHERE c.environment=$1 AND ($2::uuid[] IS NULL OR c.id=ANY($2)) AND i.state='dead'
-    ) errors ORDER BY created_at DESC LIMIT 100`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null]);
-  const {rows:audit}=await rt.pool.query("SELECT actor,action,connection_id,occurred_at,before_state,after_state FROM wa_audit WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) ORDER BY id DESC LIMIT 50",[rt.verification?.fixtures.map(f=>f.connection)??null]);
+    ) errors ORDER BY created_at DESC LIMIT 100`,[rt.env,rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null]);
+  const {rows:audit}=await rt.pool.query("SELECT actor,action,connection_id,occurred_at,before_state,after_state FROM wa_audit WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) ORDER BY id DESC LIMIT 50",[rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null]);
   const {rows:[queue]}=await rt.pool.query(`SELECT
     (SELECT count(*) FROM wa_inbox_events WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) AND state='pending') AS inbound,
-    (SELECT count(*) FROM wa_outbox WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) AND state IN ('pending','sending')) AS outbound`,[rt.verification?.fixtures.map(f=>f.connection)??null]);
+    (SELECT count(*) FROM wa_outbox WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) AND state IN ('pending','sending')) AS outbound`,[rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null]);
   const testOrders=rt.verification?(await rt.pool.query(`SELECT w.order_id,(SELECT f.state FROM order_gateway_refunds f WHERE f.order_id=w.order_id AND f.state<>'failed' LIMIT 1) AS refund FROM wa_checkouts w
     JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id WHERE w.connection_id=ANY($1::uuid[])
     AND o.billing_snapshot->>'verificationRun'=$2`,[rt.verification.fixtures.map(f=>f.connection),rt.verification.run])).rows.map(r=>({id:r.order_id,refund:r.refund})):undefined;
-  return {settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:"mock"};
+  return {pilots:rt.pilot?.hotels.map(({hotel,connection})=>({hotel,connection})),settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:rt.pilot?"meta_qa":"mock",outbound:!!rt.pilot && process.env.DIRECT_META_SEND==="true"};
 }
 
 export async function change(rt:Runtime,actor:string,request:string,input:z.infer<typeof command>){
@@ -97,7 +98,18 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
     const prior=await db.query("SELECT actor,request_hash FROM wa_audit WHERE correlation=$1",[request]);
     if(prior.rowCount) return prior.rows[0].actor===actor && prior.rows[0].request_hash===fingerprint?200:409;
     let id:string|null=null,before="",after="";
-    if(input.action==="settings"){
+    if(rt.pilot && input.action==="register")return 403;
+    if(input.action==="pilot"){
+      const binding=rt.pilot?.hotels.find(r=>r.connection===input.id);
+      if(rt.env!=="qa" || !rt.pilot?.enabled() || !binding)return 403;
+      const inserted=await db.query(`INSERT INTO wa_connections(id,environment,provider,chef_id,business_account_id,phone_number_id)
+        SELECT $1,'qa','meta_qa',h.id,$3,$4 FROM chefs h WHERE h.id=$2 AND h.is_verified AND h.is_active
+        AND EXISTS(SELECT 1 FROM partner_users WHERE chef_id=h.id) ON CONFLICT DO NOTHING RETURNING id`,
+        [binding.connection,binding.hotel,binding.account,binding.phone]);
+      if(!inserted.rowCount)return 409;
+      id=input.id;
+      after="pending";
+    } else if(input.action==="settings"){
       if(s.revision!==input.revision) return 409;
       await db.query("UPDATE wa_settings SET enabled=$1,welcome=$2,revision=revision+1 WHERE environment=$3",
         [input.enabled,input.welcome,rt.env]);
@@ -115,7 +127,7 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
       const {rows:[c]}=await db.query(`SELECT c.status,h.is_active AND h.is_verified AND
         EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id) AS eligible
         FROM wa_connections c JOIN chefs h ON h.id=c.chef_id
-        WHERE c.environment=$1 AND c.id=$2 AND c.revision=$3 FOR UPDATE OF c`,[rt.env,input.id,input.revision]);
+        WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.id=$2 AND c.revision=$3 FOR UPDATE OF c`,[rt.env,input.id,input.revision]);
       if(!c || c.status==="revoked" || (input.status==="active" && !c.eligible)) return 409;
       id=input.id;
       before=c.status;
@@ -126,7 +138,7 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
     } else {
       const result=await db.query(`UPDATE wa_outbox o SET state='pending',attempts=0,next_attempt_at=now(),error_code=NULL
         FROM wa_connections c,wa_conversations v,wa_messages m WHERE o.id=$1 AND c.id=$2 AND o.connection_id=c.id
-        AND c.environment=$3 AND c.status='active' AND o.state='dead' AND o.error_code='transient'
+        AND c.environment=$3 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.status='active' AND o.state='dead' AND o.error_code='transient'
         AND v.id=o.conversation_id AND v.expires_at>now() AND v.state='OPEN'
         AND o.settings_revision=$4 AND m.id=o.message_id AND m.provider_key IS NULL`,
         [input.id,input.connectionId,rt.env,s.revision]);
@@ -152,6 +164,13 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     next();
   };
   if(rt.journey)operations(app,rt,[rate,guard,secure],[rate,partnerGuard]);
+  if(rt.pilot)app.post(admin+"/provider-health",rate,guard,secure,async(req,res)=>{
+    const id=uuid.safeParse(req.body?.connection);
+    if(!id.success || !rt.allowed())return res.sendStatus(403);
+    const {rows:[c]}=await rt.pool.query("SELECT chef_id,business_account_id,phone_number_id FROM wa_connections WHERE id=$1 AND environment='qa' AND provider='meta_qa' AND status='active' AND revoked_at IS NULL",[id.data]);
+    if(!c || !rt.pilot?.matches(id.data,c.chef_id,c.business_account_id,c.phone_number_id))return res.sendStatus(404);
+    return res.json({state:await rt.pilot.health(id.data)});
+  });
   app.get(admin+"/orders",rate,guard,secure,async(_req,res)=>{
     if(!rt.checkoutSchema)return res.json([]);
     try{
@@ -164,9 +183,9 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
         FROM wa_checkouts w JOIN wa_connections c ON c.id=w.connection_id JOIN chefs h ON h.id=c.chef_id
         JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id AND o.chef_id=c.chef_id
         ${rt.hybridSchema?"LEFT JOIN hybrid_delivery_executions d ON d.order_id=o.id":"CROSS JOIN (SELECT NULL::jsonb AS state) d"}
-        WHERE c.environment=$1 AND o.billing_snapshot->>'orderSource'='WHATSAPP'
+        WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND o.billing_snapshot->>'orderSource'='WHATSAPP'
         AND ($2::uuid[] IS NULL OR (c.id=ANY($2) AND o.billing_snapshot->>'verificationRun'=$3))
-        ORDER BY o.created_at DESC LIMIT 500`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null,rt.verification?.run??null]);
+        ORDER BY o.created_at DESC LIMIT 500`,[rt.env,rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null,rt.verification?.run??null]);
       res.json(rows);
     }catch{res.status(503).json(unavailable);}
   });
@@ -189,7 +208,7 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     if(!p?.chefId || !p.partnerId || Object.keys(req.query).length) return res.sendStatus(403);
     try {
       const result=await rt.pool.query(`SELECT c.status FROM wa_connections c
-        JOIN partner_users p ON p.chef_id=c.chef_id WHERE c.environment=$1 AND c.chef_id=$2
+        JOIN partner_users p ON p.chef_id=c.chef_id WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.chef_id=$2
         AND p.id=$3 AND c.status<>'revoked'`,[rt.env,p.chefId,p.partnerId]);
       if(!result.rowCount) return res.sendStatus(404);
       res.json({status:result.rows[0].status});

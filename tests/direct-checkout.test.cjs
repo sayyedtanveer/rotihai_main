@@ -12,7 +12,7 @@ function fixture(){
  const now=Date.now(),customer={id:'test-user',name:'Test',phone:'synthetic'},key='fixture-key';
  const session={state:'READY_FOR_CHECKOUT',until:now+90000,rev:3,cart:[{id:'p',quantity:1}],
    address:{fields:['A','Demo','Road','Area','City','400070'],point:[19,72]},quote:{expires:now+90000,bill:{payablePaise:12500}}};
- const row={id:randomUUID(),chef_id:'RH-DIRECT-TEST-A',customer_id:null,version:7,session_version:7,cart_revision:3,
+ const row={provider:'mock',id:randomUUID(),chef_id:'RH-DIRECT-TEST-A',customer_id:null,version:7,session_version:7,cart_revision:3,
    connection_id:'link',conversation_id:'chat',journey_revision:2,config_rev:2,last_inbound_at:new Date(),expires_at:new Date(now+90000),
    journey_config:{ordering:true,languages:['en'],support:true,name:'Test',welcome:'',minutes:30}};
  const ctx={chef:row.chef_id,open:true,catalog:[{id:'p',stock:3,chef:row.chef_id,category:'Meals'}]};

@@ -166,3 +166,7 @@ For rollback, record current choices, check the original settings and restore th
 The backend-modernization branch starts from reviewed QA commit 96dc95d. Use it for future API architecture changes. Preserve the hosted QA safeguards, existing API contracts and application behavior. Publish reviewed changes to backend-modernization first, verify its remote commit, then promote the reviewed revision to qa. Confirm the current QA tip before promotion and reconcile any intervening changes. Never force a sync or include production main in this workflow.
 
 The initial sync restores the offline bcrypt helper referenced by database/manual-migrations/admin-setup/02_PROVISION_SUPER_ADMIN.sql. It introduces no schema or runtime change. Keep generated hashes and passwords outside Git. No database action is part of branch synchronization. A Git update alone does not verify a Render deployment.
+
+### Direct P5 QA promotion
+
+The owner approved QA integration from P5. The previous remote QA commit 346d828 is an ancestor. Follow [Direct QA prerequisites](../rotihai-direct/P5_PILOT.md) before enabling features. Keep provider and health flags off pending explicit approval. The branch update does not provision schema or credentials, prove a hosted build, or authorize production.

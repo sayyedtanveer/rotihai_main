@@ -184,3 +184,19 @@ session.ts resets encrypted questionRead. operations.ts enforces agent ownership
 ## P4 owner decision
 
 Local P4 accepted with documented limitations. Owner authorized P4 feature branch publication and P5 development from the verified backend checkpoint. No live pilot, QA merge or production release. P7 deferred.
+
+## P5 started on verified P4 a14ee59
+
+[QA pilot preparation](P5_PILOT.md) covers initial WA-01–03 and WA-21–22 work. Offline signed routing and receipt parsing passed. Actual provider, hotel pilot and acceptance pending. P7 on hold.
+
+## P5 · Meta QA adapter
+
+|Scope|Implementation and local evidence|Open acceptance|
+|---|---|---|
+|WA-01–03|pilot.ts, protocol.ts, routes.ts, store.ts and DirectSettings bind active synthetic hotels by WABA and phone ID. Signed fixtures passed.|QA migration, actual A/B branding and menus|
+|WA-04–11|Existing journey, catalog and checkout. Same-phone verified login enforced for Meta. COD blocked.|Device checkout and sandbox receipt|
+|WA-12–16, WA-18–20|Shared Partner, Rider, notification and finance flow. Provider isolation and health checks added.|Linked QA order, handover, recovery and settlement|
+|WA-21|Consent, STOP, window, template mapping and rate gates. No marketing.|Actual provider approvals and receipts|
+|WA-22|Coexistence and signup checklist only.|Partner eligibility and separate authorization|
+
+[Verification and open gates](P5_VERIFICATION.md)

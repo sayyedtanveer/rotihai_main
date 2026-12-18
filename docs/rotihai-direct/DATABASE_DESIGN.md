@@ -83,3 +83,9 @@ Existing hybrid-delivery 09 script was authorized and applied only to local roti
 ## Partner device alarm preference
 
 07_partner_alarm.sql adds chef_push_devices.alarm_channel_version with default 1. 08_verify_partner_alarm.sql verifies type, default, constraint and aggregate counts. Both were approved and executed on disposable and local instances only. Rollback uses the previous application and leaves the additive column unused. See [verification](P4_ANDROID_FOLLOWUP.md).
+
+## P5 · Meta QA adapter
+
+Manual 09_meta_qa.sql permits QA synthetic Meta bindings and preserves mock uniqueness. Multiple phone IDs may share one WABA. 10_verify_meta_qa.sql inspects constraints and counts. No new recipient table. Resolve a connection-scoped sender HMAC against the protected test allowlist after restart. No new plaintext recipient or token columns.
+
+[Verification and open gates](P5_VERIFICATION.md)

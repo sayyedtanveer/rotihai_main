@@ -23,17 +23,22 @@ export const signature=(raw:Buffer,header:unknown,key:string)=>
 export const synthetic=z.string().regex(/^test-[a-z0-9-]{1,48}$/);
 const id=z.string().regex(/^[a-zA-Z0-9_.+=/-]{1,256}$/);
 const base=z.object({id,timestamp:z.string().regex(/^\d{10}$/)});
-const change=z.object({metadata:z.object({phone_number_id:id}),
-  messages:z.array(base.extend({from:synthetic,type:id,text:z.object({body:z.string().max(1024)}).optional(),
+const changeSchema=(sender:z.ZodString)=>z.object({metadata:z.object({phone_number_id:id}),
+  messages:z.array(base.extend({from:sender,type:id,text:z.object({body:z.string().max(1024)}).optional(),
     interactive:z.object({type:z.enum(["list_reply","button_reply"]),button_reply:z.object({id}).optional(),list_reply:z.object({id}).optional()}).optional(),
     location:z.object({latitude:z.number().finite(),longitude:z.number().finite()}).optional(),image:z.object({id}).optional()})).max(100).default([]),
-  statuses:z.array(base.extend({recipient_id:synthetic,status:id})).max(100).default([])});
+  statuses:z.array(base.extend({recipient_id:sender,status:id})).max(100).default([])});
 const envelope=z.object({object:z.literal("whatsapp_business_account"),entry:z.array(z.object({
   id, changes:z.array(z.object({field:id,value:z.unknown()})).max(100)
 })).min(1).max(100)});
 export const statuses=["sent","delivered","read","failed"];
 export type Event={account:string;phone:string;sender:string;kind:string;message:string;at:Date;input?:Input};
+const change=changeSchema(synthetic);
+const cloudChange=changeSchema(z.string().regex(/^[1-9]\d{6,14}$/));
 export function decode(raw:Buffer,now=Date.now()){
+  return parseEvents(raw,now,change);
+}
+function parseEvents(raw:Buffer,now:number,change:typeof cloudChange){
   const events:Event[]=[];
   let ignored=0;
   for(const entry of envelope.parse(JSON.parse(raw.toString("utf8"))).entry) for(const c of entry.changes){
@@ -69,4 +74,26 @@ export function retry(kind:string,attempt:number){
 }
 export function delay(attempt:number){
   return Math.min(300,2**attempt)+Math.floor(Math.random()*3);
+}
+
+type PilotRoute = {
+  account:string; phone:string; hotel:string; active:boolean; recipients:ReadonlySet<string>;
+};
+
+// Validate the full signed envelope before any storage writes.
+export function verifyPilotBatch(raw:Buffer, header:unknown, secret:string,
+  routes:readonly PilotRoute[], now=Date.now()){
+  if(!secret.trim() || !signature(raw,header,secret)) throw Error("Unverified webhook");
+  let parsed:ReturnType<typeof parseEvents>;
+  try { parsed=parseEvents(raw,now,cloudChange); }
+  catch { throw Error("Malformed webhook"); }
+  const events=parsed.events.map(event=>{
+    const matches=routes.filter(r=>r.active && r.phone===event.phone);
+    const route=matches[0];
+    if(matches.length!==1 || !route.hotel.trim() || route.account!==event.account ||
+       !/^\d+$/.test(event.account) || !/^\d+$/.test(event.phone) ||
+       !route.recipients.has(event.sender)) throw Error("Unauthorized pilot event");
+    return {hotel:route.hotel,event};
+  });
+  return {events,ignored:parsed.ignored};
 }

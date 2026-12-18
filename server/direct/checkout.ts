@@ -15,7 +15,7 @@ import {unseal} from "./seal";
 import {configSchema,validCart,type Session,type Reply} from "./journey";
 import {catalog} from "./catalog";
 import {limiter} from "./routes";
-import {CheckoutConflict,checkSession,checkoutBody,methods,notice,ownedLink,assertReview} from "./checkoutPolicy";
+import {CheckoutConflict,checkSession,checkoutBody,methods,notice,notificationStage,ownedLink,assertReview} from "./checkoutPolicy";
 
 function checkoutUrl(rt:Runtime){
   if(rt.env==="local")return "http://127.0.0.1:5002/direct/checkout";
@@ -57,13 +57,16 @@ export function installCheckout(app:Express,rt:Runtime){
     if(!user||user.phone!==auth.phone||!auth.phoneVerified)throw denied();
     const input=bodySchema.parse(req.body);
     if("reference" in input){
-      const {rows:[ref]}=await rt.pool.query(`SELECT w.order_id,c.chef_id,
+      const {rows:[ref]}=await rt.pool.query(`SELECT w.order_id,c.chef_id,c.provider,c.id AS cid,c.business_account_id,c.phone_number_id,v.sender_key,
        ${rt.hybridSchema?"(SELECT state FROM hybrid_delivery_executions WHERE order_id=w.order_id)":"NULL"} AS delivery,
        (SELECT state FROM order_gateway_refunds WHERE order_id=w.order_id AND state IN ('success','created','pending')
         ORDER BY (state='success') LIMIT 1) AS refund FROM wa_checkouts w
        JOIN wa_connections c ON c.id=w.connection_id JOIN wa_settings g USING(environment)
+       JOIN wa_conversations v ON v.id=w.conversation_id AND v.connection_id=w.connection_id
        WHERE w.id=$1 AND w.consent_at>now()-interval '24 hours' AND w.customer_id=$2 AND c.environment=$3 AND c.status='active' AND g.enabled`,[input.reference,user.id,rt.env]);
-      if(!ref?.order_id)throw denied();
+      if(!ref?.order_id || ref.provider!==(rt.pilot?"meta_qa":"mock"))throw denied();
+      if(rt.pilot && (!rt.pilot.matches(ref.cid,ref.chef_id,ref.business_account_id,ref.phone_number_id) ||
+        !rt.pilot.owns(ref.cid,ref.sender_key,user.phone)))throw denied();
       if(local)await (await import('./localVerification')).localOperation(rt,ref.order_id);
       const order=await storage.getOrderById(ref.order_id);
       if(!order||!ownedLink(user.id,user.id,ref.chef_id,order)||
@@ -81,15 +84,17 @@ export function installCheckout(app:Express,rt:Runtime){
     const hash=digest(rt.key,"checkout:"+input.token);
     const response=await db.transaction(async tx=>{
       const [w]=(await tx.execute(sql`SELECT w.*,v.sender_key,v.version,v.sealed_session,v.journey_revision,v.last_inbound_at,
-        c.chef_id,c.journey_config,c.journey_revision AS config_rev
+        c.chef_id,c.business_account_id,c.phone_number_id,c.journey_config,c.journey_revision AS config_rev
         FROM wa_checkouts w JOIN wa_conversations v ON (w.connection_id,w.conversation_id)=(v.connection_id,v.id)
         JOIN wa_connections c ON c.id=w.connection_id JOIN wa_settings g USING(environment)
         JOIN chefs h ON c.chef_id=h.id
         WHERE w.capability_hash=${hash} AND c.environment=${rt.env} AND g.enabled AND c.status='active'
-        AND c.provider='mock' AND h.is_verified AND h.is_active AND h.id LIKE 'RH-DIRECT-TEST-%'
+        AND c.provider=${rt.pilot?"meta_qa":"mock"} AND h.is_verified AND h.is_active AND h.id LIKE 'RH-DIRECT-TEST-%'
         AND EXISTS(SELECT 1 FROM partner_users WHERE chef_id=h.id)
         FOR UPDATE OF v,w FOR SHARE OF c,g,h`)).rows as any[];
       if(!w||!ownedLink(user.id,w.customer_id,w.chef_id))throw denied();
+      if(rt.pilot && (!rt.pilot.matches(w.connection_id,w.chef_id,w.business_account_id,w.phone_number_id) ||
+        !rt.pilot.owns(w.connection_id,w.sender_key,user.phone)))throw denied();
       if(rt.verification && !(await import("./localProfile")).matchBinding(rt.verification,rt.key,w.connection_id,w.chef_id,w.sender_key,user.id,user.phone))throw denied();
       if(w.order_id)return {reference:w.id};
       if(!w.sealed_session||w.journey_revision!==w.config_rev||!openWindow(new Date(w.last_inbound_at))||
@@ -158,7 +163,7 @@ export async function projectNotice(rt:Runtime){
      JOIN wa_connections c ON c.id=w.connection_id JOIN wa_settings g USING(environment)
      JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id AND o.chef_id=c.chef_id
      LEFT JOIN order_gateway_attempts a ON a.order_id=o.id
-     WHERE g.enabled AND c.status='active' AND c.environment=$1 AND w.consent_at IS NOT NULL AND o.billing_snapshot->>'orderSource'='WHATSAPP'
+     WHERE g.enabled AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.status='active' AND c.environment=$1 AND w.consent_at IS NOT NULL AND o.billing_snapshot->>'orderSource'='WHATSAPP'
        AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
        AND v.state='OPEN' AND v.journey_state<>'HUMAN_HANDOVER'
        AND w.consent_at>now()-interval '24 hours' AND (w.checked_at IS NULL OR w.checked_at<now()-interval '5 seconds')
@@ -167,7 +172,7 @@ export async function projectNotice(rt:Runtime){
    const message=notice(w.status,w.payment_status,w.last_payment_state,w.refund,w.delivery,w.locale);
    if(message!==w.last_notice && openWindow(w.last_inbound_at)){
      await enqueue(client,rt,w.connection_id,w.conversation_id,w.version,w.journey_revision,w.revision,randomUUID(),
-       {body:message+" · "+checkoutUrl(rt)+"#track="+w.id,label:"",choices:[]},"order",":"+randomUUID());
+       {notification:rt.pilot?{stage:notificationStage(w.status,w.payment_status,w.last_payment_state,w.refund,w.delivery),locale:w.locale}:undefined,body:message+" · "+checkoutUrl(rt)+"#track="+w.id,label:"",choices:[]},"order",":"+randomUUID());
    }
    await client.query("UPDATE wa_checkouts SET checked_at=now(),last_notice=$2 WHERE id=$1",[w.id,message]);
  });
