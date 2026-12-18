@@ -1,0 +1,174 @@
+import express,{type Express,type RequestHandler} from "express";
+import {randomUUID} from "node:crypto";
+import {z} from "zod";
+import type {AuthenticatedAdminRequest} from "../adminAuth";
+import type {AuthenticatedPartnerRequest} from "../partnerAuth";
+import {transaction,type Runtime} from "./store";
+import {decode,digest,equal,signature,synthetic} from "./protocol";
+
+const webhook="/api/webhooks/whatsapp";
+const admin="/api/admin/whatsapp";
+const unavailable={message:"Direct is unavailable"};
+type Secrets={verify:string;sign:string};
+export function limiter(limit:number):RequestHandler {
+  const clients=new Map<string,number>();
+  let until=0;
+  return (req,res,next)=>{
+    if(Date.now()>=until){clients.clear();until=Date.now()+60000;}
+    const ip=req.ip??"unknown";
+    const count=clients.get(ip)??0;
+    if(count>=limit || (!count && clients.size>=2000)){res.sendStatus(429);return;}
+    clients.set(ip,count+1);
+    next();
+  };
+}
+
+export function installWebhook(app:Express,keys:Secrets,allowed:()=>boolean,
+  persist:(events:ReturnType<typeof decode>["events"],id:string)=>Promise<number>){
+  const rate=limiter(300);
+  app.get(webhook,rate,(req,res)=>{
+    res.set("Cache-Control","no-store");
+    if(!allowed()) return res.sendStatus(503);
+    const challenge=req.query["hub.challenge"];
+    if(req.query["hub.mode"]!=="subscribe" || !equal(req.query["hub.verify_token"],keys.verify) ||
+       typeof challenge!=="string" || !/^\d{1,128}$/.test(challenge)) return res.sendStatus(403);
+    res.type("text/plain").send(challenge);
+  });
+  const parser=express.raw({type:"application/json",limit:"128kb",inflate:false});
+  app.post(webhook,rate,(req,res,next)=>{
+    if(!allowed()) return res.sendStatus(503);
+    parser(req,res,(err?:{status?:number})=>{
+      if(err) return res.sendStatus(err.status===413?413:400);
+      next();
+    });
+  },async(req,res)=>{
+    const correlation=randomUUID();
+    res.set("X-Request-Id",correlation);
+    if(!Buffer.isBuffer(req.body) || !signature(req.body,req.get("X-Hub-Signature-256"),keys.sign)){
+      console.warn(JSON.stringify({component:"direct",correlation,state:"rejected"}));
+      return res.sendStatus(401);
+    }
+    let data;
+    try {data=decode(req.body);} catch{return res.sendStatus(400);}
+    try {
+      const accepted=await persist(data.events,correlation);
+      console.info(JSON.stringify({component:"direct",correlation,accepted,ignored:data.ignored+data.events.length-accepted}));
+      res.sendStatus(200);
+    } catch {res.status(503).json(unavailable);}
+  });
+}
+const revision=z.number().int().nonnegative().max(2147483646);
+const uuid=z.string().uuid();
+const command=z.discriminatedUnion("action",[
+  z.object({action:z.literal("settings"),enabled:z.boolean(),welcome:z.string().trim().min(1).max(400),revision}).strict(),
+  z.object({action:z.literal("register"),chefId:z.string().min(1).max(128),account:synthetic,phone:synthetic}).strict(),
+  z.object({action:z.literal("status"),id:uuid,status:z.enum(["active","paused","revoked"]),revision}).strict(),
+  z.object({action:z.literal("retry"),id:uuid,connectionId:uuid}).strict()
+]);
+export async function dashboard(rt:Runtime){
+  const {rows:[settings]}=await rt.pool.query(`SELECT enabled,welcome,revision,heartbeat,
+    coalesce(heartbeat>now()-interval '90 seconds',false) AS healthy FROM wa_settings WHERE environment=$1`,[rt.env]);
+  if(!settings) throw Error();
+  const {rows:connections}=await rt.pool.query(`SELECT c.id,c.chef_id,h.name,c.phone_number_id,c.business_account_id,c.status,c.revision,
+    h.is_verified AND h.is_active AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id) AS eligible FROM wa_connections c JOIN chefs h ON h.id=c.chef_id
+    WHERE c.environment=$1 ORDER BY h.name`,[rt.env]);
+  const {rows:failures}=await rt.pool.query(`SELECT * FROM (
+      SELECT o.id::text,c.id AS connection_id,o.correlation,o.state,o.error_code,o.attempts,o.created_at,'out' AS direction
+      FROM wa_outbox o JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1 AND o.state IN ('dead','uncertain')
+      UNION ALL SELECT i.id::text,c.id,i.correlation,i.state,i.error_code,i.attempts,i.received_at,'in'
+      FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id WHERE c.environment=$1 AND i.state='dead'
+    ) errors ORDER BY created_at DESC LIMIT 100`,[rt.env]);
+  const {rows:audit}=await rt.pool.query("SELECT actor,action,connection_id,occurred_at,before_state,after_state FROM wa_audit ORDER BY id DESC LIMIT 50");
+  const {rows:[queue]}=await rt.pool.query(`SELECT
+    (SELECT count(*) FROM wa_inbox_events WHERE state='pending') AS inbound,
+    (SELECT count(*) FROM wa_outbox WHERE state IN ('pending','sending')) AS outbound`);
+  return {settings,connections,failures,audit,queue,environment:rt.env,allowed:rt.allowed(),provider:"mock"};
+}
+
+export async function change(rt:Runtime,actor:string,request:string,input:z.infer<typeof command>){
+  return transaction(rt.pool,async db=>{
+    const {rows:[s]}=await db.query("SELECT enabled,revision FROM wa_settings WHERE environment=$1 FOR UPDATE",[rt.env]);
+    if(!s) throw Error();
+    const fingerprint=digest(rt.key,JSON.stringify(input));
+    const prior=await db.query("SELECT actor,request_hash FROM wa_audit WHERE correlation=$1",[request]);
+    if(prior.rowCount) return prior.rows[0].actor===actor && prior.rows[0].request_hash===fingerprint?200:409;
+    let id:string|null=null,before="",after="";
+    if(input.action==="settings"){
+      if(s.revision!==input.revision) return 409;
+      await db.query("UPDATE wa_settings SET enabled=$1,welcome=$2,revision=revision+1 WHERE environment=$3",
+        [input.enabled,input.welcome,rt.env]);
+      before=s.enabled+"@"+s.revision;
+      after=input.enabled+"@"+(s.revision+1);
+    } else if(input.action==="register"){
+      const {rows:[row]}=await db.query(`INSERT INTO wa_connections(environment,chef_id,business_account_id,phone_number_id)
+        SELECT $1,h.id,$3,$4 FROM chefs h WHERE h.id=$2 AND h.is_active AND h.is_verified
+        AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id)
+        ON CONFLICT DO NOTHING RETURNING id`,[rt.env,input.chefId,input.account,input.phone]);
+      if(!row) return 409;
+      id=row.id;
+      after="pending";
+    } else if(input.action==="status"){
+      const {rows:[c]}=await db.query(`SELECT c.status,h.is_active AND h.is_verified AND
+        EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id) AS eligible
+        FROM wa_connections c JOIN chefs h ON h.id=c.chef_id
+        WHERE c.environment=$1 AND c.id=$2 AND c.revision=$3 FOR UPDATE OF c`,[rt.env,input.id,input.revision]);
+      if(!c || c.status==="revoked" || (input.status==="active" && !c.eligible)) return 409;
+      id=input.id;
+      before=c.status;
+      after=input.status;
+      await db.query(`UPDATE wa_connections SET status=$2, revision=revision+1,
+        approved_at=CASE WHEN $2='active' THEN now() ELSE approved_at END,
+        revoked_at=CASE WHEN $2='revoked' THEN now() ELSE revoked_at END WHERE id=$1`,[id,after]);
+    } else {
+      const result=await db.query(`UPDATE wa_outbox o SET state='pending',attempts=0,next_attempt_at=now(),error_code=NULL
+        FROM wa_connections c,wa_conversations v,wa_messages m WHERE o.id=$1 AND c.id=$2 AND o.connection_id=c.id
+        AND c.environment=$3 AND c.status='active' AND o.state='dead' AND o.error_code='transient'
+        AND v.id=o.conversation_id AND v.expires_at>now() AND v.state='OPEN'
+        AND o.settings_revision=$4 AND m.id=o.message_id AND m.provider_key IS NULL`,
+        [input.id,input.connectionId,rt.env,s.revision]);
+      if(!s.enabled || !rt.allowed()) throw Error();
+      if(!result.rowCount) return 409;
+      await db.query("UPDATE wa_messages SET status='queued' WHERE id=(SELECT message_id FROM wa_outbox WHERE id=$1)",[input.id]);
+      id=input.connectionId;
+      before="dead:"+input.id;
+      after="pending";
+    }
+    await db.query(`INSERT INTO wa_audit(actor,connection_id,action,correlation,before_state,after_state,request_hash)
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,[actor,id,input.action,request,before,after,fingerprint]);
+    return 200;
+  });
+}
+
+export function installControls(app:Express,rt:Runtime,guard:RequestHandler,partnerGuard:RequestHandler){
+  const rate=limiter(120);
+  const secure:RequestHandler=(req,res,next)=>{
+    res.set("Cache-Control","no-store");
+    const user=(req as AuthenticatedAdminRequest).admin;
+    if(!user?.adminId || user.managed || user.role!=="super_admin") return res.sendStatus(403);
+    next();
+  };
+  app.get(admin+"/connections",rate,guard,secure,async(_req,res)=>{
+    try {res.json(await dashboard(rt));} catch {res.status(503).json(unavailable);}
+  });
+  app.patch(admin+"/settings",rate,guard,secure,async(req,res)=>{
+    const input=command.safeParse(req.body);
+    const key=uuid.safeParse(req.get("Idempotency-Key"));
+    if(!input.success || !key.success) return res.sendStatus(400);
+    try {
+      const code=await change(rt,(req as AuthenticatedAdminRequest).admin!.adminId,key.data,input.data);
+      res.status(code).json({ok:code===200});
+    } catch {res.status(503).json(unavailable);}
+  });
+  app.get("/api/partner/whatsapp/status",rate,partnerGuard,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    const p=(req as AuthenticatedPartnerRequest).partner;
+    if(!p?.chefId || !p.partnerId || Object.keys(req.query).length) return res.sendStatus(403);
+    try {
+      const result=await rt.pool.query(`SELECT c.status FROM wa_connections c
+        JOIN partner_users p ON p.chef_id=c.chef_id WHERE c.environment=$1 AND c.chef_id=$2
+        AND p.id=$3 AND c.status<>'revoked'`,[rt.env,p.chefId,p.partnerId]);
+      if(!result.rowCount) return res.sendStatus(404);
+      res.json({status:result.rows[0].status});
+    } catch {res.status(503).json(unavailable);}
+  });
+}

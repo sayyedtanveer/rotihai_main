@@ -1,3 +1,4 @@
+import { DirectSettings } from "@/components/admin/DirectSettings";
 import { BusinessSwitches } from "@/components/admin/BusinessSwitches";
 import { FeatureOverview } from "@/components/admin/FeatureOverview";
 import { useState } from "react";
@@ -110,6 +111,7 @@ export default function AdminEnvironment() {
       </div>
     </div>
     {query.isError ? <p role="alert">We couldn’t load settings. Sign in as a Super Admin and try again.</p> : query.data && <>
+      <DirectSettings/>
       {testSite && !advanced ? <BusinessSwitches/> : <>
       <details className="rounded-xl border bg-card p-4">
         <summary className="cursor-pointer font-medium">More settings and checks</summary>

@@ -1,5 +1,9 @@
 # Decision register
 
+## Local runtime result • supersedes earlier preflight status
+
+Owner confirmed local installation and authorized local runtime evidence under the P1 request. User performed existing Super Admin login. Synthetic hotel mappings were used under the local fixture convention only. Formal P1 approval, code publication and QA schema reconciliation remain separate decisions. See [runtime evidence](P1_RUNTIME_TEST_EVIDENCE.md) and [acceptance](P1_ACCEPTANCE_REPORT.md).
+
 All proposals below await recorded approval unless marked directed. Capture decision, approver, date, scope and evidence here before changing status.
 
 |ID and gate|Owner|Decision and recommended default|
@@ -21,3 +25,15 @@ All proposals below await recorded approval unless marked directed. Capture deci
 The original local AGENTS pricing and Cashfree rules are retained in QA along with deployment instructions. The addendum requires no production connection. The request describes explicit authorization as necessary. Keep the stricter prohibition in this scope and require a separate owner resolution before any exception. Legacy QA switches and Evolution configuration do not authorize Direct sending. The addendum's start-at-P0 and stop rules apply until a recorded phase approval.
 
 The owner separately authorized the initial backend sync and the P0 documentation push to QA. Keep backend-modernization separate for DDD and SOLID work. The general promotion workflow in the deployment guide does not authorize merging future architecture changes into QA or starting P1. QA tracks Render and a push can trigger builds. Never transfer dirty history blindly. Native main permission is limited to the three nonlive app repositories when a change is actually requested. Rider currently uses dev. Preserve local testing constraints, including explicit database authorization. If guidance conflicts, stop the affected action and report it.
+
+## Owner direction and unresolved choices • P1
+
+The attached P1 request approved a QA-based isolated implementation including mock conversation, welcome and Super Admin controls. It supersedes the previous instruction to wait before P1 only. D01 foundation branch resolved at 346d828. D02 implemented with mock-only composition, isolated injected Meta adapter and PostgreSQL transaction/lease design. No Embedded Signup. D03 uses synthetic verified chefs only. D04 uses per-connection pseudonymous subjects, no raw chat storage and temporary synthetic retention described in DATABASE_DESIGN. No approval inferred for real staff identities, consent, provider activation, final retention, account linking or live onboarding. D05–11 remain outstanding. Database execution, commit, merge, push, deployment and P2 require separate explicit decisions.
+
+## Acceptance preparation • migration review
+
+Owner approved local runtime testing after local migration confirmation. Only the previous Supabase QA installation was confirmed. No hosted access, automatic migration or P2 authorization.
+
+## Owner acceptance after runtime verification
+
+P1 mock foundation accepted with documented limits. Owner authorized its Git checkpoint and separate P2 work after push verification. No QA merge or production activity. Remaining BRD requirements stay open.

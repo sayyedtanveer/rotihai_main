@@ -1,5 +1,9 @@
 # Verification plan
 
+## Local runtime result • supersedes earlier preflight status
+
+The local approved test ran separately with DIRECT_TEST_PHONE=test-p1-0d8b8b02-a, workers stopped and empty pending queues. It passed. Use only the approved local profile, current approved synthetic mapping and fresh isolated test credentials. Do not reset the preserved evidence. No hosted tests. See [runtime evidence](P1_RUNTIME_TEST_EVIDENCE.md) and [acceptance](P1_ACCEPTANCE_REPORT.md).
+
 ## Observed baseline
 
 On 17 December 2026 in the detached qa-assisted-intake checkout at 96dc95d, ran the following offline tests against the QA source.
@@ -48,3 +52,11 @@ These cover existing policy and hybrid fixture behavior only. No known failure i
 Sustain 10 inbound events/s for 10 minutes (6,000 events). Record acknowledgement p95 ≤2 seconds and bot processing p95 ≤5 seconds excluding provider latency. Reconcile every accepted unique ID to a terminal or recoverable state. Require zero lost accepted events, duplicate orders or tenant leaks. Exercise outage, lease expiry and poisoned messages. Record queue drain time and recovery against approved RPO/RTO.
 
 Pilot one authorized Kurla West hotel. Track chat-to-order conversion (ordering sessions / eligible sessions), completed orders, median first inbound to confirmation, handoff share, duplicate orders, payment exceptions and delivery success. Divide messaging, gateway, delivery, support and infrastructure costs by completions, flag zero denominator. Track hotel retention by cohort, manual entries, missed chats and reconciliation effort against pre-pilot observations. Proposed gates include zero duplicate paid orders, zero cross-hotel leaks, 100% reconciled payments and at least 95% scripted checkout success. Any unresolved critical security or fiscal failure blocks release regardless of averages.
+
+## P1 executed subset
+
+See [P1 verification](P1_VERIFICATION_REPORT.md) for commands, mock evidence and pending checks. At QA baseline 346d828 and after implementation, both existing offline suites passed 36/36. P1 added 21 passing offline tests and one intentionally skipped PostgreSQL test. No migration, provider call or app-level DB test. T01–03, T12 and T15 remain partial until integrated verification.
+
+## Acceptance preparation • migration review
+
+Use only the authorized local acceptance profile after local installation confirmation. Exercise two independent hotel sessions and concurrent workers. See P1_RUNTIME_TEST_EVIDENCE for the checkpoint.

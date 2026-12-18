@@ -1,0 +1,175 @@
+import type {Pool,PoolClient} from "pg";
+import {advances,delay,digest,openWindow,retry,statuses,type Event,type Scope} from "./protocol";
+import {MockProvider,type Provider,type Result} from "./provider";
+
+export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
+  const db=await pool.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query("SET LOCAL search_path = public, pg_catalog");
+    await db.query("SET LOCAL statement_timeout = '4s'");
+    const result=await run(db);
+    await db.query("COMMIT");
+    return result;
+  } catch(error){await db.query("ROLLBACK");throw error;}
+  finally{db.release();}
+}
+export type Runtime={pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+const gate=`FROM wa_connections c JOIN wa_settings s USING(environment)
+ JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
+ AND h.is_active AND h.is_verified AND c.provider='mock'
+ AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=c.chef_id)`;
+export async function accept(rt:Runtime,events:Event[],correlation:string){
+  return transaction(rt.pool,async db=>{
+    let accepted=0;
+    for(const e of events){
+      const {rows:[c]}=await db.query("SELECT c.id "+gate+
+        " AND business_account_id=$2 AND phone_number_id=$3 FOR SHARE OF c,s,h",[rt.env,e.account,e.phone]);
+      if(!c || !rt.allowed()) continue;
+      const message=digest(rt.key,c.id+":"+e.message);
+      const sender=digest(rt.key,c.id+":"+e.sender);
+      const key=(statuses.includes(e.kind)?e.kind:"incoming")+":"+message;
+      const insert=await db.query(`INSERT INTO wa_inbox_events
+        (connection_id,event_key,correlation,kind,sender_key,message_key,occurred_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(connection_id,event_key) DO NOTHING`,
+        [c.id,key,correlation,e.kind,sender,message,e.at]);
+      accepted+=insert.rowCount??0;
+    }
+    return accepted;
+  });
+}
+
+type Inbox={id:string;connection_id:string;sender_key:string;kind:string;message_key:string;
+  occurred_at:Date;correlation:string;attempts:number};
+async function apply(db:PoolClient,e:Inbox,revision:number){
+  const c=e.connection_id;
+  if(statuses.includes(e.kind)){
+    const {rows:[m]}=await db.query(`SELECT m.id,m.status FROM wa_messages m
+      JOIN wa_conversations v ON (v.connection_id,v.id)=(m.connection_id,m.conversation_id)
+      WHERE m.connection_id=$1 AND m.provider_key=$2 AND v.sender_key=$3 AND m.direction='out'
+      FOR UPDATE OF m`,[c,e.message_key,e.sender_key]);
+    if(!m) throw Error("unmatched receipt");
+    if(advances(m.status,e.kind)){
+      await db.query("UPDATE wa_messages SET status=$2 WHERE id=$1",[m.id,e.kind]);
+      if(e.kind==="failed") await db.query("UPDATE wa_outbox SET state='dead',error_code='delivery_failed' WHERE message_id=$1",[m.id]);
+    }
+    return;
+  }
+  await db.query(`UPDATE wa_conversations SET state='EXPIRED' WHERE connection_id=$1 AND sender_key=$2
+    AND state<>'EXPIRED' AND expires_at<=now()`,[c,e.sender_key]);
+  const {rows:[v]}=await db.query(`INSERT INTO wa_conversations(connection_id,sender_key,last_inbound_at,expires_at)
+    VALUES($1,$2,$3,$3::timestamptz+interval '24 hours')
+    ON CONFLICT(connection_id,sender_key) WHERE state<>'EXPIRED' DO UPDATE SET
+      last_inbound_at=greatest(wa_conversations.last_inbound_at,excluded.last_inbound_at),
+      expires_at=greatest(wa_conversations.expires_at,excluded.expires_at),
+      version=wa_conversations.version+1 RETURNING id,state`,[c,e.sender_key,e.occurred_at]);
+  await db.query(`INSERT INTO wa_messages(connection_id,conversation_id,direction,kind,provider_key,status,correlation)
+    VALUES($1,$2,'in',$3,$4,'received',$5)`,[c,v.id,e.kind,e.message_key,e.correlation]);
+  if(v.state!=="NEW" || e.kind!=="text" || !openWindow(e.occurred_at)) return;
+  const {rows:[m]}=await db.query(`INSERT INTO wa_messages(connection_id,conversation_id,direction,kind,status,correlation)
+    VALUES($1,$2,'out','welcome','queued',$3) RETURNING id`,[c,v.id,e.correlation]);
+  await db.query(`INSERT INTO wa_outbox(connection_id,conversation_id,message_id,intent_key,correlation,settings_revision)
+    VALUES($1,$2,$3,$4,$5,$6)`,[c,v.id,m.id,"welcome:"+v.id,e.correlation,revision]);
+  await db.query("UPDATE wa_conversations SET state='OPEN' WHERE id=$1",[v.id]);
+}
+
+export async function consume(rt:Runtime){
+  return transaction(rt.pool,async db=>{
+    const {rows:[e]}=await db.query<Inbox>(`SELECT i.* FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id
+      WHERE c.environment=$1 AND i.state='pending' AND i.next_attempt_at<=now()
+      AND NOT EXISTS(SELECT 1 FROM wa_inbox_events p WHERE p.connection_id=i.connection_id
+        AND p.sender_key=i.sender_key AND p.state='pending' AND p.id<i.id)
+      ORDER BY i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env]);
+    if(!e) return false;
+    await db.query("SAVEPOINT effect");
+    try {
+      const {rows:[active]}=await db.query("SELECT s.revision "+gate+" AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,e.connection_id]);
+      if(!active || !rt.allowed()){
+        await db.query("UPDATE wa_inbox_events SET state='dead',error_code='disabled' WHERE id=$1",[e.id]);
+        return true;
+      }
+      await apply(db,e,active.revision);
+      await db.query("UPDATE wa_inbox_events SET state='done',error_code=NULL WHERE id=$1",[e.id]);
+    } catch {
+      await db.query("ROLLBACK TO SAVEPOINT effect");
+      console.warn(JSON.stringify({component:"direct",correlation:e.correlation,state:"processing_failed"}));
+      await db.query(`UPDATE wa_inbox_events SET attempts=attempts+1,state=$2,error_code='processing',
+        next_attempt_at=now()+$3*interval '1 second' WHERE id=$1`,
+        [e.id,retry("transient",e.attempts+1),delay(e.attempts+1)]);
+    }
+    return true;
+  });
+}
+
+export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
+  const job=await transaction(rt.pool,async db=>{
+    const {rows:[o]}=await db.query(`SELECT o.*,v.sender_key,v.last_inbound_at,v.state AS session_state
+      FROM wa_outbox o JOIN wa_conversations v ON (v.connection_id,v.id)=(o.connection_id,o.conversation_id)
+      JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1
+      AND o.state='pending' AND o.next_attempt_at<=now()
+      ORDER BY o.next_attempt_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,[rt.env]);
+    if(!o) return;
+    const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id "+gate+
+      " AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,o.connection_id]);
+    if(!current || !rt.allowed() || current.revision!==o.settings_revision ||
+       o.session_state!=="OPEN" || !openWindow(o.last_inbound_at)){
+      await db.query("UPDATE wa_outbox SET state='dead',error_code='policy' WHERE id=$1",[o.id]);
+      await db.query("UPDATE wa_messages SET status='suppressed' WHERE id=$1",[o.message_id]);
+      return;
+    }
+    await db.query("UPDATE wa_outbox SET state='sending',lease_until=now()+interval '60 seconds',attempts=attempts+1 WHERE id=$1",[o.id]);
+    return {...o,...current};
+  });
+  if(!job) return false;
+  let result:Result;
+  try {
+    result=rt.allowed() && openWindow(job.last_inbound_at) ? await provider.send({
+      phoneId:job.phone_number_id,recipient:"subject:"+job.sender_key,body:job.welcome,intent:job.intent_key
+    }):{kind:"permanent"};
+  } catch {result={kind:"uncertain"};}
+  const state=result.kind==="sent"?"sent":retry(result.kind,job.attempts+1);
+  const key=result.kind==="sent"?digest(rt.key,job.connection_id+":"+result.id):null;
+  await transaction(rt.pool,async db=>{
+    const updated=await db.query(`UPDATE wa_outbox SET state=$2,error_code=$3,lease_until=NULL,
+      next_attempt_at=now()+$4*interval '1 second' WHERE id=$1 AND state='sending' AND attempts=$5`,
+      [job.id,state,key?null:result.kind,delay(job.attempts+1),job.attempts+1]);
+    if(updated.rowCount) await db.query("UPDATE wa_messages SET provider_key=$2,status=$3 WHERE id=$1",
+      [job.message_id,key,state==="pending"?"queued":state]);
+  });
+  console.info(JSON.stringify({component:"direct",correlation:job.correlation,state}));
+  return true;
+}
+
+export function startWorker(rt:Runtime){
+  let busy=false,lastSweep=0;
+  const timer=setInterval(async()=>{
+    if(busy || !rt.allowed()) return;
+    busy=true;
+    try {
+      if(Date.now()-lastSweep>30000){
+        lastSweep=Date.now();
+        await transaction(rt.pool,async db=>{
+          const check=await db.query("UPDATE wa_settings SET heartbeat=now() WHERE environment=$1",[rt.env]);
+          if(!check.rowCount) throw Error();
+          await db.query(`WITH stale AS (UPDATE wa_outbox SET state='uncertain',error_code='lease'
+            WHERE state='sending' AND lease_until<now() RETURNING message_id)
+            UPDATE wa_messages SET status='uncertain' WHERE id IN(SELECT message_id FROM stale)`);
+          await db.query("UPDATE wa_conversations SET state='EXPIRED' WHERE state<>'EXPIRED' AND expires_at<=now()");
+          await db.query("DELETE FROM wa_inbox_events WHERE received_at<now()-interval '8 days' AND state<>'pending'");
+          await db.query("DELETE FROM wa_outbox WHERE created_at<now()-interval '8 days' AND state IN ('sent','dead')");
+          await db.query(`DELETE FROM wa_messages m WHERE created_at<now()-interval '8 days'
+            AND NOT EXISTS(SELECT 1 FROM wa_outbox o WHERE o.message_id=m.id)`);
+          await db.query(`DELETE FROM wa_conversations v WHERE expires_at<now()-interval '8 days'
+            AND NOT EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=v.id)`);
+        });
+      }
+      for(let i=0;i<20;i++){
+        const inbound=await consume(rt);
+        if(!await dispatch(rt) && !inbound) break;
+      }
+    } catch {console.warn(JSON.stringify({component:"direct",state:"worker_unavailable"}));}
+    finally{busy=false;}
+  },1500);
+  timer.unref();
+  return timer;
+}

@@ -1,5 +1,6 @@
 import { hostedFeatures } from "./hostedQaPolicy";
 import { hostedQaMode, localQaMode } from "./env";
+import { directFoundation } from "./direct";
 import { randomUUID as requestUUID } from "node:crypto";
 import { checkHostedQaDatabase } from "./hostedQaReadiness";
 import express, { type Request, Response, NextFunction } from "express";
@@ -77,6 +78,7 @@ declare module 'http' {
     rawBody: unknown
   }
 }
+const startDirect = directFoundation(app);
 app.use('/api/business-operations/application/steps', express.json({ limit: '3mb' }));
 app.use('/api/admin/business-operations/onboarding/:id/assisted/steps', express.json({ limit: '3mb' }));
 app.use('/api/business-operations/application/menu', express.json({ limit: '3mb' }));
@@ -238,6 +240,7 @@ export const startup = (async () => {
     });
     if (!hostedFeatures()) app.post("/api/upload", (_req, res) => res.status(503).json({ message: "External uploads are disabled in hosted QA." }));
   }
+  startDirect?.();
   registerPartnerAccountRoutes(app);
 
   // ===== IMAGE UPLOAD & SERVING =====

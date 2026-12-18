@@ -1,5 +1,9 @@
 # Requirement traceability • P0
 
+## Local runtime result • supersedes earlier preflight status
+
+WA-01/02/03/06/14/18 and T01–03, T12, T15 now have local synthetic evidence for mapping, rejection, identity separation, duplicate protection, receipts, admin controls and recovery. T17 covered revocation without active business orders only. P1 exercises only mock foundations. Actual order effects, full consent and customer history are outside this run. See [runtime evidence](P1_RUNTIME_TEST_EVIDENCE.md) and [acceptance](P1_ACCEPTANCE_REPORT.md).
+
 Every row is **open, design only**. Existing keys resolve to file paths and observed behavior in [P0 discovery](P0_DISCOVERY.md). Dependencies reference [decisions](DECISION_REGISTER.md). Acceptance text is from the supplied BRD §6. Require both the entire row condition and linked [tests](TEST_STRATEGY.md). Record execution evidence and status per row after each gate.
 
 |ID|Priority|BRD acceptance condition|Existing|Proposed implementation|Dependencies|Phase and tests|
@@ -50,3 +54,26 @@ Every row is **open, design only**. Existing keys resolve to file paths and obse
 |16 release|B L M|DECISION_REGISTER, D01–11|No unresolved release blocker or implicit production approval.|
 
 Pilot metrics in TEST_STRATEGY are required at P5. Later requirements remain open after MVP.
+
+## P1 evidence overlay • partial, no final acceptance
+
+This overlay updates the P0 rows without changing acceptance criteria. Source is server/direct unless stated. Verification uses tests/direct-foundation.test.ts. PostgreSQL case remains skipped.
+
+|IDs|Actual scope|Remaining evidence|
+|---|---|---|
+|WA-01, WA-02|routes.ts registration, status and audit, store.ts account and chef gate, migration 01 uniqueness. T01/T03/T15 offline checks.|DB constraints and sessions, hotel authority, terms, readiness and disconnect obligations.|
+|WA-03, WA-06|protocol.ts synthetic identities, store.ts conversation reuse and configurable welcome. T02 and scoped-key fixtures.|P2 navigation and real linking authorization.|
+|WA-09, WA-14|Inbox dedup, outbox, mock welcome receipt correlation and status monotonicity only. T02/T12 simulated.|Real concurrency, order confirmation and order notifications deferred.|
+|WA-18, WA-19|DirectSettings.tsx, combined admin dashboard, scoped partner status and safe outbound replay. T03/T12 negative fixtures.|Browser, real role verification, operator drills and P4 partner inbox.|
+|WA-21, WA-22|Service window, synthetic manual mapping, MetaCloud transport contract only.|Consent and template registry, account ownership, approved signup and coexistence.|
+|Other WA rows|No implementation in P1.|Original phase and acceptance criteria unchanged.|
+
+Sections 9–14 have P1 artifacts in P1_IMPLEMENTATION_REPORT and P1_VERIFICATION_REPORT. SQL, load, browser and real integration gates are open.
+
+## Acceptance preparation • migration review
+
+WA-01, WA-02, WA-06, WA-18 and T01–03, T12, T15 remain partial. Static migration review recorded in P1_ACCEPTANCE_REPORT. No new runtime pass.
+
+## Owner acceptance after runtime verification
+
+P1 mock foundation accepted with documented limits. Owner authorized its Git checkpoint and separate P2 work after push verification. No QA merge or production activity. Remaining BRD requirements stay open.
