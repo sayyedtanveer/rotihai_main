@@ -9,3 +9,7 @@ No account access, number migration, credential configuration, subscription, pro
 5. **Payments** — [Cashfree describes payment links](https://www.cashfree.com/payment-links/?device=c) and [hosted checkout verification](https://www.cashfree.com/blog/payment-gateway-integration-in-php/). Confirm sandbox entitlement, merchant recipient, expiry, order/attempt reference, webhook schema, signing, reconciliation, refunds and settlement with the selected account. Existing session support alone is insufficient. Disable provider-initiated duplicate messages. No real payments or merchant onboarding in P0.
 
 P1 can use fixtures without provider credentials. Block external trials until ownership, permissions, test credentials, webhook readiness, templates, recipients and incident owner are documented. Require qualified Indian legal and tax review before launch.
+
+## Provider gate
+
+Local mock evidence does not authorize Meta access. Revalidate current official provider instructions in P5 before any adapter work. Test numbers, recipients, hosted access and live calls all require separate approvals. AI and transcription are outside the approved scope.

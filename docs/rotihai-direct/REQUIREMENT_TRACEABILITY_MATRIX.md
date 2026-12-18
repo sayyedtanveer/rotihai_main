@@ -94,3 +94,47 @@ P1 mock foundation accepted with documented limits. Owner authorized its Git che
 ## P2 local acceptance result
 
 [Acceptance](P2_ACCEPTANCE_REPORT.md) and [runtime evidence](P2_RUNTIME_TEST_EVIDENCE.md) supersede installation and runtime items above for P2 sections 4–19. Guest preview passed for both hotels, 180 offline and one PostgreSQL regression passed. Account address book and history remain deferred.
+
+## P3 current evidence
+
+|BRD and prompt|Implementation|Remaining acceptance|
+|---|---|---|
+|WA-07/08 · §§1–4|P2 pin, verified web handoff, catalog and billing recheck|Validate address, pricing and changed bill in real clients. P2 customer contract coverage does not constitute native UI acceptance.|
+|WA-09 · §§2–4,15|Checkout mapping, transaction, canonical order, unique reference and cart key|Race two real confirmations and rollback an interrupted insert after manual migration.|
+|WA-10 · §§5–6|Existing hosted sandbox session and authenticated reference. COD denied by owner.|Approved compatible provider profile, actual provider round trip and Partner release. COD excluded pending new direction.|
+|WA-11 · §§7–9,14|Verified events, receipt, retry and refund fixtures|Reconcile actual attempts, cancellation and late outcomes. Commercial D06/D07 remain open.|
+|WA-12/13 · §§10–11|Partner web badge and confirmed queue, existing billing enrollment|Native Partner UI, accept/reject, alarm, payout policy and one dispatch in runtime.|
+|WA-14/15/16 · §§12–14|State polling to P1 outbox, window and ownership guards, existing support and cancellation|Verify actual notifications, service window, tracking and cancellation. Polling may coalesce transitions.|
+|§§16–21|[Tests](P3_VERIFICATION_REPORT.md), schema plan and recovery|Manual installation, approval and acceptance report pending.|
+
+## P3 remediation status
+
+|Requirement|Review result|Remaining gate|
+|---|---|---|
+|WA-07–09|Expiring HMAC and owner binding reviewed. Pre-claim transfer risk open.|Synthetic sender pair proof, competing PostgreSQL claims and revised migration verification.|
+|WA-10/11|COD deferred by owner. Online gateway unchanged. Test-only profile proposed.|Security approval, signed event, retry, late payment and refund evidence.|
+|WA-12–16|Static native API review and alarm threshold failure recorded.|Device sign-off, authorized browser checks, two-hotel isolation and notification recovery.|
+|P3 acceptance|[Not accepted](P3_ACCEPTANCE_REPORT.md)|Run remediation A–E after approvals. P4 blocked.|
+
+## Controlling closure evidence • P3
+
+All rows below use the existing 05/05a mapping verified by 06, plus existing P1/P2 and canonical commerce tables. [Runtime cases](P3_RUNTIME_TEST_EVIDENCE.md) distinguish actual sessions from [offline tests](P3_VERIFICATION_REPORT.md).
+
+|BRD|Implementation and route|Verification and dependencies|
+|---|---|---|
+|WA-01–05,07|server/direct/store.ts, session.ts, journey.ts, simulator.ts · POST /api/webhooks/whatsapp and /api/admin/whatsapp/simulator|Signed A/B chat to pin, cart and bill. Tests direct-foundation and direct-journey. Actual Meta routing waits for P5.|
+|WA-06,17,21|localProfile.ts, localVerification.ts and checkout.ts · POST /api/direct/checkout, users and wa_checkouts.consent_at|Owner and foreign OTP cases. Only synthetic proof. Recall/history blocked.|
+|WA-08–09|checkout.ts, checkoutPolicy.ts, server/billing.ts · review/confirm, checkout_quotes and orders|Two concurrent requests per pair, four distinct submissions. Fault-injected rollback remains open.|
+|WA-10–11,20|orderGateway.ts, paymentReceipts.ts, localVerification.ts · /api/direct/local-payments/webhook and /refund, attempts, receipts and refunds|A retry/replay and B cancellation, late success and refund. COD excluded. No live authorization or statutory evidence.|
+|WA-12–13,18–19|adminRoutes.ts, partnerRoutes.ts, partnerOrderView.ts · PATCH /api/admin/orders/:orderId/payment and GET /api/partner/orders|A release, B denial, direct-admin-release regression. Device, dispatch and fulfillment evidence outstanding.|
+|WA-14–16|checkout.ts projectNotice, operations.ts · track, /api/orders/:id/cancel, wa_outbox|Cancellation, owned tracking, signed mock worker output. P4 requires full handover, delivery and notifications.|
+|WA-22–24|[Master P5/P6 gates](MASTER_REMAINING_IMPLEMENTATION_PLAN.md)|Future provider onboarding, structured flows and approved metering. No activation.|
+|WA-25|Original BRD retained|Deferred by owner. No P7 branch, dependency or launch gate.|
+
+## WA-09 and WA-12 follow-up
+
+WA-09 supplementary transaction fault checks passed in tests/direct-rollback.cjs, outside the regression count. WA-12 Partner assets/rotihai_kitchen_order.wav duration now passes tests/order-alarm.test.cjs. Foreground sound and push logic unchanged. Physical alert delivery and native UI remain unverified. See [verification](P3_VERIFICATION_REPORT.md).
+
+## P3 owner decision
+
+Owner accepted P3 with the recorded verification limitations and authorized checkpoint publication followed by P4 on a separate branch after remote SHA verification. This supersedes prior pending gate decisions. Outstanding device and provider checks remain open. COD stays blocked. P7 remains on hold.

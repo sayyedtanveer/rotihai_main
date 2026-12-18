@@ -106,3 +106,7 @@ Verified hosted QA now reads the hybrid choice during quote and order preparatio
 ## Direct P2 preview on 3d6c71b baseline
 
 Added optional internal preview scope to issueQuote and guest parity fixtures for both ordinary delivery versions. No pricing formula or rate change. Live application parity remains a local acceptance test.
+
+## Direct P3 on 3c559f7
+
+Added authenticated account review, price reconfirmation and order-source snapshot using canonical billing. Fixture tests cover stale pricing and tampered paise. Real P3 parity and native UI remain pending.

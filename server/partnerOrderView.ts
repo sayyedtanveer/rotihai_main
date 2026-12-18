@@ -17,6 +17,11 @@ export const partnerOrderView = (order:Order) => {
           paymentVerificationKey, expectedPayerPhone, gpayTransactionId, phoneMatch, amountMatch, referenceMatch,
           paymentVerifiedBy, verificationAttempts, paymentSource, deliveryInstructions, ...safeOrder
         } = order;
+        if ((billingSnapshot as {orderSource?:string}|null)?.orderSource==="WHATSAPP")
+          {
+            Object.assign(safeOrder,{orderSource:"WHATSAPP"});
+            delete (safeOrder as Record<string,unknown>).userId;
+          }
         // Also remove legacy/untyped coordinate fields if present in an adapter response.
         delete (safeOrder as Record<string, unknown>)['customerLatitude'];
         delete (safeOrder as Record<string, unknown>)['customerLongitude'];

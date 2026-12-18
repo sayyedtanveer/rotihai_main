@@ -1,4 +1,4 @@
-import { useAdminCapability } from "@/hooks/useAdminAuth";
+import { useAdminCapability, useVerifiedAdminSession } from "@/hooks/useAdminAuth";
 import { orderDirectionsUrl } from "@/lib/orderDirections";
 import { savedBillingDistance } from "@/lib/orderPresentation";
 import {orderMilestones,orderStatusLabel} from '@/lib/orderPresentation';
@@ -41,7 +41,12 @@ type OrderItem = {
   specialInstructions?: string;
 };
 
+function directOrder(order:{billingSnapshot?:unknown}){
+  return (order.billingSnapshot as {orderSource?:string}|null)?.orderSource==="WHATSAPP";
+}
 export default function AdminOrders() {
+  const account=useVerifiedAdminSession().data;
+  const showDirect=account?.role==="super_admin"&&!account.managed;
   const canManage = useAdminCapability("orders.manage");
   const canViewChefs = useAdminCapability("partners.view");
   const canViewRiders = useAdminCapability("riders.view");
@@ -332,7 +337,10 @@ export default function AdminOrders() {
     <AdminLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">Orders</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">Orders</h1>
+            {showDirect&&<Button asChild variant="outline"><a href="/admin/direct#orders">WhatsApp orders · RotiHai Direct</a></Button>}
+          </div>
           <p className="text-slate-600 dark:text-slate-400 mt-1">
             Manage customer orders and update their status
           </p>
@@ -495,7 +503,7 @@ export default function AdminOrders() {
                           <Select
                             value={order.status === "accepted_by_chef" ? "preparing" : order.status}
                             onValueChange={(status) => updateStatusMutation.mutate({ orderId: order.id, status })}
-                            disabled={!canManage || updateStatusMutation.isPending || order.status === "delivered" || order.status === "completed"}
+                            disabled={!canManage || (directOrder(order)&&order.paymentStatus!=='confirmed') || updateStatusMutation.isPending || order.status === "delivered" || order.status === "completed"}
                           >
                             <SelectTrigger
                               className="w-36"
@@ -547,7 +555,7 @@ export default function AdminOrders() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    disabled={!canManage || !canViewChefs}
+                                    disabled={!canManage || directOrder(order) || !canViewChefs}
                                     onClick={() => handleOpenAssignChefDialog(order)}
                                     className="w-full text-xs h-6 mt-1 px-2"
                                   >
@@ -573,7 +581,7 @@ export default function AdminOrders() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={!canManage || !canViewRiders}
+                                disabled={!canManage || (directOrder(order)&&order.paymentStatus!=='confirmed') || !canViewRiders}
                                 onClick={() => handleOpenAssignDialog(order)}
                                 data-testid={`button-assign-delivery-${order.id}`}
                               >

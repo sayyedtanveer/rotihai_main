@@ -779,7 +779,7 @@ export default function PartnerDashboard() {
                       >
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="font-semibold text-xs md:text-sm">Order #{order.id.slice(0, 8)}</p>
+                            <p className="font-semibold text-xs md:text-sm">Order #{order.id.slice(0, 8)} {(order as {orderSource?:string}).orderSource==="WHATSAPP" && <span>· WhatsApp</span>}</p>
                             <Badge className={`${getStatusColor(orderMilestones(order).prepared && ["prepared","accepted_by_delivery"].includes(order.status) ? "prepared" : order.status)} text-xs`}>
                               {orderStatusLabel(order)}
                             </Badge>
@@ -1224,7 +1224,7 @@ export default function PartnerDashboard() {
                       >
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <p className="font-semibold text-xs md:text-sm">Order #{order.id.slice(0, 8)}</p>
+                            <p className="font-semibold text-xs md:text-sm">Order #{order.id.slice(0, 8)} {(order as {orderSource?:string}).orderSource==="WHATSAPP" && <span>· WhatsApp</span>}</p>
                             <Badge className={`${getStatusColor(orderMilestones(order).prepared && ["prepared","accepted_by_delivery"].includes(order.status) ? "prepared" : order.status)} text-xs`}>
                               {orderStatusLabel(order)}
                             </Badge>
@@ -1431,7 +1431,7 @@ export default function PartnerDashboard() {
                         >
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <p className="font-semibold text-xs md:text-sm">Order #{order.id.slice(0, 8)}</p>
+                              <p className="font-semibold text-xs md:text-sm">Order #{order.id.slice(0, 8)} {(order as {orderSource?:string}).orderSource==="WHATSAPP" && <span>· WhatsApp</span>}</p>
                               <Badge className={`${getStatusColor(orderMilestones(order).prepared && ["prepared","accepted_by_delivery"].includes(order.status) ? "prepared" : order.status)} text-xs`}>
                                 {orderStatusLabel(order)}
                               </Badge>

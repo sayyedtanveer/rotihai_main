@@ -460,6 +460,10 @@ export function registerAdminRoutes(app: Express) {
         return;
       }
 
+      if ((order.billingSnapshot as any)?.orderSource==="WHATSAPP" && order.paymentStatus!=="confirmed" &&
+          !["cancelled","rejected"].includes(status)) {
+        return res.status(409).json({message:"Release the verified Direct payment before changing kitchen status."});
+      }
       if (status === "preparing") status = "accepted_by_chef";
       if (order.status === status ||
           (status === "accepted_by_delivery" && order.status === "prepared" && order.deliveryAcceptedAt) ||
@@ -692,6 +696,9 @@ export function registerAdminRoutes(app: Express) {
       return res.status(400).json({message:"Enter the UPI reference, credited INR amount and settlement time from the merchant statement."});
     }
     try {
+      const existing = await storage.getOrderById(req.params.orderId);
+      if ((existing?.billingSnapshot as any)?.orderSource==="WHATSAPP")
+        return res.status(409).json({message:"Direct orders require signed gateway evidence."});
       const reply = await recordVerifiedReceipt({provider:"merchant_upi_statement",transactionId,orderId:req.params.orderId,
         amountPaise,currency:"INR",settledAt:new Date(settledAt),verifiedBy:req.admin!.adminId});
       return res.json(reply);
@@ -717,6 +724,27 @@ export function registerAdminRoutes(app: Express) {
         return;
       }
 
+      if ((order.billingSnapshot as any)?.orderSource==="WHATSAPP" && order.paymentStatus!==paymentStatus) {
+        if(process.env.DIRECT_LOCAL_PAYMENT_VERIFICATION==="true"){
+          const run=(await import("./direct/localProfile")).readRun();
+          if(!run||run.run!==(order.billingSnapshot as any).verificationRun||
+             !run.fixtures.some(f=>f.chef===order.chefId&&f.customer===order.userId))
+            return res.status(403).json({message:"This order is outside the active test pair."});
+        }
+        // Direct never uses the legacy manual "mark paid" path.
+        if (paymentStatus!=="confirmed" || order.paymentStatus!=="paid" || order.status!=="pending")
+          return res.status(409).json({message:"Reconcile the gateway receipt before confirming this order."});
+        const receipt=await pool.query(`SELECT 1 FROM payment_receipts r
+          JOIN orders o ON o.id=r.order_id JOIN wa_checkouts w ON w.order_id=o.id
+          JOIN order_gateway_attempts a ON a.order_id=o.id AND a.provider=r.provider
+          WHERE o.id=$1 AND o.status='pending' AND o.payment_status='paid'
+            AND o.user_id=w.customer_id AND w.consent_at IS NOT NULL
+            AND r.outcome='confirmed' AND r.currency='INR' AND r.amount_paise=a.amount_paise
+            AND r.amount_paise=$2 AND a.provider=o.payment_source
+            AND NOT EXISTS(SELECT 1 FROM order_gateway_refunds f WHERE f.order_id=o.id AND f.state<>'failed')`,
+          [orderId,(order.billingSnapshot as any).bill?.payablePaise]);
+        if (receipt.rowCount!==1) return res.status(409).json({message:"Verified payment evidence required."});
+      }
       // Allow direct confirmation without merchant statement verification
       if(order.billingSnapshot&&['paid','confirmed'].includes(order.paymentStatus)&&paymentStatus==='pending')return res.status(409).json({message:'A recorded payment cannot be reset to pending.'});
       if (order.paymentStatus === paymentStatus) {
@@ -927,6 +955,9 @@ export function registerAdminRoutes(app: Express) {
       const { id } = req.params;
       const adminId = req.admin?.adminId || "system";
 
+      const existing = await storage.getOrderById(id);
+      if ((existing?.billingSnapshot as any)?.orderSource==="WHATSAPP")
+        return res.status(409).json({message:"Use Confirm to Chef on a verified Direct order."});
       const order = await storage.approveOrder(id, adminId);
       if (!order) {
         res.status(404).json({ message: "Order not found" });
@@ -1001,6 +1032,8 @@ export function registerAdminRoutes(app: Express) {
       if (hybridManaged(order)) {
         return res.status(409).json({ code: "HYBRID_WORKFLOW_REQUIRED", message: "Cancel and review a new order before changing the contracted kitchen." });
       }
+      if ((order.billingSnapshot as any)?.orderSource==="WHATSAPP")
+        return res.status(409).json({message:"Direct orders are bound to their original hotel."});
       // Allow reassignment only before chef starts preparing
       const assignableStatuses = ["pending", "confirmed"];
       if (!assignableStatuses.includes(order.status)) {
@@ -1062,6 +1095,8 @@ export function registerAdminRoutes(app: Express) {
         return;
       }
 
+      if ((order.billingSnapshot as any)?.orderSource==="WHATSAPP" && order.paymentStatus!=="confirmed")
+        return res.status(409).json({message:"Direct order has not been released."});
       if (hybridManaged(order)) {
         try {
           const result = await runHybridOrderAction(order, req.body, { role: "admin", id: req.admin!.adminId },

@@ -52,7 +52,8 @@ export function registerPartnerRoutes(app: Express): void {
       const orders = await storage.getOrdersByChefId(chefId);
 
       // Remove sensitive customer information
-      const sanitizedOrders = orders.map(partnerOrderView);
+      const sanitizedOrders = orders.filter(o=>(o.billingSnapshot as any)?.orderSource!=="WHATSAPP" ||
+        o.paymentStatus==="confirmed").map(partnerOrderView);
 
       res.setHeader("Cache-Control", "private, no-store");
       res.json(sanitizedOrders);
@@ -164,6 +165,8 @@ export function registerPartnerRoutes(app: Express): void {
       const { orderId } = req.params;
       const partnerId = req.partner?.partnerId;
       const order = await storage.getOrderById(orderId);
+      if ((order?.billingSnapshot as any)?.orderSource==="WHATSAPP" && order?.paymentStatus!=="confirmed")
+        return res.sendStatus(404);
 
       if (!order) {
         res.status(404).json({ message: "Order not found" });
@@ -238,6 +241,8 @@ export function registerPartnerRoutes(app: Express): void {
       const { reason } = req.body;
       const partnerId = req.partner?.partnerId;
       const order = await storage.getOrderById(orderId);
+      if ((order?.billingSnapshot as any)?.orderSource==="WHATSAPP" && order?.paymentStatus!=="confirmed")
+        return res.sendStatus(404);
 
       if (!order) {
         res.status(404).json({ message: "Order not found" });
@@ -278,6 +283,8 @@ export function registerPartnerRoutes(app: Express): void {
       const { orderId } = req.params;
       const { status } = req.body;
       const order = await storage.getOrderById(orderId);
+      if ((order?.billingSnapshot as any)?.orderSource==="WHATSAPP" && order?.paymentStatus!=="confirmed")
+        return res.sendStatus(404);
 
       if (!order) {
         res.status(404).json({ message: "Order not found" });

@@ -119,3 +119,7 @@ On the verified hosted QA service, once the operator installs qa_business.switch
 ## Direct P2 mock preview
 
 Direct uses guest calculateQuote through issueQuote after verifying the kitchen, basket and customer pin. The server reprices on confirmation. Product offers, GST, fees and delivery stay with ordinary checkout and its configured policy resolver. No new rates or payout rules. The stored owner is scoped to the conversation. Direct cannot redeem the preview as an ordinary guest.
+
+## Direct P3
+
+A scoped preview is followed by an account-owned issueQuote review. prepareBilling and insertBilledOrder reprice and protect consumption. Selling price comes from the confirmed quote. Existing hotel cost enrichment and separate delivery payout remain independent of customer charges. No new GST, commission or delivery rate.

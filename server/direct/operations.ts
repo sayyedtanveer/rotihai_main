@@ -24,19 +24,23 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
         const {rows}=await rt.pool.query(`SELECT v.id,v.connection_id,v.journey_state,v.version,v.last_inbound_at,
           v.cart_units,v.cart_until,v.cart_revision,v.quote_until,v.assigned_partner,v.last_problem,v.sealed_session,
           c.chef_id,h.name,v.state FROM wa_conversations v JOIN wa_connections c ON c.id=v.connection_id
-          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND v.journey_state IS NOT NULL
+          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND v.journey_state IS NOT NULL AND ($5::uuid[] IS NULL OR c.id=ANY($5))
           AND ($2::boolean=false OR (c.chef_id=$3 AND c.status='active' AND h.is_active AND h.is_verified
           AND EXISTS(SELECT 1 FROM partner_users WHERE chef_id=c.chef_id AND id=$4)))
-          ORDER BY v.last_inbound_at DESC LIMIT 100`,[rt.env,staff,p?.chefId??null,p?.partnerId??null]);
+          ORDER BY v.last_inbound_at DESC LIMIT 100`,[rt.env,staff,p?.chefId??null,p?.partnerId??null,rt.verification?.fixtures.map(f=>f.connection)??null]);
         const sessions=rows.map(({sealed_session,assigned_partner,...v})=>{
-          const session=sealed_session && unseal<Session>(rt.key,v.connection_id+":"+v.id,sealed_session);
+          let session:Session|undefined;
+          if(sealed_session){
+            try{session=unseal<Session>(rt.key,v.connection_id+":"+v.id,sealed_session);}
+            catch{v.last_problem="SESSION_KEY_UNAVAILABLE";}
+          }
           const mine=staff && assigned_partner===p?.partnerId;
           return {...v,mine,claimed:!!assigned_partner,
             items:session?.cart?.map(({id,quantity,variantId}:Session["cart"][number])=>({id,quantity,variantId})),
             question:mine && rt.allowed() && v.state==='OPEN' && openWindow(v.last_inbound_at)?session?.question:undefined};
         });
         const links=staff?[]:(await rt.pool.query(`SELECT c.id,h.name,c.journey_config,c.journey_revision FROM wa_connections c
-          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND c.status='active'`,[rt.env])).rows;
+          JOIN chefs h ON h.id=c.chef_id WHERE c.environment=$1 AND c.status='active' AND ($2::uuid[] IS NULL OR c.id=ANY($2))`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null])).rows;
         res.json({sessions,links});
       }catch{res.sendStatus(503);}
     });
@@ -47,6 +51,7 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
     const rid=z.string().uuid().safeParse(req.get("Idempotency-Key"));
     if(!data.success||!rid.success)return res.sendStatus(400);
     const {id,config,version}=data.data;
+    if(rt.verification&&!rt.verification.fixtures.some(f=>f.connection===id))return res.sendStatus(403);
     try {
       const code=await transaction(rt.pool,async db=>{
         const r=await db.query(`UPDATE wa_connections SET journey_config=$3,journey_revision=journey_revision+1
@@ -62,6 +67,7 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
   });
   app.post(partner+"/:id/handoff",...partners,async(req,res)=>{
     const p=(req as AuthenticatedPartnerRequest).partner;
+    if(rt.verification&&!rt.verification.fixtures.some(f=>f.partner===p?.partnerId&&f.chef===p?.chefId))return res.sendStatus(403);
     const data=request.safeParse(req.body);
     const rid=z.string().uuid().safeParse(req.get("Idempotency-Key"));
     if(!p?.partnerId || !p.chefId)return res.sendStatus(403);

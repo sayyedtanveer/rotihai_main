@@ -72,18 +72,21 @@ export async function dashboard(rt:Runtime){
   if(!settings) throw Error();
   const {rows:connections}=await rt.pool.query(`SELECT c.id,c.chef_id,h.name,c.phone_number_id,c.business_account_id,c.status,c.revision,
     h.is_verified AND h.is_active AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id) AS eligible FROM wa_connections c JOIN chefs h ON h.id=c.chef_id
-    WHERE c.environment=$1 ORDER BY h.name`,[rt.env]);
+    WHERE c.environment=$1 AND ($2::uuid[] IS NULL OR c.id=ANY($2)) ORDER BY h.name`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null]);
   const {rows:failures}=await rt.pool.query(`SELECT * FROM (
       SELECT o.id::text,c.id AS connection_id,o.correlation,o.state,o.error_code,o.attempts,o.created_at,'out' AS direction
-      FROM wa_outbox o JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1 AND o.state IN ('dead','uncertain')
+      FROM wa_outbox o JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1 AND ($2::uuid[] IS NULL OR c.id=ANY($2)) AND o.state IN ('dead','uncertain')
       UNION ALL SELECT i.id::text,c.id,i.correlation,i.state,i.error_code,i.attempts,i.received_at,'in'
-      FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id WHERE c.environment=$1 AND i.state='dead'
-    ) errors ORDER BY created_at DESC LIMIT 100`,[rt.env]);
-  const {rows:audit}=await rt.pool.query("SELECT actor,action,connection_id,occurred_at,before_state,after_state FROM wa_audit ORDER BY id DESC LIMIT 50");
+      FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id WHERE c.environment=$1 AND ($2::uuid[] IS NULL OR c.id=ANY($2)) AND i.state='dead'
+    ) errors ORDER BY created_at DESC LIMIT 100`,[rt.env,rt.verification?.fixtures.map(f=>f.connection)??null]);
+  const {rows:audit}=await rt.pool.query("SELECT actor,action,connection_id,occurred_at,before_state,after_state FROM wa_audit WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) ORDER BY id DESC LIMIT 50",[rt.verification?.fixtures.map(f=>f.connection)??null]);
   const {rows:[queue]}=await rt.pool.query(`SELECT
-    (SELECT count(*) FROM wa_inbox_events WHERE state='pending') AS inbound,
-    (SELECT count(*) FROM wa_outbox WHERE state IN ('pending','sending')) AS outbound`);
-  return {settings,connections,failures,audit,queue,environment:rt.env,allowed:rt.allowed(),provider:"mock"};
+    (SELECT count(*) FROM wa_inbox_events WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) AND state='pending') AS inbound,
+    (SELECT count(*) FROM wa_outbox WHERE ($1::uuid[] IS NULL OR connection_id=ANY($1)) AND state IN ('pending','sending')) AS outbound`,[rt.verification?.fixtures.map(f=>f.connection)??null]);
+  const testOrders=rt.verification?(await rt.pool.query(`SELECT w.order_id,(SELECT f.state FROM order_gateway_refunds f WHERE f.order_id=w.order_id AND f.state<>'failed' LIMIT 1) AS refund FROM wa_checkouts w
+    JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id WHERE w.connection_id=ANY($1::uuid[])
+    AND o.billing_snapshot->>'verificationRun'=$2`,[rt.verification.fixtures.map(f=>f.connection),rt.verification.run])).rows.map(r=>({id:r.order_id,refund:r.refund})):undefined;
+  return {settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:"mock"};
 }
 
 export async function change(rt:Runtime,actor:string,request:string,input:z.infer<typeof command>){
@@ -156,6 +159,7 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     const input=command.safeParse(req.body);
     const key=uuid.safeParse(req.get("Idempotency-Key"));
     if(!input.success || !key.success) return res.sendStatus(400);
+    if(rt.verification&&input.data.action!=="settings")return res.sendStatus(403);
     try {
       const code=await change(rt,(req as AuthenticatedAdminRequest).admin!.adminId,key.data,input.data);
       res.status(code).json({ok:code===200});

@@ -478,7 +478,8 @@ export default function AdminPayments() {
                                   </Button>
                                 )}
                                 {/* Simple approve button for new payment flow (with billingSnapshot) */}
-                                {order.paymentStatus === "pending" && order.billingSnapshot && (
+                                {order.paymentStatus === "pending" && (order.billingSnapshot as any)?.orderSource==="WHATSAPP" && <span className="text-xs text-muted-foreground">Awaiting verified payment</span>}
+                                {order.paymentStatus === "pending" && order.billingSnapshot && (order.billingSnapshot as any).orderSource!=="WHATSAPP" && (
                                   <Button
                                     size="sm"
                                     onClick={() => confirmPaymentMutation.mutate({ orderId: order.id, userId: order.userId ?? undefined })}

@@ -1,0 +1,9 @@
+# Direct Admin • test profile
+
+Use Super Admin → Orders & Payments → RotiHai Direct. The general Orders page links to [WhatsApp orders](http://127.0.0.1:5002/admin/direct#orders). A and B here are synthetic. The local verification profile does not allow registering or changing other connections.
+
+1. Check the worker and current test mode. Select Test as Customer to follow [the simulation](P3_CUSTOMER_SIMULATOR.md).
+2. In Direct → Orders compare the short ID, hotel, total and payment. Pending requires gateway evidence. Paid means funds recorded. The separate general Payments page initially shows Pending, so select Paid to see those orders.
+3. For a verified eligible order use Confirm to Chef once. Check both status fields and the correct Partner queue. A receipt alone does not mean the kitchen has accepted.
+4. On a separate unreleased local test order, Mock refund reserves the full amount. The signed mock provider must supply an outcome. Check the refund badge and reconciliation before retrying. Never mark an unpaid order paid manually.
+5. Restore test mode to its original state when the run ends. Never enter live provider credentials.

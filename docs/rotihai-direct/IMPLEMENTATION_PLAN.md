@@ -14,3 +14,7 @@ Proposed sequence from BRD §15. Each row ends in an owner decision. A pass does
 |P7|Optional multilingual candidate extraction, voice transcription and consent-based retention after deterministic stability.|L25, privacy review, ambiguity and adversarial tests. No autonomous money actions.|
 
 At every gate list requirement IDs, changed files, tests actually run and baseline differences, isolation checks, reviewed ordered SQL with rollback or explicit none, manual work, residual risks and GO/NO-GO. Update status and traceability then stop. The BRD's 4–7 engineering weeks is an unvalidated planning range. Account review, data reconciliation and team availability can change it.
+
+## Active sequence
+
+Follow [the remaining plan](MASTER_REMAINING_IMPLEMENTATION_PLAN.md) from P3 closure through P6 and then stop after the non-AI assessment. Each phase requires its verified predecessor, acceptance and separate Git approval.

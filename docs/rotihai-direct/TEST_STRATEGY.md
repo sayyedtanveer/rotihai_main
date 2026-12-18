@@ -70,3 +70,21 @@ Repeat the [walkthrough](P2_CUSTOMER_JOURNEY.md) with the same sender across hot
 ## P2 local acceptance result
 
 [Acceptance](P2_ACCEPTANCE_REPORT.md) and [runtime evidence](P2_RUNTIME_TEST_EVIDENCE.md) supersede installation and runtime items above for P2 sections 4–19. Guest preview passed for both hotels, 180 offline and one PostgreSQL regression passed. Account address book and history remain deferred.
+
+## P3 post-approval execution plan
+
+Run only after the manual [database gate](DATABASE_DESIGN.md) and an approved compatible local test profile. Use synthetic RH-DIRECT-TEST hotels A and B, distinct customers verified through the approved mock OTP path, tagged conversations, clean queues, mock transport and non-live gateway. Record pre/post counts and redacted UUIDs. Preserve tagged evidence. Restore switches to disabled and stop processes.
+
+* A. Check COD absent and forced COD rejected without an insert. Successful COD is blocked by owner decision.
+* B. Reach ready, open the private fragment, authenticate, review pin and totals, confirm online, verify one pending order hidden from the kitchen. Submit signed mock success through the canonical route. Verify one receipt, admin confirmation, Partner source, existing alert, acceptance or rejection, and only one eligible delivery policy enrollment.
+* C. Record failure, reconcile, retry same order and complete once. Repeat after timeout and cancellation. Late funds must stay under review. Check approved refund retry and remaining balance.
+* D. Race two confirms, redeliver identical and reordered hooks, restart workers, test a foreign customer and hotel, changed offer, bad signature, wrong currency, interrupted transaction, out-of-window delivery and handover. Verify one order, one applied payment, no duplicate dispatch or refund. Compare web and native checkout displays and confirm the canonical settlement totals.
+* Do not mark device, browser or runtime checks complete from the offline harness. File P3_ACCEPTANCE_REPORT.md only after real evidence.
+
+## P3 remediation preconditions
+
+Require negative environment and cross-run tests from [profile review](P3_PAYMENT_PROFILE_REVIEW.md) and [identity review](P3_SECURITY_REVIEW.md) before [runtime scenarios A–E](P3_RUNTIME_TEST_EVIDENCE.md). The current scenario letters refer to the remediation request. COD remains an exclusion test. Preserve P2 contract-only classification for Customer Mobile.
+
+## Current verification record
+
+Use [P3 verification](P3_VERIFICATION_REPORT.md) for the non-overlapping baseline and [runtime scenarios](P3_RUNTIME_TEST_EVIDENCE.md) for PostgreSQL checks. Keep the unseeded gateway fixture, physical device evidence and real provider tests separate. Treat skipped and blocked checks explicitly.

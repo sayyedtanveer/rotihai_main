@@ -1,77 +1,256 @@
+import {CustomerSimulator} from "./CustomerSimulator";
 import {useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
+import {Link} from "wouter";
+import {ArrowRight,Check,ChevronDown,MessageCircle,Store,Plus,RefreshCw,MessagesSquare,ShoppingBag,Activity,Settings2,BookOpen,ShieldCheck} from "lucide-react";
+import {AdminLayout} from "./AdminLayout";
 import api from "@/lib/apiClient";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
+import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 
 type Dashboard={
-  environment:string; allowed:boolean;
+  environment:string; allowed:boolean; simulator?:boolean;testOrders?:{id:string;refund:string|null}[];
   settings:{enabled:boolean;revision:number;welcome:string;healthy:boolean;heartbeat:string|null};
   connections:Array<{id:string;name:string;chef_id:string;phone_number_id:string;business_account_id:string;status:string;revision:number;eligible:boolean}>;
   queue:{inbound:string;outbound:string};
   failures:Array<{direction:string;id:string;connection_id:string;error_code:string;state:string;attempts:number;correlation:string}>;
   audit:Array<{actor:string;action:string;connection_id:string|null;occurred_at:string;before_state:string;after_state:string}>;
 };
+type Connection=Dashboard["connections"][number];
+type Config={name:string;welcome:string;languages:string[];minutes:number;ordering:boolean;support:boolean};
+type Setup={id:string;journey_revision:number;journey_config:Config|null};
+type Chat={id:string;connection_id:string;name:string;state:string;journey_state:string;cart_units:number;
+  last_inbound_at:string;cart_until:string|null;last_problem?:string;claimed:boolean;items?:{id:string;quantity:number;variantId?:string}[]};
+type Order={id:string;chefId:string;chefName:string;paymentStatus:string;status:string;total:number;createdAt:string;billingSnapshot?:{orderSource?:string}};
+const tabs=["Hotels","Conversations","Orders","Activity"] as const;
+const icons=[Store,MessagesSquare,ShoppingBag,Activity];
+type Tab=typeof tabs[number];
 const path="/api/admin/whatsapp";
-export function DirectSettings(){
-  const [open,setOpen]=useState(false);
-  const [draft,setDraft]=useState<{welcome:string;revision:number}>();
-  const query=useQuery({queryKey:[path],enabled:open,retry:false,gcTime:0,refetchInterval:open?15000:false,
+const card="rounded-2xl border bg-card shadow-sm";
+const primary="bg-emerald-700 text-white hover:bg-emerald-800";
+const hint="text-sm text-muted-foreground";
+const readable=(v:string)=>v.toLowerCase().replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
+const when=(s:string)=>new Date(s).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
+function Badge({text,good=false}:{text:string;good?:boolean}){
+ return <span className={"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium "+(good?"bg-emerald-100 text-emerald-900":"bg-amber-100 text-amber-900")}>
+  <span className="h-1.5 w-1.5 rounded-full bg-current"/>{text}</span>;
+}
+function HotelForm({hotel,setup,onSave,busy}:{hotel:Connection;setup:Setup;busy:boolean;onSave:(config:Config)=>void}){
+ const [form,set]=useState<Config>(setup.journey_config??{name:hotel.name,welcome:"",languages:["en","hi","hinglish"],minutes:30,ordering:false,support:false});
+ return <form className="grid gap-4 text-sm" onSubmit={e=>{e.preventDefault();onSave(form);}}>
+  <label>Hotel name shown in chat<Input required maxLength={60} value={form.name} onChange={e=>set({...form,name:e.target.value})}/></label>
+  <label>Welcome message<textarea className="mt-1 block w-full rounded-lg border bg-background p-3" rows={2} maxLength={200} placeholder="Welcome! Choose a language to explore our menu." value={form.welcome} onChange={e=>set({...form,welcome:e.target.value})}/></label>
+  <fieldset><legend>Languages available in chat</legend><div className="mt-2 flex flex-wrap gap-3">
+    {Object.entries({en:"English",hi:"हिन्दी",hinglish:"Hinglish"}).map(([id,title])=><label key={id} className="flex items-center gap-2">
+      <input className="accent-emerald-700" type="checkbox" checked={form.languages.includes(id)} onChange={e=>set({...form,languages:e.target.checked?[...form.languages,id]:form.languages.filter(l=>l!==id)})}/>{title}</label>)}
+  </div>{!form.languages.length&&<p role="alert">Select at least one language.</p>}</fieldset>
+  <label>Cart expires after (minutes)<Input type="number" required min={5} max={1440} value={form.minutes||""} onChange={e=>set({...form,minutes:Number(e.target.value)})}/></label>
+  <label className="flex items-start gap-3"><input className="mt-1 accent-emerald-700" type="checkbox" checked={form.ordering} onChange={e=>set({...form,ordering:e.target.checked})}/>
+    <span>Show menu and prices<span className={"block "+hint}>Customers can build carts during kitchen hours.</span></span></label>
+  <label className="flex items-start gap-3"><input className="mt-1 accent-emerald-700" type="checkbox" checked={form.support} onChange={e=>set({...form,support:e.target.checked})}/>
+    <span>Let customers ask for help<span className={"block "+hint}>A hotel partner can take over the chat.</span></span></label>
+  <Button className={primary} disabled={busy||!form.name.trim()||!form.languages.length}>Save hotel settings</Button>
+ </form>;
+}
+export default function AdminDirect(){
+ const [testing,test]=useState(false);
+ const [tab,select]=useState<Tab>(()=>tabs.find(t=>"#"+t.toLowerCase()===window.location.hash)??"Hotels");
+ const [dialog,show]=useState<"add"|"guide"|"welcome"|"pause"|Connection>();
+ const [filter,filterBy]=useState("");
+ const [search,find]=useState("");
+ const [feedback,report]=useState("");
+ const [error,fail]=useState("");
+
+ const connection=typeof dialog==="object"?dialog:null;
+ const query=useQuery({queryKey:[path],retry:false,gcTime:0,refetchInterval:15000,
     queryFn:async()=>(await api.get<Dashboard>(path+"/connections")).data});
-  const save=useMutation({
-    mutationFn:(data:Record<string,unknown>)=>api.patch(path+"/settings",data,{headers:{"Idempotency-Key":crypto.randomUUID()}}),
-    onSuccess:async()=>{setDraft(undefined);await query.refetch();},
-    onError:()=>{void query.refetch();}
-  });
-  const d=query.data;
-  const busy=save.isPending || query.isError;
-  return <details className="rounded-xl border bg-card p-4" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">RotiHai Direct · WhatsApp Commerce</summary>
-    <p className="my-2 text-sm">Synthetic accounts only. No messages leave the mock provider.</p>
-    {query.isFetching && <p role="status">Checking service…</p>}
-    {query.isError && <p role="alert">Direct unavailable. Check Super Admin access, environment and database setup.</p>}
-    {save.isError && <p role="alert">Change rejected. Check eligibility, duplicate IDs and current revision before retrying.</p>}
-    {save.isSuccess && <p role="status">Change saved.</p>}
-    {d && <div className="space-y-4 text-sm">
-      <p>{d.environment} · {d.allowed?"Infrastructure ready":"Infrastructure paused"} · Worker {d.settings.healthy?"online":"waiting"} · {d.queue.inbound} inbound / {d.queue.outbound} outbound pending</p>
-      <Button disabled={busy} onClick={()=>save.mutate({action:"settings",enabled:!d.settings.enabled,
-        welcome:d.settings.welcome,revision:d.settings.revision})}>{d.settings.enabled?"Pause Direct":"Enable Direct mock"}</Button>
-      <label className="block">Welcome message
-        <Input value={draft?.welcome??d.settings.welcome} maxLength={400}
-          onChange={e=>setDraft({welcome:e.target.value,revision:draft?.revision??d.settings.revision})}/>
-      </label>
-      <Button disabled={busy || !draft?.welcome.trim()} onClick={()=>save.mutate({action:"settings",enabled:d.settings.enabled,...draft})}>Save welcome</Button>
-      <Button variant="ghost" onClick={()=>setDraft(undefined)}>Discard edit</Button>
-      <h2 className="font-semibold">Test hotel connections</h2>
-      <form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{
-        e.preventDefault();
-        save.mutate({action:"register",...Object.fromEntries(new FormData(e.currentTarget))});
-      }}>
-        <label>Existing verified hotel ID<Input name="chefId" required maxLength={128}/></label>
-        <label>Business account<Input name="account" placeholder="test-business" pattern="test-[a-z0-9\-]{1,48}" required/></label>
-        <label>Phone number ID<Input name="phone" placeholder="test-phone" pattern="test-[a-z0-9\-]{1,48}" required/></label>
-        <Button className="self-end" disabled={busy}>Register pending connection</Button>
-      </form>
-      {d.connections.map(c=><div key={c.id} className="space-y-2 rounded border p-3 break-all">
-        <strong>{c.name} · {c.status}</strong>
-        <p>{c.chef_id} · {c.business_account_id} · {c.phone_number_id}</p>
-        {c.status!=="revoked" && <div className="flex flex-wrap gap-2">
-          {(c.status==="active"?["paused","revoked"]:["active","revoked"]).map(status=>
-            <Button key={status} variant="outline" disabled={busy || (status==="active" && !c.eligible)}
-              onClick={()=>{
-                if(status==="revoked" && !window.confirm("Permanently revoke this test mapping?")) return;
-                save.mutate({action:"status",id:c.id,status,revision:c.revision});
-              }}>{status==="active"?"Verify and activate mock":status==="paused"?"Pause":"Revoke"}</Button>)}
-        </div>}
+ const journeys=useQuery({queryKey:[path+"/journeys"],retry:false,gcTime:0,refetchInterval:15000,
+    queryFn:async()=>(await api.get<{sessions:Chat[];links:Setup[]}>(path+"/journeys")).data});
+ const orders=useQuery({queryKey:[path,"orders",query.data?.testOrders],enabled:tab==="Orders"&&!!query.data,retry:false,gcTime:0,refetchInterval:tab==="Orders"?15000:false,
+    queryFn:async()=>(await api.get<Order[]>("/api/admin/orders")).data.filter(o=>o.billingSnapshot?.orderSource==="WHATSAPP"&&(!query.data?.simulator||query.data.testOrders?.some(row=>row.id===o.id)))
+      .map(({id,chefId,chefName,status,paymentStatus,total,createdAt})=>({id,chefId,chefName,status,paymentStatus,total,createdAt}))});
+ const hotels=useQuery({queryKey:[path,"eligible"],enabled:dialog==="add",retry:false,gcTime:0,
+    queryFn:async()=>(await api.get<{id:string;name:string;isActive:boolean;isVerified:boolean}[]>("/api/admin/chefs")).data
+      .filter(h=>h.isActive&&h.isVerified).map(({id,name})=>({id,name}))});
+ const d=query.data;
+ const current=d?.connections.filter(c=>c.status!=="revoked")??[];
+ const available=hotels.data?.filter(h=>!current.some(c=>c.chef_id===h.id))??[];
+ const link=(id:string)=>journeys.data?.links.find(l=>l.id===id);
+ const save=useMutation({
+  mutationFn:({data}:{data:Record<string,unknown>;success:string})=>api.patch(path+("config" in data?"/journeys":"/settings"),data,{headers:{"Idempotency-Key":crypto.randomUUID()}}),
+  onSuccess:async(_,v)=>{await Promise.all([query.refetch(),journeys.refetch()]);show(undefined);report(v.success);},
+  onError:(e:any)=>{fail(e.response?.status===409?"The hotel may already be linked or the settings changed. Close and reopen to check the latest details.":"Could not save. Check the hotel, partner account and service access.");void query.refetch();}
+ });
+ function commit(data:Record<string,unknown>,success:string){fail("");report("");save.mutate({data,success});}
+ function open(value:typeof dialog){fail("");report("");show(value);find("");}
+ function go(value:Tab){history.replaceState(history.state,"","#"+value.toLowerCase());requestAnimationFrame(()=>document.getElementById("direct-sections")?.scrollIntoView({block:"nearest"}));filterBy("");select(value);report("");fail("");}
+ function refresh(){void query.refetch();void journeys.refetch();if(tab==="Orders")void orders.refetch();}
+ const release=useMutation({
+  mutationFn:async(id:string)=>api.patch("/api/admin/orders/"+encodeURIComponent(id)+"/payment",{paymentStatus:"confirmed"}),
+  onSuccess:()=>{report("Order released to the hotel.");void orders.refetch();},
+  onError:()=>{fail("Release unavailable. Check payment evidence, refunds and the latest order status.");void orders.refetch();}
+ });
+ const refund=useMutation({
+  mutationFn:(o:Order)=>api.post("/api/direct/local-payments/refund",{
+    orderId:o.id,refundId:o.id,amountPaise:Math.round(Number(o.total)*100)
+  }),
+  onSuccess:()=>{report("Mock refund requested. Check the order row for the latest result.");refresh();},
+  onError:()=>{fail("Refund not verified. Refresh and check the receipt and reserved amount.");refresh();}
+ });
+ const busy=save.isPending||query.isError||release.isPending||refund.isPending;
+ const active=current.filter(c=>c.status==="active"&&c.eligible);
+ const ready=active.filter(c=>link(c.id)?.journey_config?.ordering);
+ const testHotels=ready.filter(c=>/^RH-DIRECT-TEST-HOTEL-[AB]$/.test(c.chef_id)).map(c=>c.chef_id.slice(-1)).sort();
+ const online=!!(d?.allowed&&d.settings.enabled&&d.settings.healthy);
+ const toggle=()=>d&&commit({action:"settings",enabled:!d.settings.enabled,welcome:d.settings.welcome,revision:d.settings.revision},d.settings.enabled?"Direct paused for all hotels.":"Test mode enabled. Check each hotel's setup below.");
+ const selected=connection&&link(connection.id);
+ const guide=[
+  ["Connect a test hotel","Choose an active, verified hotel with a partner account. We generate the test IDs for you."],
+  ["Activate and configure","Activate the connection, open Configure and turn on Show menu and prices. Save your languages and welcome message."],
+  ["Enable test mode","Check that the message worker is online. Enabling Direct affects all active test hotels."],
+  ["Follow a test conversation",d?.simulator?"Select Test as Customer, choose a hotel, start chat and send Hi. Pick a language, browse the menu and choose a quantity. Select Delivery address and use the sample address and pin.":"Use the local verification profile to test with a synthetic customer."],
+  ["Check the order","Confirm the address and total, review the bill and place your test order. Open mock payment and choose success or failure. Check Orders for payment and kitchen status."]
+ ];
+ const next=!current.length?0:!ready.length?1:!online?2:3;
+ const chats=(journeys.data?.sessions??[]).filter(s=>!filter||s.connection_id===filter);
+ const visibleOrders=(orders.data??[]).filter(o=>!filter||o.chefId===current.find(c=>c.id===filter)?.chef_id);
+ const issue=error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>;
+ return <AdminLayout><div className="mx-auto max-w-6xl space-y-5 py-2 text-sm">
+  <header className="flex flex-wrap items-center justify-between gap-4">
+   <div className="flex items-center gap-3">
+    <div className="rounded-2xl bg-emerald-700 p-3 text-white"><MessageCircle size={27}/></div>
+    <div><h1 className="text-2xl font-bold tracking-tight">RotiHai Direct</h1><p className={hint}>WhatsApp commerce · Test workspace</p></div>
+   </div>
+   <div className="flex flex-wrap gap-2">
+    {d?.simulator&&<Button className={primary} disabled={!online||!testHotels.length} onClick={()=>test(true)}><MessageCircle size={16} className="mr-2"/>Test as Customer</Button>}
+    {testing&&<CustomerSimulator hotels={testHotels} close={()=>{test(false);refresh();}}/>}
+    <Button variant="outline" onClick={()=>open("guide")}><BookOpen size={16} className="mr-2"/>How to test</Button>
+    <Button variant="outline" size="icon" aria-label="Refresh Direct" onClick={refresh}><RefreshCw size={16} className={query.isFetching?"animate-spin":""}/></Button></div>
+  </header>
+  {query.isLoading&&<p role="status">Checking hotel connections…</p>}
+  {query.isError&&<div role="alert" className={card+" p-5"}>Direct is unavailable. Check the mock service and Super Admin access. <Button variant="outline" onClick={refresh}>Try again</Button></div>}
+  {!dialog&&issue}
+  {feedback&&<p role="status" className="rounded-xl bg-emerald-100 p-3 text-emerald-950">{feedback}</p>}
+  {d&&<>
+   <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
+    <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+     <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><Badge good={online} text={online?"Test mode on":!d.settings.enabled?"Test mode off":"Service waiting"}/>
+       <span className="text-xs font-medium">{readable(d.environment)} · Worker {d.settings.healthy?"online":"offline"}</span></div>
+      <h2 className="text-lg font-semibold">{!d.allowed?"Direct is disabled in this environment":!d.settings.healthy?"Waiting for the message worker":next===3?ready.length+" "+(ready.length===1?"hotel is":"hotels are")+" set up for testing":guide[next][0]}</h2>
+      <p className="max-w-xl text-sm opacity-85">{!d.allowed||!d.settings.healthy?"Check the backend connection and refresh this page.":next===3?d.simulator?"Select Test as Customer and send Hi to try an order. No real messages or payments.":"Follow test chats here. No messages go to real WhatsApp numbers.":guide[next][1]}</p>
+     </div>
+     <Button className={online?"bg-white text-emerald-950 hover:bg-emerald-100":primary} disabled={busy||(!d.settings.enabled&&(!d.allowed||!d.settings.healthy))}
+       onClick={()=>d.settings.enabled?open("pause"):toggle()}>{d.settings.enabled?"Pause Direct":"Enable test mode"}</Button>
+    </div>
+    <div className="grid grid-cols-2 gap-3 border-t border-emerald-200/70 px-5 py-3 sm:grid-cols-4">
+     {[current.length?"Hotel connected":"Connect hotel",ready.length?"Menu enabled":"Set up menu",online?"Test mode on":"Test mode help","View chats"].map((label,i)=><button key={label} className="flex items-center gap-2 text-left text-sm font-medium hover:underline"
+        onClick={()=>i===3?go("Conversations"):i===2?open("guide"):i===0&&!current.length?open("add"):go("Hotels")}>
+        <span className={"grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs "+(([current.length,ready.length,online][i])?"bg-emerald-700 text-white":"border border-emerald-600")}>{[current.length,ready.length,online][i]?<Check size={14}/>:i+1}</span>{label}
+     </button>)}
+    </div>
+   </section>
+   <nav id="direct-sections" aria-label="Direct sections" className="grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 sm:grid-cols-4">
+    {tabs.map((t,i)=>{const Icon=icons[i];return <button key={t} aria-pressed={tab===t} className={"flex items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium "+(tab===t?"bg-emerald-700 text-white":"text-muted-foreground hover:bg-muted")} onClick={()=>go(t)}><Icon size={16}/>{t}</button>})}
+   </nav>
+   {tab==="Hotels"&&<section className={card+" divide-y"}>
+    <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected hotels</h2>
+     <p className={hint}>{active.length} active · {ready.length} with menu enabled</p></div>
+     <Button className={primary} onClick={()=>open("add")}><Plus size={16} className="mr-2"/>Connect hotel</Button></div>
+    {journeys.isError&&<p role="alert" className="p-4">Menu settings unavailable. Check the journey service and refresh.</p>}
+    {!current.length&&<p className="p-6 text-center">Connect your first test hotel to get started.</p>}
+    {current.map(c=>{
+     const setup=link(c.id),cfg=setup?.journey_config;
+     return <article key={c.id} className="space-y-3 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+       <div className="min-w-0 space-y-2"><div className="flex flex-wrap items-center gap-2"><h3 className="break-all font-semibold">{c.name}</h3>
+        <Badge good={c.status==="active"&&c.eligible} text={c.eligible?readable(c.status):"Needs verification"}/></div>
+        <p className={hint}>{!c.eligible?"Check hotel verification, active status and partner access.":c.status==="pending"?"Activate this hotel to configure its menu.":c.status==="paused"?"Resume this connection to receive chats.":!cfg?"Configure the welcome message and menu to start.":(cfg.ordering?"Menu on":"Menu off")+" · "+cfg.languages.map(readable).join(", ")+" · "+(cfg.support?"Staff support on":"Automated only")}</p>
+       </div>
+       <div className="flex flex-wrap gap-2">{c.status==="active"?<>
+         <Button variant="outline" disabled={busy||!setup} onClick={()=>open(c)}><Settings2 size={15} className="mr-2"/>Configure</Button>
+         <Button variant="ghost" onClick={()=>{go("Conversations");filterBy(c.id)}}>View chats <ArrowRight size={15} className="ml-2"/></Button>
+        </>:<Button className={primary} disabled={busy||!c.eligible} onClick={()=>commit({action:"status",id:c.id,status:"active",revision:c.revision},"Hotel activated. Choose Configure to set up its menu.")}>{c.status==="pending"?"Activate hotel":"Resume hotel"}</Button>}
+       </div>
+      </div>
+      <details><summary className="cursor-pointer text-xs font-medium text-muted-foreground">Connection details and controls</summary>
+       <div className="mt-3 space-y-2 break-all rounded-lg bg-muted/60 p-3 text-xs"><p>Hotel ID · {c.chef_id}</p><p>Business account · {c.business_account_id}</p><p>Phone ID · {c.phone_number_id}</p>
+        <div className="flex flex-wrap gap-2">
+        {c.status==="active"&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>{if(window.confirm("Pause test conversations for "+c.name+"?"))commit({action:"status",id:c.id,status:"paused",revision:c.revision},"Hotel paused.")}}>Pause hotel</Button>}
+        <Button variant="ghost" size="sm" className="text-red-600" disabled={busy} onClick={()=>{if(window.confirm("Permanently revoke this test connection for "+c.name+"? You will need a new connection to use Direct again."))commit({action:"status",id:c.id,status:"revoked",revision:c.revision},"Connection revoked.")}}>Revoke connection</Button>
+        </div>
+       </div></details>
+     </article>})}
+    <div className="flex flex-wrap items-center justify-between gap-2 p-4"><p className={hint}>Hotels without a custom setup use the default greeting.</p><Button variant="outline" onClick={()=>open("welcome")}>Edit default greeting</Button></div>
+   </section>}
+   {(tab==="Conversations"||tab==="Orders")&&<section className={card+" divide-y"}>
+    <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">{tab==="Orders"?"WhatsApp orders":"Recent conversations"}</h2>
+      <p className={hint}>{tab==="Orders"?"Paid orders need Confirm to Chef before the kitchen can see them.":"Latest 100 chats. Select a conversation to see its cart."}</p></div>
+      <select aria-label="Filter by hotel" className="max-w-full rounded-lg border bg-background p-2" value={filter} onChange={e=>filterBy(e.target.value)}><option value="">All hotels</option>{current.map(c=><option value={c.id} key={c.id}>{c.name}</option>)}</select>
+    </div>
+    {tab==="Conversations"?journeys.isError?<p className="p-5">Could not load chats. Try refreshing.</p>:!chats.length?<p className="p-5">{journeys.isLoading?"Loading…":"No chats yet. Start a test using the mock provider."}</p>:
+     chats.map(s=>{
+      const expired=s.state==="EXPIRED"||!!(s.cart_until&&Date.parse(s.cart_until)<=Date.now()&&s.journey_state!=="ORDER_PLACED");
+      return <details key={s.id} className="p-4"><summary className="flex cursor-pointer flex-wrap items-center gap-3">
+       <div className="min-w-0 flex-1"><strong className="break-all">{s.name}</strong><div className={hint}>{when(s.last_inbound_at)} · {s.cart_units} items</div></div>
+       <Badge good={!expired&&!s.last_problem} text={expired?"Expired":readable(s.journey_state)}/><ChevronDown size={16}/></summary>
+       <div className="mt-3 space-y-2 rounded-lg bg-muted/60 p-3"><p>Chat reference · {s.id.slice(0,8)}</p>
+        {s.items?.map((item,i)=><p className="break-all" key={i}>{item.quantity} × {item.id} {item.variantId}</p>)}
+        {s.last_problem&&<p>Last issue · {readable(s.last_problem)}</p>}
+        {s.journey_state==="HUMAN_HANDOVER"&&<p>{s.claimed?"Partner is helping":"Waiting for a partner to claim this chat"}</p>}
+       </div></details>}):
+     orders.isError?<p className="p-5">Could not load orders. Try refreshing.</p>:<>
+      {!visibleOrders.length&&<p className="p-5">{orders.isLoading?"Loading…":"No WhatsApp orders yet. Orders appear after the customer confirms checkout."}</p>}
+      {visibleOrders.map(o=><div key={o.id} className="flex flex-wrap items-center gap-4 p-4">
+       <div className="min-w-0 flex-1"><strong className="break-all">{o.chefName}</strong><div className={hint}>#{o.id.slice(0,8)} · {when(o.createdAt)}</div></div>
+       <strong>₹{Number(o.total).toFixed(2)}</strong><span>{o.status==="confirmed"&&o.paymentStatus!=="confirmed"?"Check payment before release":readable(o.status)}</span><Badge text={"Payment "+readable(o.paymentStatus).toLowerCase()} good={["paid","confirmed"].includes(o.paymentStatus)}/>
+       {d.testOrders?.find(row=>row.id===o.id)?.refund?
+         <Badge text={"Mock refund · "+readable(d.testOrders.find(row=>row.id===o.id)!.refund!)} good={d.testOrders.find(row=>row.id===o.id)?.refund==="success"}/>:
+        o.status==="pending"&&o.paymentStatus==="paid"&&<>
+        {d.simulator&&<Button variant="outline" disabled={busy} onClick={()=>{if(window.confirm("Request a full local mock refund for #"+o.id.slice(0,8)+"? No real money moves.")){fail("");report("");refund.mutate(o);}}}>Mock refund</Button>}
+        <Button className={primary} disabled={busy} onClick={()=>{if(window.confirm("Release #"+o.id.slice(0,8)+" to "+o.chefName+"?")){fail("");report("");release.mutate(o.id);}}}>Confirm to Chef</Button></>}
       </div>)}
-      <h2 className="font-semibold">Recent failures ({d.failures.length})</h2>
-      {d.failures.map(f=><div className="break-all" key={f.direction+f.id}>
-        {f.direction} · {f.state} · {f.error_code} · {f.attempts} attempts · {f.correlation}
-        {f.direction==="out" && f.error_code==="transient" && <Button disabled={busy}
-          onClick={()=>save.mutate({action:"retry",id:f.id,connectionId:f.connection_id})}>Retry safely</Button>}
-      </div>)}
-      <details><summary>Recent admin activity</summary>{d.audit.map((a,i)=>
-        <p className="break-all border-t py-2" key={i}>{new Date(a.occurred_at).toLocaleString()} · {a.actor} · {a.action} · {a.connection_id??"Global"} · {a.before_state} → {a.after_state}</p>)}</details>
-    </div>}
-  </details>;
+      <div className="p-4"><Link href="/admin/orders" className="font-medium underline">Manage all orders</Link></div>
+     </>}
+   </section>}
+   {tab==="Activity"&&<section className={card+" divide-y"}>
+    <div className="p-5"><h2 className="text-lg font-semibold">Message activity</h2>
+     <p className={hint}>{d.queue.inbound} incoming and {d.queue.outbound} outgoing messages waiting</p></div>
+    <details className="p-5"><summary className="cursor-pointer font-semibold">Recent message issues ({d.failures.length})</summary>
+     {!d.failures.length&&<p className="mt-2">No recent issues.</p>}
+     {d.failures.map(f=><div key={f.direction+f.id} className="mt-3 space-y-1 break-words border-t pt-3">
+      <strong>{d.connections.find(c=>c.id===f.connection_id)?.name} · {f.direction==="out"?"Outgoing":"Incoming"}</strong>
+      <p>{readable(f.error_code||f.state)} · {f.attempts} attempts</p><p className="break-all text-xs text-muted-foreground">Reference {f.correlation}</p>
+      {f.direction==="out"&&f.error_code==="transient"&&f.state==="dead"&&<Button variant="outline" disabled={busy} onClick={()=>commit({action:"retry",id:f.id,connectionId:f.connection_id},"Retry queued.")}>Retry message</Button>}
+     </div>)}</details>
+    <details className="p-5"><summary className="cursor-pointer font-semibold">Admin history</summary>
+     {d.audit.map((a,i)=><div key={i} className="mt-3 border-t pt-3"><strong>{readable(a.action)} · {d.connections.find(c=>c.id===a.connection_id)?.name??"All hotels"}</strong>
+      <p className={"break-all "+hint}>{when(a.occurred_at)} · {a.actor} · {a.before_state} → {a.after_state}</p></div>)}</details>
+    <details className="p-5"><summary className="cursor-pointer font-semibold">Revoked connections</summary>
+      {d.connections.filter(c=>c.status==="revoked").map(c=><p key={c.id} className="mt-2 break-all">{c.name} · {c.phone_number_id}</p>)}</details>
+   </section>}
+   <p className={"flex items-center gap-2 "+hint}><ShieldCheck size={16}/>Test accounts only · No real payments or WhatsApp messages</p>
+   <Dialog open={!!dialog} onOpenChange={v=>{if(!v&&!save.isPending)open(undefined)}}>
+    <DialogContent className="max-h-[90dvh] max-w-[min(94vw,32rem)] overflow-y-auto">
+     <DialogHeader><DialogTitle>{connection?"Configure hotel":dialog==="add"?"Connect a test hotel":dialog==="guide"?"How to test Direct":dialog==="pause"?"Pause all hotels?":"Default greeting"}</DialogTitle>
+      <DialogDescription className="break-words">{connection?.name??(dialog==="add"?"Only verified, active hotels with a partner account can connect.":dialog==="guide"?"Use the local test provider. A real phone number will not work.":dialog==="pause"?"This stops test conversations across every hotel until you enable Direct again.":"Used before a hotel has its own setup.")}</DialogDescription></DialogHeader>
+     {issue}
+     {dialog==="guide"&&<ol className="space-y-4">{guide.map(([title,description],i)=><li className="flex gap-3" key={title}>
+       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-900">{i+1}</span><div><h3 className="font-semibold">{title}</h3><p className={hint}>{description}</p></div></li>)}</ol>}
+     {dialog==="pause"&&<div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>open(undefined)}>Cancel</Button><Button disabled={busy} onClick={toggle}>Pause all hotels</Button></div>}
+     {dialog==="add"&&<form className="grid gap-4 text-sm" onSubmit={e=>{e.preventDefault();const id=new FormData(e.currentTarget).get("chefId");if(!id)return;
+      const suffix=crypto.randomUUID();commit({action:"register",chefId:id,account:"test-business-"+suffix,phone:"test-phone-"+suffix},"Hotel connected. Activate it to continue.");}}>
+      <label>Find a hotel<Input value={search} onChange={e=>find(e.target.value)} placeholder="Search by hotel name"/></label>
+      <label>Choose a hotel<select required name="chefId" className="mt-1 block w-full min-w-0 max-w-full rounded-lg border bg-background p-2">
+       <option value="">{hotels.isLoading?"Loading hotels…":"Select a verified hotel"}</option>
+       {available.filter(h=>h.name.toLowerCase().includes(search.trim().toLowerCase())).map(h=><option value={h.id} key={h.id}>{h.name}</option>)}</select></label>
+      {hotels.isError?<p role="alert">Could not load hotels. Close and try again.</p>:!hotels.isLoading&&!available.length?<p>No unlinked hotels found. <Link className="underline" href="/admin/chefs">Review hotels</Link></p>:<p className={hint}>Direct generates test business and phone IDs. You can review these in connection details.</p>}
+      <Button className={primary} disabled={busy||!available.length}>Connect hotel</Button></form>}
+     {dialog==="welcome"&&<form className="space-y-4" onSubmit={e=>{e.preventDefault();commit({action:"settings",enabled:d.settings.enabled,revision:d.settings.revision,welcome:new FormData(e.currentTarget).get("welcome")},"Default greeting saved.");}}>
+      <Input required name="welcome" aria-label="Default greeting" maxLength={400} defaultValue={d.settings.welcome}/><Button disabled={busy}>Save greeting</Button></form>}
+     {connection&&selected&&<HotelForm key={connection.id} hotel={connection} setup={selected} busy={busy} onSave={config=>commit({id:connection.id,version:selected.journey_revision,config},"Settings saved for "+connection.name+".")}/>}
+    </DialogContent>
+   </Dialog>
+  </>}
+ </div></AdminLayout>;
 }

@@ -43,6 +43,12 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const {catalog}=await import("./catalog");
   const ctx=await catalog(link.chef_id,cfg,digest(rt.key,scope+":"+v.version),v.id);
   const {session:s,reply}=await advance(previous,input,+e.occurred_at,ctx);
+  if(rt.checkout){
+    if(s.rev<v.cart_revision || !previous || s.state==="CANCELLED" || input.text?.trim().toLowerCase()==="restart")
+      s.rev=v.cart_revision+1;
+    if(reply && s.state==="READY_FOR_CHECKOUT" && previous?.state==="CHECKOUT_QUOTE" && s.quote)
+      await (await import("./checkout")).offer(db,rt,c,v.id,v.version,s,reply);
+  }
   await db.query(`UPDATE wa_conversations SET state='OPEN',journey_state=$2,sealed_session=$3,
     cart_units=$4,cart_revision=$5,cart_until=$6,last_problem=$7,quote_ref=$8,quote_until=$9,journey_revision=$10
     WHERE id=$1`,[v.id,s.state,seal(rt.key,scope,s),s.cart.reduce((n,l)=>n+l.quantity,0),
@@ -54,10 +60,10 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
 }
 
 export async function enqueue(db:PoolClient,rt:Runtime,c:string,v:string,version:number,config:number,
-  revision:number,correlation:string,reply:Reply,kind:"bot"|"staff"){
+  revision:number,correlation:string,reply:Reply,kind:"bot"|"staff"|"order",suffix=""){
   const {rows:[m]}=await db.query(`INSERT INTO wa_messages(connection_id,conversation_id,direction,kind,status,correlation)
     VALUES($1,$2,'out',$3,'queued',$4) RETURNING id`,[c,v,kind,correlation]);
-  const intent=kind+":"+v+":"+version;
+  const intent=kind+":"+v+":"+version+suffix;
   await db.query(`INSERT INTO wa_outbox(connection_id,conversation_id,message_id,intent_key,correlation,settings_revision,
     sealed_reply,reply_revision,journey_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [c,v,m.id,intent,correlation,revision,seal(rt.key,c+":"+intent,reply),version,config]);

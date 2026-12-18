@@ -2758,6 +2758,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         const allOrders = await storage.getAllOrders();
         const userOrders = allOrders.filter(order =>
+          (order.billingSnapshot as any)?.orderSource==="WHATSAPP" ? order.userId===userId :
           order.email === user.email || order.phone === user.email
         );
         res.json(userOrders);
@@ -2791,8 +2792,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { id } = req.params;
 
-      // Allow unauthenticated access for order tracking (users receive order ID after placing order)
       const order = await storage.getOrderById(id);
+      if ((order?.billingSnapshot as any)?.orderSource==="WHATSAPP") {
+        const token=req.get("Authorization");
+        const customer=token?.startsWith("Bearer ")?verifyUserToken(token.slice(7)):null;
+        if (!customer?.userId || customer.userId!==order?.userId) return res.sendStatus(404);
+        res.setHeader("Cache-Control","private, no-store");
+        return res.json({id:order.id,status:order.status,paymentStatus:order.paymentStatus,total:order.total,orderSource:"WHATSAPP"});
+      }
 
       if (!order) {
         res.status(404).json({ message: "Order not found" });
@@ -2820,6 +2827,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } | null = null;
 
       const order = await storage.getOrderById(id);
+      if ((order?.billingSnapshot as any)?.orderSource==="WHATSAPP") return res.sendStatus(404);
       if (order) {
         chefId = order.chefId || null;
         paymentNotificationDetails = {
@@ -2890,6 +2898,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
+      if ((order.billingSnapshot as any)?.orderSource==="WHATSAPP") {
+        const bearer=req.get("Authorization");
+        const customer=bearer?.startsWith("Bearer ")?verifyUserToken(bearer.slice(7)):null;
+        if (!customer?.userId || customer.userId!==order.userId) return res.sendStatus(403);
+      }
       console.log(`📋 Order found - Current Status: ${order.status}, Payment: ${order.paymentStatus}`);
 
       if (hybridManaged(order)) {

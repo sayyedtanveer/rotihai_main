@@ -89,3 +89,7 @@ The optional QA switch installation affects eligibility for new hybrid deliverie
 ## Direct P2 boundary
 
 Direct uses a server-only preview scope and omits the guest payment token and hash. It stops after review without creating an order, Cashfree session, payment link or reconciliation entry. Existing checkout callers omit the optional scope. A later payment phase requires separate approval.
+
+## Direct P3 non-live integration
+
+The authenticated checkout binds a UUID reference to one existing order. Reuse OrderGatewayCheckout, startGatewaySession, reconcileGatewayOrder, signed webhooks, payment_receipts and refund reservations. Only a server-verified receipt can settle payment. A Direct pending order cannot be manually promoted via the normal admin payment control. See [reconciliation](../rotihai-direct/P3_PAYMENT_RECONCILIATION.md). COD blocked by owner. The port 5432 restriction remains in effect and no sandbox or production request was sent. Direct-specific tests used controlled dependencies. End-to-end verification is outstanding.

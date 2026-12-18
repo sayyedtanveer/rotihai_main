@@ -28,3 +28,11 @@ Verified sender within one connection may see its linked channel orders only. Ma
 ## P2 mock journey
 
 Each active connection opts in separately. Existing kitchen hours and instant fulfillment govern availability. The menu is rebuilt on input. Only current stock can be selected. Quantity replaces a product and variant line. At most ten distinct lines, each with optional notes. Offers shown are indicative until shared billing applies quantity rules. Review requires a confirmed pin and structured address. Any changed or expired review requires another confirmation. Ready ends the preview. A claimed conversation pauses automation until explicit resume. Release keeps it paused.
+
+## P3 test order rules
+
+COD stays blocked by owner direction. A registered account alone does not authorize collection or kitchen release. A current authenticated account can claim a synthetic checkout via the expiring private capability. This does not link a WhatsApp number to account history. Require explicit bill, address and update consent. The server verifies cart, kitchen and variant again. Only an eligible online test method may create a pending order. A signed, matched success records payment through the standard ledger. Normal operational confirmation is still required before kitchen access. Cancellation, hybrid eligibility, payout and refunds stay with their existing authorities. No commercial or tax decision is implied.
+
+## Closure clarifications
+
+An inbound number and account determine the hotel. A/B selection is simulator-only. A gateway confirmation records paid funds. Confirm to Chef gates kitchen release. Unpaid, cancelled, foreign or refund-held rows may not enter the kitchen through manual status approval. Preserve order and payment as distinct statuses. P7 has no launch dependency.

@@ -74,12 +74,14 @@ const AdminRotiSettings = lazy(() => import("@/pages/admin/AdminRotiSettings"));
 
 // Add AdminSettings import (Pre-order lunch/dinner time configuration)
 const AdminSettings = lazy(() => import("@/pages/admin/AdminSettings"));
+const AdminDirect = lazy(() => import("@/components/admin/DirectSettings"));
 const AdminEnvironment = lazy(() => import("@/pages/admin/AdminEnvironment"));
 
 // Import AdminPromotionalBanners component
 const AdminPromotionalBanners = lazy(() => import("@/pages/admin/AdminPromotionalBanners"));
 
 // ✅ Simple Auth Guard for customer routes
+import DirectCheckout from "./pages/DirectCheckout";
 function OperationalDashboard({ role }: { role: "partner" | "delivery" }) {
   const token = localStorage.getItem(role+"Token");
   const profile = useQuery({
@@ -129,6 +131,7 @@ function VerifiedAdminRoute({ path, audit = false, children }: { path:string; au
   if (session.isError) return <main className="space-y-3 p-6"><h1 className="text-xl font-semibold">Admin access unavailable</h1>
     <button type="button" className="rounded border px-3 py-2" onClick={() => void session.refetch()}>Retry</button></main>;
   const { role, managed, permissions = [] } = session.data;
+  if (path === "/admin/direct" && (managed || role !== "super_admin")) return <Redirect to="/admin/dashboard" />;
   if (path === "/admin/settings/environment" && role !== "super_admin") return <Redirect to="/admin/dashboard" />;
   const capability = screenCapability(path);
   const allowed = role === "super_admin" || (managed ?
@@ -155,6 +158,7 @@ function Router() {
   return (
     <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>}>
     <Switch>
+      <Route path="/direct/checkout" component={DirectCheckout}/>
       {/* ---------- ADMINROUTES ---------- */}
       {(registrationOptions.business ||
         (import.meta.env.DEV && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname))) &&
@@ -197,6 +201,7 @@ function Router() {
       <Route path="/admin/settings/access-management/:section?/:id?">{params =>
         <VerifiedAdminRoute path="/admin/settings/access-management" audit={params.section === "audit" && !params.id}><AdminManagement section={params.section} id={params.id}/></VerifiedAdminRoute>}
       </Route>
+      <Route path="/admin/direct"><VerifiedAdminRoute path="/admin/direct"><AdminDirect /></VerifiedAdminRoute></Route>
       <Route path="/admin/settings/environment"><VerifiedAdminRoute path="/admin/settings/environment"><AdminEnvironment /></VerifiedAdminRoute></Route>
       <Route path="/admin/settings"><VerifiedAdminRoute path="/admin/settings"><AdminSettings /></VerifiedAdminRoute></Route>
 

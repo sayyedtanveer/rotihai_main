@@ -67,3 +67,22 @@ P1 signed webhook and tenant resolution remain authoritative. Accept test sender
 * POST /api/partner/whatsapp/journeys/:id/handoff takes {version,action,text?}. Use the session version. Actions are claim, reply (requires 1–900 characters), release and resume.
 * Mutations use a fresh UUID Idempotency-Key for audit uniqueness. Success 200. Invalid input 400, scope denial 403 or missing row 404, stale or blocked transition 409, unavailable storage 503. Refresh before retry. P2 routes require the installed schema at startup.
 * Checkout uses issueQuote internally. No new public quote, address, customer or order endpoint.
+
+## P3 authenticated Direct checkout
+
+POST /api/direct/checkout uses existing verified customer bearer auth, a matching current account phone, strict JSON, no-store and rate limiting. Off by default. Mock-only Direct test hotel IDs must begin RH-DIRECT-TEST-. The route requires the P3 schema and payment tables. DIRECT_LOCAL_CHECKOUT opts in to local review. DIRECT_QA_SANDBOX_CHECKOUT is a separate, unactivated future flag requiring verified hosted scope and the approved sandbox. No deployment or hosted testing authorized.
+
+|Action|Input besides action|Response|
+|---|---|---|
+|review|token from /direct/checkout URL fragment|hotel, address, quote lines, savings, bill in paise, changed, expiry, eligible methods, opaque review proof|
+|confirm|token, review, integer amount in paise, method online, addressConfirmed and updates both true|UUID reference. Repeat by the same owner returns the original reference.|
+|track|reference|Owner-only order ID, status, payment, amount, mode and expiry. No address or rider contact.|
+|pay|reference|Reconcile first, then open or reuse an eligible test session. The web component uses existing authenticated gateway endpoints.|
+
+400 invalid body, 401 login required, 404 unavailable or foreign reference, 409 re-review or method disabled, 503 uncertain result. Check the existing reference before retry. Never send a customer-selected order ID as identity proof. Webhook remains POST /api/payments/gateway/webhook with the existing signature and receipt checks. No public Direct refund endpoint.
+
+## P3 local-only verification
+
+POST /api/admin/whatsapp/simulator requires Super Admin, loopback origin, JSON, active attested profile and an A/B selection. Start verifies synthetic OTP. Subsequent actions require the returned session identifier. Supported operations include text, choice, pin, review, consent-bound confirm, pay, failed, success and track. The server retains OTP credentials, checkout capabilities and provider secrets. One active test session per hotel.
+
+POST /api/direct/local-payments/refund uses Super Admin, order ID, stable UUID refund ID and positive amountPaise. Only a run-bound paid order can reserve funds. POST /api/direct/local-payments/webhook verifies the raw signature and timestamp before processing mock payment or refund status. PATCH /api/admin/orders/:orderId/payment confirms a paid, pending, receipt-matched order with no held refund. Mismatched evidence returns a conflict. Production never enables this mock profile.

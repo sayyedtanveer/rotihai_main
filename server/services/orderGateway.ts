@@ -77,8 +77,9 @@ async function findAttempt(orderId: string) {
   return result.rows[0] as unknown as Attempt | undefined;
 }
 
-export async function startGatewaySession(order: SavedOrder) {
-  const config = gatewayConfig();
+import type {Runtime} from "../direct/store";
+export async function startGatewaySession(order: SavedOrder, local?:Runtime) {
+  const config = local ? await (await import("../direct/localVerification")).localOperation(local,order.id) : gatewayConfig();
   const amountPaise = savedAmount(order);
   if (order.paymentStatus === "paid" || order.paymentStatus === "confirmed") return { provider: config.mode, state: "confirmed" };
   payable(order);
@@ -150,8 +151,8 @@ async function refundSummary(orderId: string, amountPaise: number) {
     refundPendingPaise > 0 ? "refund_pending" : refundedPaise > 0 ? "partially_refunded" : undefined };
 }
 
-export async function reconcileGatewayOrder(order: SavedOrder) {
-  const config = gatewayConfig();
+export async function reconcileGatewayOrder(order: SavedOrder, local?:Runtime) {
+  const config = local ? await (await import("../direct/localVerification")).localOperation(local,order.id) : gatewayConfig();
   const attempt = await findAttempt(order.id);
   const receipt = await orderPaymentReply(order.id);
   const closed = ["cancelled","rejected"].includes(order.status) ? "cancelled" :
@@ -234,8 +235,8 @@ async function updateGatewayRefund(mode: Attempt["provider"], value: any) {
       AND state NOT IN ('success','failed')`);
 }
 
-export async function requestGatewayRefund(orderId: string, refundId: string, amountPaise: number) {
-  const config = gatewayConfig();
+export async function requestGatewayRefund(orderId: string, refundId: string, amountPaise: number, local?:Runtime) {
+  const config = local ? await (await import("../direct/localVerification")).localOperation(local,orderId) : gatewayConfig();
   if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(refundId) || !Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
     throw new GatewayError(400, "Provide a refund request UUID and a positive whole-paise amount.");
   }

@@ -41,3 +41,26 @@ P1 mock foundation accepted with documented limits. Owner authorized its Git che
 ## P2 decisions pending acceptance
 
 Use a scoped synthetic guest until verified account linking exists. Defer saved account addresses, repeat orders and customer benefits. Require a shared location and explicit review instead of guessing coordinates. Use one encrypted cart per live conversation because the browser cart cannot carry durable server authority. Confirm ten-line cap, idle timeout, support text retention, key rotation and eligibility for scheduled menus before broader use. Keep live transport disabled.
+
+## P3 decisions
+
+* Owner explicitly directed COD blocked pending policy during P3. Do not offer it until hotel/customer eligibility, amount caps, collection, release, cancellation and settlement are approved.
+* D06 and D07 remain open for merchant of record, payee, settlement, commission, technology fee, gateway fees, GST classification, refund liability, late funds and delivery payout. No live functionality is authorized.
+* Current local profile and gateway test database requirements conflict. Preserve both protections and require approval of a compatible test profile before actual online acceptance. No credential or hosted environment changes.
+* P2 native Customer App UI remains pending despite successful pricing contract verification. Account saved addresses and repeat orders remain deferred. The P3 checkout claim conveys no persistent identity linking.
+
+## P3 remediation gate
+
+Owner reconfirmed COD deferred. No policy, limit or receivable introduced. Pending decisions are approval to implement the proposed same-DB synthetic-only profile with sender/account binding, owner migration confirmation and a separate Partner sound decision. No fallback instance, audio change or policy relaxation approved.
+
+## Scope amendment
+
+The owner approved a local-only synthetic payment profile and authorized the earlier local 05a/06 checks. The current decision defers WA-25 and every P7 deliverable. No AI acceptance or availability dependency applies to P6 launch assessment. COD, saved addresses and repeat orders remain separately blocked.
+
+## Local isolation and operator decision
+
+Owner approved leaving an additional local mapping untouched while exercising only A/B. Selection uses connection and run-specific sender before claiming queue work. The owner authorized a temporary test Super Admin, but the existing singleton trigger rejected creation. A narrower temporary Manager performed permitted release checks through normal login, then was disabled. Only the existing Super Admin initiated the synthetic refund. No database protection was removed.
+
+## P3 owner decision
+
+Owner accepted P3 with the recorded verification limitations and authorized checkpoint publication followed by P4 on a separate branch after remote SHA verification. This supersedes prior pending gate decisions. Outstanding device and provider checks remain open. COD stays blocked. P7 remains on hold.

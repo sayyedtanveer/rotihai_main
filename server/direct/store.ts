@@ -16,7 +16,7 @@ export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   } catch(error){await db.query("ROLLBACK");throw error;}
   finally{db.release();}
 }
-export type Runtime={journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+export type Runtime={verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
 const gate=`FROM wa_connections c JOIN wa_settings s USING(environment)
  JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
  AND h.is_active AND h.is_verified AND c.provider='mock'
@@ -28,6 +28,7 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
       const {rows:[c]}=await db.query("SELECT c.id "+gate+
         " AND business_account_id=$2 AND phone_number_id=$3 FOR SHARE OF c,s,h",[rt.env,e.account,e.phone]);
       if(!c || !rt.allowed()) continue;
+      if(rt.verification&&!rt.verification.fixtures.some(f=>f.connection===c.id&&f.sender===e.sender))continue;
       const message=digest(rt.key,c.id+":"+e.message);
       const sender=digest(rt.key,c.id+":"+e.sender);
       const key=(statuses.includes(e.kind)?e.kind:"incoming")+":"+message;
@@ -78,13 +79,18 @@ async function apply(db:PoolClient,e:Inbox,revision:number){
   await db.query("UPDATE wa_conversations SET state='OPEN' WHERE id=$1",[v.id]);
 }
 
+// Scope claims before locking. A new run cannot decrypt a previous run's messages.
+export function workerSubjects(rt:Runtime){
+  return rt.verification?.fixtures.map(f=>f.connection+":"+digest(rt.key,f.connection+":"+f.sender))??null;
+}
 export async function consume(rt:Runtime){
   return transaction(rt.pool,async db=>{
     const {rows:[e]}=await db.query<Inbox>(`SELECT i.* FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id
       WHERE c.environment=$1 AND i.state='pending' AND i.next_attempt_at<=now()
+      AND ($2::text[] IS NULL OR i.connection_id::text||':'||i.sender_key=ANY($2))
       AND NOT EXISTS(SELECT 1 FROM wa_inbox_events p WHERE p.connection_id=i.connection_id
         AND p.sender_key=i.sender_key AND p.state='pending' AND p.id<i.id)
-      ORDER BY i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env]);
+      ORDER BY i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
     if(!e) return false;
     await db.query("SAVEPOINT effect");
     try {
@@ -116,11 +122,12 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
       FROM wa_outbox o JOIN wa_conversations v ON (v.connection_id,v.id)=(o.connection_id,o.conversation_id)
       JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1
       AND o.state='pending' AND o.next_attempt_at<=now()
-      ORDER BY o.next_attempt_at LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED`,[rt.env]);
+      AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
+      ORDER BY o.next_attempt_at LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
     if(!o) return;
     const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id "+gate+
       " AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,o.connection_id]);
-    if(!current || !rt.allowed() || current.revision!==o.settings_revision ||
+    if((!rt.checkout && o.intent_key?.startsWith("order:")) || !current || !rt.allowed() || current.revision!==o.settings_revision ||
        (rt.journey && !o.sealed_reply && (await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_config IS NOT NULL",[o.connection_id])).rowCount) ||
        (o.sealed_reply && ((o.intent_key.startsWith('bot:') && ((o.cart_until && +o.cart_until<=Date.now()) || (o.quote_until && +o.quote_until<=Date.now()))) || o.reply_revision!==o.session_version || !rt.journey ||
         !(await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_revision=$2 AND journey_config IS NOT NULL",
@@ -165,10 +172,13 @@ export function startWorker(rt:Runtime){
         await transaction(rt.pool,async db=>{
           const check=await db.query("UPDATE wa_settings SET heartbeat=now() WHERE environment=$1",[rt.env]);
           if(!check.rowCount) throw Error();
+          // Retention and stale-lease recovery span hotels and belong to the normal worker.
+          if(rt.verification)return;
           await db.query(`WITH stale AS (UPDATE wa_outbox SET state='uncertain',error_code='lease'
             WHERE state='sending' AND lease_until<now() RETURNING message_id)
             UPDATE wa_messages SET status='uncertain' WHERE id IN(SELECT message_id FROM stale)`);
           await db.query("UPDATE wa_conversations SET state='EXPIRED' WHERE state<>'EXPIRED' AND expires_at<=now()");
+          if(rt.checkoutSchema)await db.query("DELETE FROM wa_checkouts WHERE order_id IS NULL AND expires_at<now()-interval '1 day'");
           if(rt.journey){
             await db.query(`UPDATE wa_conversations SET sealed_session=NULL,cart_units=0,quote_ref=NULL,quote_until=NULL,
               journey_state='SESSION_EXPIRED',assigned_partner=NULL WHERE sealed_session IS NOT NULL
@@ -180,8 +190,13 @@ export function startWorker(rt:Runtime){
           await db.query(`DELETE FROM wa_messages m WHERE created_at<now()-interval '8 days'
             AND NOT EXISTS(SELECT 1 FROM wa_outbox o WHERE o.message_id=m.id)`);
           await db.query(`DELETE FROM wa_conversations v WHERE expires_at<now()-interval '8 days'
+            ${rt.checkoutSchema?"AND NOT EXISTS(SELECT 1 FROM wa_checkouts w WHERE w.conversation_id=v.id)":""}
             AND NOT EXISTS(SELECT 1 FROM wa_messages m WHERE m.conversation_id=v.id)`);
         });
+      }
+      if(rt.checkout){
+        try{await (await import("./checkout")).projectNotice(rt);}
+        catch{console.warn(JSON.stringify({component:"direct",state:"notice_unavailable"}));}
       }
       for(let i=0;i<20;i++){
         const inbound=await consume(rt);

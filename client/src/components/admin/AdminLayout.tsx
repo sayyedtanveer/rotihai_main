@@ -30,7 +30,7 @@ import {
   Megaphone, // Import Megaphone icon
   Clock,
   Eye, // Import Eye icon for visitor analytics
-  MessageSquare, // Import MessageSquare icon for SMS settings
+  MessageSquare, MessageCircle,
   TrendingUp, // PHASE 4: Chef Performance icon
   CalendarClock, // Pre-order Settings icon
 } from "lucide-react";
@@ -116,6 +116,8 @@ export function AdminLayout({ children }: AdminLayoutProps) {
       title: "Orders & Payments",
       items: [
         { name: "Orders", href: "/admin/orders", icon: ShoppingBag },
+        ...(adminUser?.role === "super_admin" && !adminUser.managed
+          ? [{name:"RotiHai Direct", href:"/admin/direct", icon:MessageCircle}] : []),
         { name: "Payments", href: "/admin/payments", icon: CreditCard },
         { name: "Pending Checkouts", href: "/admin/pending-checkouts", icon: Clock },
         { name: "Subscriptions", href: "/admin/subscriptions", icon: Calendar },

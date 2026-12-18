@@ -50,3 +50,7 @@ Reuse existing business services and preserve backward compatibility for web and
 After every phase update docs/rotihai-direct/PHASE_STATUS.md and docs/rotihai-direct/REQUIREMENT_TRACEABILITY_MATRIX.md. Identify blockers, incomplete requirements, baseline differences and unverified claims. Stop with a GO/NO-GO recommendation. Never infer approval from a prior gate.
 
 Base Direct work on the latest reviewed qa revision in an isolated branch. Keep backend-modernization separate for DDD and SOLID refactoring. Do not merge architecture changes into QA or route Direct work through backend-modernization without separate owner approval.
+
+## Direct scope amendment • P3 through P6
+
+Before any Direct work read [the remaining plan](docs/rotihai-direct/MASTER_REMAINING_IMPLEMENTATION_PLAN.md) and the phase tracker alongside the BRD and evidence. The later owner decision suspends the P7 step in the historical sequence. Keep all gates. Use deterministic menus, interactive choices and approved rules only. Do not introduce AI or transcription functionality, providers, keys, dependencies or infrastructure. Preserve P7 in the BRD, exclude it from launch gates, assess non-AI readiness after P6 and stop. Resume P7 only with explicit future approval.
