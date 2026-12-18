@@ -200,3 +200,5 @@ Local P4 accepted with documented limitations. Owner authorized P4 feature branc
 |WA-22|Coexistence and signup checklist only.|Partner eligibility and separate authorization|
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+WA-04–16, WA-20, WA-23 · QA rehearsal uses synthetic onboarding evidence, signed loopback chat, mock gateway and hybrid delivery reconciliation. tests/direct-qa-mock.test.ts covers scope, authentication and zero outstanding balances. Does not grant operational acceptance.

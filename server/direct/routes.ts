@@ -163,6 +163,25 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
     if(!user?.adminId || user.managed || user.role!=="super_admin") return res.sendStatus(403);
     next();
   };
+  if(rt.env==="qa" && !rt.pilot && !rt.verification){
+    let running=false;
+    app.post(admin+"/qa-rehearsal",rate,guard,secure,limiter(4),async(req,res)=>{
+      if(!req.is("application/json") || !z.object({scenario:z.literal("hotel-a")}).strict().safeParse(req.body).success)
+        return res.sendStatus(400);
+      if(!rt.allowed())return res.sendStatus(403);
+      if(running)return res.sendStatus(409);
+      running=true;
+      try{
+        const {fixtureHotel,simulate,mockScope}=await import("./qaMock");
+        const fixture=await fixtureHotel(rt);
+        const result=await simulate(fixture,installWebhook,()=>mockScope(rt));
+        await fixtureHotel(rt);
+        console.info(JSON.stringify({component:"direct-qa-rehearsal",run:result.orderId,status:result.status}));
+        res.json(result);
+      }catch{res.status(503).json({message:"Check QA test mode, worker and Hotel A draft."});}
+      finally{running=false;}
+    });
+  }
   if(rt.journey)operations(app,rt,[rate,guard,secure],[rate,partnerGuard]);
   if(rt.pilot)app.post(admin+"/provider-health",rate,guard,secure,async(req,res)=>{
     const id=uuid.safeParse(req.body?.connection);

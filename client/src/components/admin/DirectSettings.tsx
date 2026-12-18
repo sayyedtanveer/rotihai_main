@@ -98,6 +98,11 @@ export default function AdminDirect(){
   onSuccess:()=>{report("Mock refund requested. Check the order row for the latest result.");refresh();},
   onError:()=>{fail("Refund not verified. Refresh and check the receipt and reserved amount.");refresh();}
  });
+ const rehearsal=useMutation({
+  mutationFn:async()=>(await api.post<{orderId:string;checks:number;inbound:number;replies:number;amount:number;hotel:number;rider:number;status:string;trace:string[]}>(
+    path+"/qa-rehearsal",{scenario:"hotel-a"},{timeout:30000})).data,
+  retry:false
+ });
  const health=useMutation({
   mutationFn:async(connection:string)=>(await api.post<{state:string}>(path+"/provider-health",{connection})).data,
   onSuccess:({state})=>report(state==="reachable"?"Meta can read this phone ID. Verify delivery separately.":state==="disabled"?"Health checks are disabled in QA.":"Meta could not verify this number. Check the credential and access."),
@@ -137,6 +142,32 @@ export default function AdminDirect(){
   </header>
   {query.isLoading&&<p role="status">Checking hotel connections…</p>}
   {query.isError&&<div role="alert" className={card+" p-5"}>Direct is unavailable. Check the Direct service and Super Admin access. <Button variant="outline" onClick={refresh}>Try again</Button></div>}
+  {d?.environment==="qa"&&d.provider==="mock"&&<section className={card+" p-5 space-y-3"} aria-label="QA mock order">
+   <div className="flex flex-wrap items-center justify-between gap-3">
+    <div><h2 className="font-semibold text-base">Direct QA Test Hotel A · Mock order</h2>
+    <p className={hint}>Test onboarding, chat, payment, delivery and settlement with two sample thalis.</p></div>
+    <Button className={primary} disabled={!online||rehearsal.isPending} onClick={()=>rehearsal.mutate()}>
+     {rehearsal.isPending?"Running mock order…":rehearsal.data?"Run another mock order":"Run mock order"}
+    </Button>
+   </div>
+   <p className={hint}>QA simulation only. The hotel stays in draft. No real messages, payment, order records or payouts.</p>
+   {!online&&<p>Enable test mode and wait for the worker to come online.</p>}
+   {rehearsal.isError&&<p role="alert">Run unavailable. Check test mode, Hotel A draft and Partner link. Wait a minute before retrying.</p>}
+   {rehearsal.data&&<div role="status" className="rounded-xl bg-emerald-50 p-4 text-emerald-950">
+     <strong>Mock settlement complete</strong>
+     <ol className="list-decimal pl-5 space-y-1 mt-2">
+      <li>Hotel and Partner matched · {rehearsal.data.checks} onboarding requirements simulated</li>
+      <li>Signed chat · {rehearsal.data.inbound} inbound · {rehearsal.data.replies} mock replies including delivery</li>
+      <li>Mock payment received · ₹{rehearsal.data.amount/100}</li>
+      <li>Kitchen accepted · Rider picked up and delivered</li>
+      <li>Hotel ₹{rehearsal.data.hotel/100} · Rider ₹{rehearsal.data.rider/100} · Outstanding ₹0</li>
+     </ol>
+     <details className="mt-2"><summary className="cursor-pointer">Show test steps</summary>
+      <p className="break-all">{rehearsal.data.orderId}</p>
+      <p className="break-words">{rehearsal.data.trace.map(s=>s.replaceAll("_"," ").toLowerCase()).join(" → ")}</p>
+     </details>
+   </div>}
+  </section>}
   {!dialog&&issue}
   {feedback&&<p role="status" className="rounded-xl bg-emerald-100 p-3 text-emerald-950">{feedback}</p>}
   {d&&<>

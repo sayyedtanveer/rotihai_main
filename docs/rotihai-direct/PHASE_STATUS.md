@@ -85,3 +85,7 @@ P5 development on codex/rotihai-direct-p5. Local tests 121 passed, one opt-in DB
 ## P5 QA mock correction
 
 Local checks on isolated P5 base 2987dd6 passed including a signed loopback webhook and mock delivery with live notifications disabled. The linked PostgreSQL rollback run reached a single ₹259 payment and ₹160 hotel settlement. Hosted activation and hosted hotel E2E require separate evidence. No P6 code or schema included.
+
+## Isolated QA rehearsal
+
+P5-based QA only. Run from Direct with the Hotel A draft. Signed mock handler, two-thali checkout, duplicate receipt rejection and both settlement balances covered. Evidence is a simulation. Actual onboarding approval, external messaging, approved gateway and database settlement require separate verification. P6 excluded.
