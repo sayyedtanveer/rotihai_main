@@ -41,3 +41,23 @@ export function readTestSession(token:string, env=process.env) {
       qaTest:true as const, phoneVerified:true as const, referralSignup:true as const};
   } catch { return null; }
 }
+
+// A QA return pass can only be exchanged for a new test session. It is never
+// accepted by verifyToken, by the OTP endpoints or outside this release window.
+const returnAudience = "rotihai-qa-return";
+export function issueReturnPass(user:{id:string;phone:string},env=process.env) {
+  const until=testWindow(env);
+  if(!until || !/^699\d{7}$/.test(user.phone))throw Error("Test profile unavailable");
+  return "qar."+jwt.sign({userId:user.id,phone:user.phone,exp:Math.floor(until/1000)},
+    testKey(env),{algorithm:"HS256",audience:returnAudience});
+}
+
+export function readReturnPass(pass:string,env=process.env) {
+  if(!pass.startsWith("qar.") || !testWindow(env))return null;
+  try {
+    const claims=jwt.verify(pass.slice(4),testKey(env),{algorithms:["HS256"],audience:returnAudience});
+    if(typeof claims==="string" || !claims.exp || typeof claims.userId!=="string" ||
+      !claims.userId || !/^699\d{7}$/.test(claims.phone)) return null;
+    return {userId:claims.userId as string,phone:claims.phone as string};
+  } catch {return null;}
+}
