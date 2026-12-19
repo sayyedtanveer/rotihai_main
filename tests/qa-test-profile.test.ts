@@ -36,3 +36,18 @@ test("synthetic customer sessions require the exact hosted QA target and a curre
   }
   assert.equal(verifyToken(token),null);
 });
+
+import {issueReturnPass,readReturnPass} from "../server/qaTestProfile";
+test("QA return proof is bound to the synthetic owner, purpose, signing key and release",()=>{
+  const pass=issueReturnPass(user,env);
+  assert.deepEqual(readReturnPass(pass,env),{userId:user.id,phone:user.phone});
+  assert.equal(readTestSession(pass,env),null);
+  assert.equal(readTestSession("qat."+pass.slice(4),env),null);
+  assert.equal(readReturnPass("qar."+issueTestSession(user,env).slice(4),env),null);
+  assert.equal(readReturnPass(pass+"broken",env),null);
+  assert.equal(readReturnPass(pass,{...env,RENDER_GIT_BRANCH:"main"}),null);
+  assert.equal(readReturnPass(pass,{...env,WHATSAPP_CUSTOMER_OTP_ENABLED:"true"}),null);
+  assert.equal(readReturnPass(pass,{...env,QA_ANDROID_BUILDS:"{}"}),null);
+  assert.equal(readReturnPass(pass,{...env,JWT_SECRET:randomBytes(32).toString("hex")}),null);
+  assert.equal(verifyToken(pass),null);
+});
