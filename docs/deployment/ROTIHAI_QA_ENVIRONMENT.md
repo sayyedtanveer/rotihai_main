@@ -208,3 +208,5 @@ Verification against the built site used synthetic credentials at 360 and 1280 p
 ## Direct India QA billing
 
 Use existing Direct 11 and 12 and restart the QA backend for route discovery. No additional schema changes. Enable the default explicitly in QA Admin. Build Partner using the qa profile. Keep billing in simulation and use test data only.
+
+See [engineering governance](../engineering-governance/09-qa-environment.md) and the [release hold](../engineering-governance/12-production-release-process.md).
