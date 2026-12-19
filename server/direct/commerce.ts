@@ -7,6 +7,7 @@ import { digest } from "./protocol";
 import { configSchema } from "./journey";
 import { options, completion, challenge, verifyAssets } from "./signup";
 import { statement, statementReview, month, plan } from "./meter";
+import { assignDefault, defaultState } from "./defaultPlan";
 
 const hour = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const prefs = z
@@ -26,6 +27,8 @@ const prefs = z
   })
   .strict();
 const command = z.discriminatedUnion("action", [
+  z.object({action:z.literal("meta"),period:z.string().regex(/^20\d\d-(0[1-9]|1[012])$/),
+    paise:z.number().int().min(0).max(100000000),reference:z.string().regex(/^[A-Za-z0-9_.-]{5,80}$/)}).strict(),
   z.object({ action: z.literal("begin"), authorization: z.literal(true) }).strict(),
   z.object({ action: z.literal("finish"), proof: completion }).strict(),
   z
@@ -48,6 +51,29 @@ const command = z.discriminatedUnion("action", [
     .strict(),
 ]);
 export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], partners: RequestHandler[]) {
+  app.post("/api/admin/whatsapp/commerce/default", ...admins, async(req,res)=>{
+    const actor=(req as AuthenticatedAdminRequest).admin?.adminId;
+    if(!actor||!rt.allowed())return res.sendStatus(403);
+    const input=z.object({enabled:z.boolean(),revision:z.string().uuid().nullable()}).strict().safeParse(req.body);
+    const key=z.string().uuid().safeParse(req.get("Idempotency-Key"));
+    if(!input.success||!key.success)return res.sendStatus(400);
+    try {
+      const status=await transaction(rt.pool,async db=>{
+        const lock=await db.query("SELECT 1 FROM wa_settings WHERE environment=$1 FOR UPDATE",[rt.env]);
+        if(!lock.rowCount)return 503;
+        const current=await defaultState(db,rt.env);
+        const hash=digest(rt.key,JSON.stringify(input.data));
+        const prior=(await db.query("SELECT request_hash,actor FROM wa_audit WHERE correlation=$1",[key.data])).rows[0];
+        if(prior)return prior.actor===actor && prior.request_hash===hash ? 200 : 409;
+        if(current.revision!==input.data.revision)return 409;
+        await db.query(`INSERT INTO wa_audit(actor,action,correlation,before_state,after_state,request_hash)
+          VALUES($1,$2,$3,$4,$5,$6)`,[actor,"direct_default_india_"+rt.env,key.data,
+          current.enabled?"india_v1":"off",input.data.enabled?"india_v1":"off",hash]);
+        return 200;
+      });
+      return res.sendStatus(status);
+    }catch{return res.sendStatus(503)}
+  });
   for (const staff of [true, false]) {
     const root = "/api/" + (staff ? "partner" : "admin") + "/whatsapp/commerce";
     const guards = staff ? partners : admins;
@@ -80,7 +106,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
         const input = write ? parsed.data : undefined;
         if (
           input &&
-          (staff ? ["plan", "entry"].includes(input.action) : ["begin", "finish"].includes(input.action))
+          (staff ? ["plan", "entry","meta"].includes(input.action) : ["begin", "finish"].includes(input.action))
         )
           return res.sendStatus(403);
         try {
@@ -137,6 +163,10 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   ? "https://wa.me/" + number + "?text=" + encodeURIComponent(c.preferences.greeting ?? "Hi")
                   : null;
                 hotels.push({
+                  invoices:(await db.query(`SELECT id,created_at,snapshot->'total' AS total,
+                    snapshot->'fees' AS fees,snapshot->'supplyDay' AS day FROM wa_invoice_previews
+                    WHERE connection_id=$1 AND snapshot->>'period'=$2 AND snapshot->>'mode'='simulation'
+                    ORDER BY created_at DESC LIMIT 10`,[c.id,period])).rows,
                   id: c.id,
                   name: c.name,
                   status: c.status,
@@ -153,7 +183,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   review: await statementReview(db,c.id,period),
                 });
               }
-              return { hotels, next: data.rows.length > 20 ? hotels.at(-1)?.id : null, period };
+              return { hotels, next: data.rows.length > 20 ? hotels.at(-1)?.id : null, period,
+                defaultPlan:staff?undefined:await defaultState(db,rt.env) };
             }
             const c = data.rows[0];
             if (!c || !input || c.status === "revoked") return 404;
@@ -227,6 +258,14 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                 await update(
                   "UPDATE wa_commerce_profiles SET verified_number=NULL,nonce=NULL,nonce_actor=NULL,nonce_until=NULL,validated_at=NULL,expires_at=NULL WHERE connection_id=$1",
                 );
+            } else if(input.action==="meta"){
+              if(input.period>=month())return 409;
+              const bill=await statement(db,c.id,input.period);
+              if(!bill.messaging.pending)return 409;
+              const proof=digest(rt.key,input.reference.trim().toUpperCase());
+              if((await update("SELECT 1 FROM wa_usage WHERE connection_id=$1 AND kind='meta_actual' AND category=$2",[proof])).rowCount)return 409;
+              await update(`INSERT INTO wa_usage(connection_id,kind,source,category,amount_paise,occurred_at)
+                VALUES($1,'meta_actual',$2,$3,$4,$5)`,[input.period,proof,input.paise,input.period+"-01T00:00:00Z"]);
             } else if (input.action === "plan") {
               if (
                 input.terms.effective < month() ||
@@ -309,6 +348,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
               ],
             );
             if (!insert.rowCount) return 409;
+            await assignDefault(db,rt.env,id,p.partnerId);
             await db.query(
               "INSERT INTO wa_audit(connection_id,actor,action,correlation,request_hash) VALUES($1,$2,'commerce_enroll',$3,$4)",
               [id, p.partnerId, rid, digest(rt.key, p.chefId + ":" + id)],

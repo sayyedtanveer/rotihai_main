@@ -1,4 +1,5 @@
 import {commerce} from "./commerce";
+import {assignDefault} from "./defaultPlan";
 import {operations} from "./operations";
 import express,{type Express,type RequestHandler} from "express";
 import {randomUUID} from "node:crypto";
@@ -152,6 +153,8 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
       before="dead:"+input.id;
       after="pending";
     }
+    if(rt.commerce && id && (input.action==="register" || input.action==="pilot"))
+      await assignDefault(db,rt.env,id,actor);
     await db.query(`INSERT INTO wa_audit(actor,connection_id,action,correlation,before_state,after_state,request_hash)
       VALUES($1,$2,$3,$4,$5,$6,$7)`,[actor,id,input.action,request,before,after,fingerprint]);
     return 200;

@@ -228,3 +228,7 @@ P6.1–2 follow-up and owner-requested WhatsApp customer OTP. See META_WHATSAPP_
 |WA-17/25|No identity history or AI changes|Scope review|Deferred by owner.|
 
 QA promotion · WA-06, WA-04–16, WA-20, WA-23–24. The existing guarded Hotel A rehearsal exercises signed conversation, payment and settlement plus the shared WhatsApp challenge proof and sample fee estimator. See tests/direct-qa-mock.test.ts. Require rejection of incorrect code and recipient, no credentials in output and zero outstanding balances. No persistent account, receipt, usage or ledger entries. Device receipt and authenticated persistent billing require separate evidence.
+
+## Direct India QA billing
+
+WA-24 and WA-20 | Direct India default and Partner Earnings | Existing Commerce 11 and 12, defaultPlan, meter and DirectBill | Verify new hotels receive a version, one completed order plus 115 paise totals ₹6.15 and another hotel cannot read the invoice. See tests/direct-p4-linked.cjs. Native acceptance pending.

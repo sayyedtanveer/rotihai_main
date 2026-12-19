@@ -101,18 +101,23 @@ async function main() {
     client = await pool.connect();
     await q("BEGIN ISOLATION LEVEL SERIALIZABLE");
   }
+  let originalUsage=null;
   try {
     if(commerceTest){
       // Rehearse the DDL in the rollback-only transaction. Never execute transaction control from the file.
-      assert.equal((await q("select to_regclass('public.wa_usage') t"))[0].t,null);
+      originalUsage=(await q("select to_regclass('public.wa_usage')::oid t"))[0].t;
+      if(originalUsage===null){
       const ddl=fs.readFileSync("migrations/rotihai-direct/11_commerce.sql","utf8").trim();
       assert(ddl.endsWith("COMMIT;"));
       const body=ddl.slice(ddl.indexOf("BEGIN;")+6,-7);
       assert(!/\b(commit|rollback|end transaction)\b/i.test(body));
       await client.query(body);
+      }
       const checks=await client.query(fs.readFileSync("migrations/rotihai-direct/12_verify_commerce.sql","utf8"));
       assert.equal(checks[0].rows.filter(r=>r.relrowsecurity).length,5);
       assert.equal(checks[1].rowCount,5);
+      assert(checks[1].rows.every(t=>t.tgenabled==="O"));
+      assert.equal(Number(checks[2].rows[0].invalid),0);
     }
     for (const h of ["A", "B"]) {
       const j = h.toLowerCase(),
@@ -898,6 +903,31 @@ async function main() {
       assert.equal(preview.total,1125);assert.equal(preview.fees.outstanding,0);
       assert.equal(preview.mode,"simulation");
       log("P6 INVOICE",preview.total,preview.lines.length);
+      assert.equal((await summary()).invoices[0].total,1125);
+      assert.equal((await dashboard(partnerToken(fixtures[1]))).hotels[0].invoices.length,0);
+      const defaults=(await dashboard(admin6,ap)).defaultPlan;
+      const enable={enabled:true,revision:defaults.revision};
+      const toggleKey=uid();
+      await request(admin6,ap+"/default",enable,"POST",200,toggleKey);
+      await request(admin6,ap+"/default",enable,"POST",200,toggleKey);
+      await request(admin6,ap+"/default",enable,"POST",409);
+      assert.equal((await dashboard(admin6,ap)).defaultPlan.enabled,true);
+      assert.equal((await summary()).statement.fees.total,1125);
+      await q("SAVEPOINT meta_statement");
+      const closed="2020-01";
+      const india=load("server/direct/defaultPlan").directIndia(closed);
+      await q("insert into wa_plan_versions(connection_id,terms,effective_at,actor) values($1,$2,'2020-01-01T00:00Z','fixture')",[cid,india]);
+      await q("insert into wa_usage(connection_id,kind,source,occurred_at) values($1,'completed','qa-completion','2020-01-02T00:00Z'),($1,'out','qa-message','2020-01-02T00:00Z')",[cid]);
+      const checkBill=async()=>(await dashboard(pToken,pp+"?period="+closed)).hotels[0].statement;
+      assert.equal((await checkBill()).messaging.pending,true);
+      const evidence={action:"meta",paise:115,period:closed,reference:"qa-statement-fixture"};
+      await act(pToken,pp,evidence,403);
+      await act(admin6,ap,{...evidence,period},409);
+      await act(admin6,ap,evidence);
+      await act(admin6,ap,evidence,409);
+      assert.equal((await checkBill()).fees.total,615);
+      assert.equal((await checkBill()).messaging.pending,false);
+      await q("ROLLBACK TO SAVEPOINT meta_statement");
       await act(pToken,pp,{action:"lifecycle",status:"paused"});
       await act(pToken,pp,{action:"lifecycle",status:"active"},403);
       await act(admin6,ap,{action:"lifecycle",status:"active"});
@@ -906,6 +936,9 @@ async function main() {
       await q("SAVEPOINT enrollment");
       const enroll=await request(pToken,pp+"/enroll",{authorized:true});
       assert.notEqual(enroll.id,cid);
+      const assigned=await q("select terms from wa_plan_versions where connection_id=$1",[enroll.id]);
+      assert.deepEqual(assigned.map(r=>r.terms),[load("server/direct/defaultPlan").directIndia()]);
+      log("Default plan, automatic assignment, reconciled Meta cost and Partner invoice isolation verified");
       const pending=(await q("select status,chef_id from wa_connections where id=$1",[enroll.id]))[0];
       assert.deepEqual(pending,{status:"pending",chef_id:f.chef});
       // The P3 signed fixture scope must remain fixed to its original connection even after enrollment.
@@ -948,7 +981,7 @@ async function main() {
       0,
     );
     if(fixtures.length)assert.equal((await q("select id from users where id=$1", [fixtures[0].customer])).length, 0);
-    if(commerceTest)assert.equal((await pool.query("select to_regclass('public.wa_usage') t")).rows[0].t,null);
+    if(commerceTest)assert.equal((await pool.query("select to_regclass('public.wa_usage')::oid t")).rows[0].t,originalUsage);
     log("ROLLBACK verified");
   }
 }

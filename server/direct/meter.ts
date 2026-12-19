@@ -12,11 +12,13 @@ export const plan = z
     base: money,
     perOrder: money,
     perMessage: money,
+    metaCost: z.literal("actual").optional(),
     overage: z.enum(["charge", "waive"]),
     features: z.array(z.enum(["ordering", "support", "analytics", "qr"])).max(4)
       .refine(values => new Set(values).size === values.length),
   })
-  .strict();
+  .strict().refine(t=>!t.metaCost || (t.perMessage===0 && t.trialDays===0 && t.base===0 &&
+    t.allowance===0 && t.perOrder===500 && t.overage==="charge" && t.frequency==="monthly"));
 export const month = (d = new Date()) => d.toISOString().slice(0, 7);
 const start = (p: string) => p + "-01T00:00:00Z";
 export function estimate(
@@ -24,6 +26,7 @@ export function estimate(
   period: string,
   counts: Record<string, number>,
   adjust: Record<string, number>,
+  actualPaise = 0,
 ) {
   const free = t?.allowance ?? 0;
   const over = Math.max(0, (counts.completed || 0) - free);
@@ -32,7 +35,7 @@ export function estimate(
     : 0;
   const base = t?.status === "simulation" && (t.frequency === "monthly" || months % 12 === 0) ? t.base : 0;
   const orders = t?.status === "simulation" && t.overage === "charge" ? over * t.perOrder : 0;
-  const messages = t?.status === "simulation" ? (counts.out || 0) * t.perMessage : 0;
+  const messages = t?.status === "simulation" ? (t.metaCost==="actual" ? actualPaise : (counts.out || 0) * t.perMessage) : 0;
   const total = base + orders + messages;
   const outstanding = total - (adjust.credit || 0) - (adjust.payment || 0) + (adjust.refund || 0);
   if (![total, outstanding].every(Number.isSafeInteger)) throw Error("amount");
@@ -97,9 +100,12 @@ export async function statement(db: PoolClient, id: string, period: string) {
   const count = Object.fromEntries(rows.map((a) => [a.kind, a.n]));
   const amount = Object.fromEntries(rows.map((a) => [a.kind, Number(a.amount)]));
   const usage = Object.fromEntries(rows.map((a) => [a.kind, a.billable]));
-  const fees = estimate(t && trial > new Date(since) ? { ...t, base: 0 } : t, period, usage, adjust);
   const {unknownCosts,recordedCost,...funnel}=traffic;
-  const messaging = { missing:unknownCosts, recordedPaise:recordedCost==null?null:Number(recordedCost) };
+  const actual = count.meta_actual===1 ? amount.meta_actual :
+    !unknownCosts && recordedCost!=null ? Number(recordedCost) : null;
+  const applies=t?.metaCost==="actual" && t.status==="simulation";
+  const messaging = { missing:unknownCosts, recordedPaise:actual, pending:applies && actual===null && !!count.out };
+  const fees = estimate(t && trial > new Date(since) ? { ...t, base: 0 } : t, period, usage, adjust,actual ?? 0);
   // A chat with several cart reviews still counts once.
   funnel.abandoned=funnel.carts-funnel.converted;
   const preview = {

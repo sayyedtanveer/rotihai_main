@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 
 type FormValues = Record<string, string>;
 type Hotel = {
+  invoices?: {id:string;total:number;day:string}[];
   id: string;
   name: string;
   status: string;
@@ -26,7 +27,8 @@ type Hotel = {
   queue: {pending:number; retrying:number; dead:number; uncertain:number; lag:number};
   review: {checked:number; exceptions:number; more:boolean; entries:{kind:string;paise:number;created_at:string}[]};
   statement: {
-    messaging: {missing:number; recordedPaise:number|null};
+    terms?:{name:string;metaCost?:string};
+    messaging: {missing:number; recordedPaise:number|null;pending?:boolean};
     preview: {enabled:string[]; trialUntil:string|null; includedUsed:number; remaining:number};
     adjust: Record<string, number>;
     categories: { kind: string; category: string; n: number }[];
@@ -172,7 +174,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
     retry: false,
     gcTime: 0,
     queryFn: async () =>
-      (await api.get<{ hotels: Hotel[]; next?: string }>(root, { params: { period, after } })).data,
+      (await api.get<{ hotels: Hotel[]; next?: string;defaultPlan?:{enabled:boolean;revision:string|null} }>(root, { params: { period, after } })).data,
   });
   async function call(id: string, body: object) {
     return (await api.post(root + "/" + id, body, { headers: { "Idempotency-Key": crypto.randomUUID() } }))
@@ -207,7 +209,23 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
       </button>
       {open && (
         <div className="space-y-4 border-t p-4">
-          {qa && <IndiaPreview/>}
+          {qa && result.data?.defaultPlan && <section className="rounded-2xl bg-emerald-950 p-5 text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">Default plan for new hotels</h3>
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-950">
+                {result.data.defaultPlan.enabled?"Auto-assign on":"Auto-assign off"}</span>
+            </div>
+            <p className="mt-5 text-3xl font-semibold tracking-tight">₹5 <span className="text-base font-normal">per completed order</span></p>
+            <p className="mt-1 text-emerald-100">+ actual Meta cost · ₹0 monthly fee</p>
+            <p className="my-4 max-w-xl text-sm">Applies when a hotel connects to WhatsApp. Existing plans stay unchanged. QA previews only.</p>
+            <Button disabled={busy || result.isFetching} className="bg-white text-emerald-950 hover:bg-emerald-50"
+              onClick={()=>{
+                const d=result.data?.defaultPlan;
+                if(d)run(()=>call("default",{enabled:!d.enabled,revision:d.revision}),
+                  d.enabled?"Auto-assignment paused. Existing hotels keep their plans.":"Direct India will be assigned to new hotels.");
+              }}>{result.data.defaultPlan.enabled?"Pause auto-assignment":"Set as default"}</Button>
+          </section>}
+          {qa && <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Estimate a sample bill · India rates</summary><IndiaPreview/></details>}
           <label>
             Statement month (UTC){" "}
             <input
@@ -246,7 +264,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                 </Button>
               </div>
             ) : (
-              <p>No connections found.</p>
+              <p>Connect an approved hotel to see its monthly usage and invoice previews here.</p>
             ))}
           {result.data && !partner && (
             <p>
@@ -268,6 +286,35 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                 <legend className="px-2 font-semibold">
                   {h.name} · {h.status}
                 </legend>
+                <section className="rounded-xl bg-muted p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong>{h.statement.terms?.name ?? "No active plan"}</strong>
+                    <span className="text-xs">{period} · QA preview</span>
+                  </div>
+                  {h.statement.terms && <div className="grid gap-3 sm:grid-cols-3">
+                    <div>Completed orders <strong className="block text-lg">{n.completed??0}</strong></div>
+                    <div>Meta cost <strong className="block text-lg">{h.statement.messaging.pending?"Pending review":cash(h.statement.messaging.recordedPaise)}</strong></div>
+                    <div>{h.statement.messaging.pending?"Subtotal so far":"Preview total"} <strong className="block text-lg">{cash(fees.total)}</strong></div>
+                  </div>}
+                  {!partner && !h.statement.terms && <Button type="button" onClick={()=>save({action:"plan",terms:{
+                    name:"Direct India",effective:nextMonth,frequency:"monthly",status:"simulation",base:0,trialDays:0,allowance:0,
+                    perOrder:500,perMessage:0,metaCost:"actual",overage:"charge",features:["ordering","analytics","qr","support"]
+                  }})}>Schedule Direct India for {nextMonth}</Button>}
+                  {h.statement.messaging.pending && <p>Meta cost is pending. The total excludes messaging until the closed month is reconciled.</p>}
+                  {!partner && h.statement.messaging.pending && period<now.toISOString().slice(0,7) &&
+                    <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{
+                      e.preventDefault();
+                      const f=new FormData(e.currentTarget);
+                      const paise=Math.round(Number(f.get("value"))*100);
+                      if(window.confirm("Record "+cash(paise)+" for "+h.name+" in "+period+"? Confirm this matches the hotel’s Meta statement. This entry is final."))
+                        save({action:"meta",period,paise,reference:f.get("reference")});
+                    }}>
+                      <label>Meta statement reference<input className={input} required name="reference" pattern="[A-Za-z0-9_.\-]{5,80}" placeholder="Reference only, no phone numbers"/></label>
+                      <label>Actual amount (₹)<input className={input} required type="number" min="0" max="1000000" step="0.01" name="value"/></label>
+                      <Button>Confirm Meta cost</Button>
+                    </form>}
+                  {h.invoices?.map(i=><p key={i.id}>Invoice preview · {i.day} · {cash(i.total)}</p>)}
+                </section>
                 <p>
                   {h.verified
                     ? h.demo
@@ -565,7 +612,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                     .join(" · ") || "No events this month"}
                 </p>
                 {h.statement.messaging && <p>Recorded messaging cost {cash(h.statement.messaging.recordedPaise)}
-                  {h.statement.messaging.missing>0 && <> · Cost unavailable for {h.statement.messaging.missing} outbound messages</>}</p>}
+                  {h.statement.messaging.missing>0 && h.statement.messaging.recordedPaise==null && <> · Cost unavailable for {h.statement.messaging.missing} outbound messages</>}</p>}
                 <p className="text-xs text-muted-foreground">
                   GMV is order value. Collections are recorded payments before refunds. Neither figure is platform profit.
                   Cart conversion counts chats that reached a cart and then ordered in this month.
@@ -630,7 +677,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                 )}
                 {!partner && (
                   <details>
-                    <summary className="cursor-pointer font-semibold">Configure a plan preview</summary>
+                    <summary className="cursor-pointer font-semibold">Custom plan · flat fees</summary>
                     <form
                       className={fields}
                       onSubmit={(e) => {

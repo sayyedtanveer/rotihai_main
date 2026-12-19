@@ -107,3 +107,7 @@ Owner approved QA promotion and mock verification only. Combined P6 9892bdc with
 
 ## Direct India QA preview
 Owner selected ₹5 per completed order plus Meta cost for QA simulation. The Admin preset uses 500 paise per extra order, no allowance or base and zero flat message fee. Estimate only delivered billable India templates separately with the [Meta INR list](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing) effective 1 October 2026. Utility outside the service window and domestic authentication cost ₹0.115 each, marketing ₹0.8631 and international authentication ₹2.4971 where applicable. Manual estimate excludes discounts and tax. No automatic cost import, fee posting or changes to checkout or hotel settlement. A saved plan requires an eligible connection and future month.
+
+## Direct India QA billing
+
+P6 QA billing extension. Local rollback verified default assignment, duplicate protection, hotel isolation and invoice preview. Hosted verification and native device acceptance tracked separately. Live tax posting remains blocked. P7 deferred.

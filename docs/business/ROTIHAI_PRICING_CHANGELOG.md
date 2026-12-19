@@ -117,3 +117,7 @@ Subscription previews use paise and a UTC month. The example trial suppresses th
 
 ## Direct India QA preview
 Owner selected ₹5 per completed order plus Meta cost for QA simulation. The Admin preset uses 500 paise per extra order, no allowance or base and zero flat message fee. Estimate only delivered billable India templates separately with the [Meta INR list](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing) effective 1 October 2026. Utility outside the service window and domestic authentication cost ₹0.115 each, marketing ₹0.8631 and international authentication ₹2.4971 where applicable. Manual estimate excludes discounts and tax. No automatic cost import, fee posting or changes to checkout or hotel settlement. A saved plan requires an eligible connection and future month.
+
+## Direct India QA billing
+
+Added opt-in default for new Direct connections and hotel-specific closed-month Meta cost reconciliation in QA. Existing terms and settlement amounts remain unchanged.

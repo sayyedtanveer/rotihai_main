@@ -13,3 +13,7 @@ Use Super Admin → Orders & Payments → RotiHai Direct. The general Orders pag
 In Features and settings, open Sign-in and registration. Keep Customer sign-in codes enabled for the approved test. WhatsApp requires the server-side rollout and approved sender. Leave Customer App · SMS fallback OFF initially. Once the SMS account and template are ready, select that switch and confirm Turn on. Reopen the screen to check its saved state and setup warnings. Customers can then request SMS after 60 seconds. Turn off closes new fallback requests. Previously issued SMS codes keep their normal validity.
 
 Under WhatsApp Commerce → Plans & usage select a month and hotel. Check waiting, retry, stopped and uncertain counts. Review order exceptions before interpreting the preview. An empty cost field means unavailable evidence. Credits, payments and refund entries here affect the simulation only.
+
+## Direct India QA billing
+
+Open Direct → WhatsApp Commerce → Set as default. Only new connections inherit this plan. For existing hotels schedule it for next month. After month end, enter only the hotel share of an actual Meta statement with a unique reference. Check the amount before saving as duplicates are rejected. Partners open Earnings → WhatsApp billing to change months and inspect saved previews. Previews are not payable invoices.

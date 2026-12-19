@@ -58,6 +58,8 @@ export async function registerPreview(app: Express, rt: Runtime) {
           return row.snapshot;
         }
         const usage = await statement(client, input.connection, input.period);
+        if (usage.messaging.pending || (usage.terms?.metaCost && input.period >= month()))
+          throw new FinanceError(409, "Close the month and reconcile Meta costs first");
         if (!usage.terms || usage.terms.status !== "simulation" || !usage.fees.total)
           throw new FinanceError(409, "No billable preview");
         const rule = await approvedGstRule(tx, input.rule, input.supplyDay);

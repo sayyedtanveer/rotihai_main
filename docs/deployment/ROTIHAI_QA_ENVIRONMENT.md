@@ -204,3 +204,7 @@ Only a signed-in database operator may approve the reset. Verify the owner indep
 This is the QA variant of the operator procedure in database/manual-migrations/admin-setup/05_RECOVER_SUPER_ADMIN.sql. It selects one eligible account under lock, increments session and access versions and records account recovery atomically. The UI cannot execute it. Discarding an unexecuted request makes no database change. An applied reset requires another authorized recovery if the new password is lost. Restoring the previous web build does not restore passwords.
 
 Verification against the built site used synthetic credentials at 360 and 1280 pixels with external requests blocked. The existing email path was checked separately on a non-QA fixture. The disposable PostgreSQL test substituted only the fixture port and covered invalid targets, expired and repeated scripts, disabled and managed accounts, session invalidation and audit. No hosted password change was part of deployment.
+
+## Direct India QA billing
+
+Use existing Direct 11 and 12 and restart the QA backend for route discovery. No additional schema changes. Enable the default explicitly in QA Admin. Build Partner using the qa profile. Keep billing in simulation and use test data only.
