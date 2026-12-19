@@ -210,3 +210,11 @@ Verification against the built site used synthetic credentials at 360 and 1280 p
 Use existing Direct 11 and 12 and restart the QA backend for route discovery. No additional schema changes. Enable the default explicitly in QA Admin. Build Partner using the qa profile. Keep billing in simulation and use test data only.
 
 See [engineering governance](../engineering-governance/09-qa-environment.md) and the [release hold](../engineering-governance/12-production-release-process.md).
+
+## Temporary Android QA profiles
+
+Only the hosted QA process on the exact QA Render origin, branch and database accepts test profiles. In the private QA_ANDROID_BUILDS manifest, customer.testProfileUntil must be an ISO date within 15 days, capped at customer.expiry. Removing it or enabling WhatsApp customer OTP closes issuance and invalidates test tokens on restart. To roll back, restore the previous manifest and restart the QA service. Do not promote the test window to production.
+
+While enabled, anyone reaching the QA route can start a fresh synthetic customer within the rate limits. The mobile number entered in the app stays on the device. The server accepts a name only and allocates an unrelated test number. Use fictional names. The number is not evidence of SMS or WhatsApp ownership. Do not add generated numbers to provider allowlists. Each session is restricted to its own new customer ID and lasts up to seven days. Signing out loses access. No account recovery, refresh token or migration is included. Test rows remain in QA.
+
+Run node --import tsx --test tests/qa-test-profile.test.ts with fixtures. Device and business acceptance remain manual.

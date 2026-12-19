@@ -230,6 +230,7 @@ export const startup = (async () => {
     }
     await installBusinessSwitches(app,pool,requireSuperAdmin());
     (await import("./qaDownloads")).installQaDownloads(app);
+    (await import("./qaTestRoutes")).installTestProfiles(app);
     app.get(["/api/health", "/api/ready"], async (_req, res) => {
       const ok = await checkHostedQaDatabase(pool) === null;
       res.setHeader("Cache-Control", "no-store");
