@@ -75,8 +75,9 @@ test("QA switches, permissions, persistence, conflicts and activation after star
   const install=sql.replace("PASTE_PROJECT_ID_HERE",ref);
   await pool.query(install);
   const first=await (await list()).json();
-  assert.equal(first.length,13);
-  assert.ok(first.every(r=>r.enabled && r.revision===0));
+  assert.equal(first.length,14);
+  assert.equal(first.filter(r=>r.enabled && r.revision===0).length,13);
+  assert.equal(first.find(r=>r.id==="customerSms").enabled,false);
   assert.ok(!JSON.stringify(first).includes(qa.JWT_SECRET));
   const off=()=>({requestId:randomUUID(),enabled:false,revision:0});
   assert.equal((await change("unknown",off())).status,400);
@@ -87,7 +88,16 @@ test("QA switches, permissions, persistence, conflicts and activation after star
   assert.equal((await change("finance",off())).status,503);
   assert.equal((await pool.query("SELECT enabled FROM qa_business.switches WHERE id='finance'")).rows[0].enabled,true);
   await pool.query("ALTER TABLE qa_business.history DROP CONSTRAINT reject_test");
+  const smsOn = {...off(),enabled:true};
+  assert.equal((await change("customerSms",smsOn,"b")).status,403);
+  assert.equal((await change("customerSms",smsOn)).status,204);
+  assert.equal((await change("customerSms",smsOn)).status,204);
+  assert.equal(businessOn("customerSms",false),true);
+  assert.equal((await change("customerSms",off())).status,409);
+  assert.equal((await change("customerSms",{...off(),revision:1})).status,204);
+  assert.equal(businessOn("customerSms",false),false);
   for(const [id] of choices) {
+    if(id==="customerSms")continue;
     const req=off();
     assert.equal((await change(id,req)).status,204,id);
     assert.equal(businessOn(id),false,id);
@@ -103,7 +113,7 @@ test("QA switches, permissions, persistence, conflicts and activation after star
     assert.equal((await change(id,{...off(),enabled:true,revision:1})).status,204,id);
     assert.equal(businessOn(id,false),true,id);
   }
-  assert.equal((await pool.query("SELECT * FROM qa_business.history")).rowCount,26);
+  assert.equal((await pool.query("SELECT * FROM qa_business.history")).rowCount,28);
   await assert.rejects(pool.query("DELETE FROM qa_business.history"),/Read-only/);
   stop();
 });

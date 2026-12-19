@@ -11,10 +11,10 @@ Only deterministic menus, interactive choices, predefined replies and existing b
 |Gate|Evidence to advance|Current disposition|
 |---|---|---|
 |P3.1–5|[Closure report](P3_ACCEPTANCE_REPORT.md), runtime matrix, security, regression, owner acceptance and Git authorization|Approved and verified f68a91b|
-|P4.1–11|Verified P3 parent, native change approvals, A–L workflows and financial evidence|[Verification gate open](P4_ACCEPTANCE_REPORT.md)|
-|P5.1–7|Accepted P4, current official documentation, provider and pilot permissions, actual test-number evidence|Blocked|
-|P6.1–10|Accepted P5, approved commercial and tax decisions, onboarding, usage, billing and measured load|Blocked|
-|Readiness|Section 12 without AI, plus non-deferred section 13 criteria|Not assessed|
+|P4.1–11|Verified P3 parent, native change approvals, A–L workflows and financial evidence|[Accepted locally with limitations](P4_ACCEPTANCE_REPORT.md)|
+|P5.1–7|Accepted P4, provider and pilot permissions, actual test-number evidence|QA mock work published. Live validation pending.|
+|P6.1–10|Parallel development authorized while Meta approval is pending|[Development checkpoint](P6_IMPLEMENTATION_REPORT.md) with separate acceptance gate|
+|Readiness|Section 12 without AI, plus non-deferred section 13 criteria|[Assessment](P6_ACCEPTANCE_REPORT.md)|
 
 ## Original owner brief for traceability
 

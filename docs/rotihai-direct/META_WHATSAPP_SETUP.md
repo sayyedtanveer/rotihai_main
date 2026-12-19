@@ -19,3 +19,15 @@ Local mock evidence does not authorize Meta access. Revalidate current official 
 Use the [current Meta test-number setup guide](P5_PILOT.md) and [template inventory](P5_TEMPLATES_AND_COSTS.md).
 
 [Verification and open gates](P5_VERIFICATION.md)
+
+## Customer authentication and Coexistence pilot
+
+The verified business started Independent Tech Provider onboarding. Embedded Signup v4 with WhatsApp Business App Onboarding returned Meta error 3441067 for the intended sender. Recover admin access to the owning portfolio before retrying. Do not deregister, transfer chat history or use ordinary number registration. App Review remains incomplete.
+
+POST /api/user/otp/send with phone and channel "whatsapp" opts into customer WhatsApp delivery. Default callers retain SMS or existing mock. POST /api/user/otp/verify takes phone, code and challengeId. The five-minute, five-attempt, single-use challenge is process-local. Use a single instance in QA. Never log codes or request bodies.
+
+Disabled by default. Requires validated hosted QA features, managed customerCode and whatsapp switches, ROTIHAI_QA_TEST_PHONES, WHATSAPP_CUSTOMER_OTP_ENABLED=true and approved QA Cloud sender WHATSAPP_PHONE_NUMBER_ID and secret WHATSAPP_API_TOKEN. Test sender requires active English rotihai_login_otp (Copy code) on its own account. Disable the flag to stop WhatsApp requests and invalidate WhatsApp challenges. No SQL required for OTP.
+
+With the matching Customer App installed, check the sign-in screen says “Send code on WhatsApp”. Leave Customer App · SMS fallback off. A future Super Admin can enable this option after configuring the existing 2Factor key and approved customer template. WhatsApp does not depend on the SMS credentials. A provider acceptance does not prove receipt. Check the second handset, verify the first code once, then in a separate run wait 60 seconds and request SMS explicitly. Confirm the replaced code fails. Confirm neither number nor credentials appear in logs. The process-local challenge and resend limits require a single QA instance until a shared challenge store has been reviewed.
+
+Acceptance requires approved deployment, an opted-in second phone, actual receipt, login, replay rejection, verified hotel routing and mobile app continuity. No live activation.

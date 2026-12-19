@@ -72,3 +72,15 @@ Owner approved local native changes, device verification, synthetic A/B workflow
 ## 18 December 2026 · P4 scope confirmation
 
 The owner chose to retain only the latest support question and event metadata. Full message history is out of scope. The owner allowed controlled notification testing on the USB-connected synthetic Partner device only. This does not authorize production dispatch or real customer messaging.
+
+## P6 local integration
+
+Owner requested real onboarding UX with dummy authorization until Meta is ready. Embedded Signup is the implementation path. Only pre-authorized assets qualify for hosted verification. Local price examples are non-posting simulations. Real commercial rates, finance and tax treatment require approval. Owner requested local PostgreSQL testing. Schema changes were rehearsed in a rolled-back transaction only.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+P6 uses a non-posting finance preview pending approved commercial and GST terms. QA mock credentials authorize route registration only. Activation across hotels is a separate operational decision.
+
+## P6 follow-up · 19 December 2026
+
+The owner selected WhatsApp first for the Customer App and a future SMS option controlled by Admin. SMS fallback starts off. Existing unversioned sign-in contracts remain supported. The approved branch publication is separate from QA promotion. Meta approval, a physical handset sign-in, D06–D10 and commercial enforcement are still outstanding. P7 remains on hold and is excluded from release readiness.

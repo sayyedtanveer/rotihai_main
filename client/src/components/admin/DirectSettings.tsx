@@ -1,3 +1,4 @@
+import {Commerce} from "@/components/DirectCommerce";
 import {CustomerSimulator} from "./CustomerSimulator";
 import {useState} from "react";
 import {useQuery,useMutation} from "@tanstack/react-query";
@@ -99,7 +100,7 @@ export default function AdminDirect(){
   onError:()=>{fail("Refund not verified. Refresh and check the receipt and reserved amount.");refresh();}
  });
  const rehearsal=useMutation({
-  mutationFn:async()=>(await api.post<{orderId:string;checks:number;inbound:number;replies:number;amount:number;hotel:number;rider:number;status:string;trace:string[]}>(
+  mutationFn:async()=>(await api.post<{orderId:string;checks:number;inbound:number;replies:number;amount:number;hotel:number;rider:number;status:string;trace:string[];mockOtpVerified?:boolean;previewPaise?:number}>(
     path+"/qa-rehearsal",{scenario:"hotel-a"},{timeout:30000})).data,
   retry:false
  });
@@ -161,6 +162,8 @@ export default function AdminDirect(){
       <li>Mock payment received · ₹{rehearsal.data.amount/100}</li>
       <li>Kitchen accepted · Rider picked up and delivered</li>
       <li>Hotel ₹{rehearsal.data.hotel/100} · Rider ₹{rehearsal.data.rider/100} · Outstanding ₹0</li>
+      {rehearsal.data.mockOtpVerified&&<li>Mock WhatsApp OTP checked · Wrong code and different phone rejected · No login or message sent</li>}
+      {rehearsal.data.previewPaise!==undefined&&<li>Sample plan · ₹{(rehearsal.data.previewPaise/100).toFixed(2)} balanced in preview · No charge</li>}
      </ol>
      <details className="mt-2"><summary className="cursor-pointer">Show test steps</summary>
       <p className="break-all">{rehearsal.data.orderId}</p>
@@ -171,6 +174,7 @@ export default function AdminDirect(){
   {!dialog&&issue}
   {feedback&&<p role="status" className="rounded-xl bg-emerald-100 p-3 text-emerald-950">{feedback}</p>}
   {d&&<>
+   <Commerce/>
    {d.provider==="meta_qa"&&<p role="status" className="rounded-xl bg-amber-100 p-4 text-amber-950"><strong>WhatsApp Cloud API · QA</strong> {d.outbound?"Real messages enabled for approved test phones only.":"Outbound messages disabled. Do not start a test order."} Use the provisioned test number for each hotel.</p>}
    <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
     <div className="flex flex-wrap items-center justify-between gap-4 p-5">

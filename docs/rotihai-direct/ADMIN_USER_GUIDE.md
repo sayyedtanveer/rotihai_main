@@ -7,3 +7,9 @@ Use Super Admin → Orders & Payments → RotiHai Direct. The general Orders pag
 3. For a verified eligible order use Confirm to Chef once. Check both status fields and the correct Partner queue. A receipt alone does not mean the kitchen has accepted.
 4. On a separate unreleased local test order, Mock refund reserves the full amount. The signed mock provider must supply an outcome. Check the refund badge and reconciliation before retrying. Never mark an unpaid order paid manually.
 5. Restore test mode to its original state when the run ends. Never enter live provider credentials.
+
+## Customer App login
+
+In Features and settings, open Sign-in and registration. Keep Customer sign-in codes enabled for the approved test. WhatsApp requires the server-side rollout and approved sender. Leave Customer App · SMS fallback OFF initially. Once the SMS account and template are ready, select that switch and confirm Turn on. Reopen the screen to check its saved state and setup warnings. Customers can then request SMS after 60 seconds. Turn off closes new fallback requests. Previously issued SMS codes keep their normal validity.
+
+Under WhatsApp Commerce → Plans & usage select a month and hotel. Check waiting, retry, stopped and uncertain counts. Review order exceptions before interpreting the preview. An empty cost field means unavailable evidence. Credits, payments and refund entries here affect the simulation only.

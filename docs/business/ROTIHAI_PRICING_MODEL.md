@@ -123,3 +123,7 @@ Direct uses guest calculateQuote through issueQuote after verifying the kitchen,
 ## Direct P3
 
 A scoped preview is followed by an account-owned issueQuote review. prepareBilling and insertBilledOrder reprice and protect consumption. Selling price comes from the confirmed quote. Existing hotel cost enrichment and separate delivery payout remain independent of customer charges. No new GST, commission or delivery rate.
+
+## Direct P6 commercial simulation
+
+Subscription previews use paise and a UTC month. The example trial suppresses the base for any trial overlap month and meters usage after trial expiry. These are test assumptions awaiting approval. No order price, GST, delivery, actual subscription collection or hotel settlement rule changed. [Test evidence](../rotihai-direct/P6_READINESS.md)

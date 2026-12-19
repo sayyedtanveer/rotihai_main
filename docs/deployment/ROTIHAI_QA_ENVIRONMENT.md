@@ -171,6 +171,10 @@ The initial sync restores the offline bcrypt helper referenced by database/manua
 
 The owner approved QA integration from P5. The previous remote QA commit 346d828 is an ancestor. Follow [Direct QA prerequisites](../rotihai-direct/P5_PILOT.md) before enabling features. Keep provider and health flags off pending explicit approval. The branch update does not provision schema or credentials, prove a hosted build, or authorize production.
 
+## Earlier Direct activation on P5 (historical)
+
+Render QA recovered on 2987dd6 after the original readiness timeout on port 10000. The underlying startup delay remains unexplained. A same-revision retry succeeded. After owner-approved generation of DIRECT_MOCK_SIGNING_SECRET, DIRECT_MOCK_VERIFY_TOKEN and DIRECT_SUBJECT_KEY the second deploy succeeded too. Health and readiness returned 200 with the P5 revision. Unauthenticated connections changed from 404 to 401 and webhook GET from 404 to 503. The latter is the Direct intake guard. Check hosted feature eligibility and the WhatsApp business switch before enabling any hotel. No change to those switches, hosted schema or Meta configuration. No authenticated hosted order test.
+
 ## Direct QA mock activation
 
 For the isolated P5 fix, use the Render QA frontend /admin/direct. Verify QA revision and check the provider before enabling test mode. Mock requires verified hosted QA features, current business settings and distinct server-only signing, verification, subject and JWT secrets. The WhatsApp notification switch controls live delivery and remains required for Meta. Do not turn it on for mock traffic. The Direct Super Admin switch and approved active test hotel still control processing. Pause Direct to stop intake. Never enable the local OTP or payment verification profile on Render.
@@ -182,3 +186,11 @@ A bare webhook GET should return 403 and an unsigned JSON POST 401 when register
 On the Render QA frontend open Admin → RotiHai Direct → Run mock order. Requires unmanaged Super Admin, active QA mock mode, recent worker heartbeat, and the existing inactive Direct QA Test Hotel A draft with its linked synthetic Partner. POST /api/admin/whatsapp/qa-rehearsal takes only {"scenario":"hotel-a"}. Four attempts per minute per IP, one run at a time per process. Pause Direct to disable it.
 
 The run reads the QA draft before and after, matches the twelve requirement keys and uses ephemeral sample evidence. It submits a mock draft for simulated review. It never accepts an agreement or changes verification. The conversation uses a per-run loopback HTTP instance of the Direct webhook handler, random secrets, a fixed menu, two ₹120 thalis, ₹30 delivery and ₹5 platform fee. The mock provider and gateway, cart, hybrid delivery and settlement calculations run in memory. Expect ₹275 paid, ₹240 hotel, ₹22 rider, ₹13 difference before costs. This is test data only. No Cashfree credentials, migrations, external calls, operational orders, persistent receipts or ledger writes. The production webhook, eligibility and authenticated checkout restrictions remain unchanged.
+
+## P6 promotion to QA
+
+Integrate 9892bdc with baseline 491ce3e. The previous QA mock intake guard and Hotel A rehearsal remain in place. The rehearsal now also checks the WhatsApp authentication template with an in-memory transport, rejects a wrong code and different phone, and balances a sample ₹11.25 plan using the existing estimator. It cannot authenticate an account or issue a token. The plan preview is independent of the ₹275 order split. No WhatsApp or SMS configuration is needed for this rehearsal.
+
+After deploying both Render services, compare /api/ready and /api/health X-QA-Revision with the remote QA SHA. Confirm QA-origin preflight, public menu, denied unsigned webhook and unauthorized Admin access. Run the rehearsal from the QA site with an unmanaged Super Admin and check both balances. Verify Customer App options separately on QA. Never turn on static OTP or a live provider to make a mock test pass.
+
+Persistent Commerce remains gated on the manual schema. Verify the target QA project and prerequisite migrations in order, including 09 and 10. Review 11_commerce.sql, backup and rollback before owner-approved installation. Validate with 12_verify_commerce.sql. Check authenticated Commerce and hotel isolation before operational use. Roll back the app using the previous QA build 491ce3e with QA-only settings preserved. Avoid destructive SQL rollback or posting simulated balances.

@@ -9,12 +9,32 @@ import {gatewayProvider,verifyGatewaySignature} from "../services/gatewayProvide
 import {advance,validCart,type Session,type Context} from "./journey";
 import {checkSession,checkoutBody,methods,assertReview,notice,ownedLink} from "./checkoutPolicy";
 import {digest, type Event} from "./protocol";
-import {MockProvider} from "./provider";
+import {MetaCloud,MockProvider} from "./provider";
+import {issueWhatsAppChallenge,matchesWhatsAppProof} from "../services/customerOtp";
+import {estimate,month,plan} from "./meter";
 import type {installWebhook} from "./routes";
 import type {Runtime} from "./store";
 
 function ensure(value:unknown):asserts value {if(!value)throw Error("QA assertion failed");}
 const name="Direct QA Test Hotel A";
+// This transport has no network implementation, login route, identity lookup or token issuer.
+async function verifyMockOtp(){
+ const recipient="9000000001";
+ let delivered="";
+ const sink=new MetaCloud("v25.0",async()=>"fixture",async(_url,request)=>{
+   const {to,template}=JSON.parse(String(request?.body));
+   ensure(to==="91"+recipient && template.name==="rotihai_login_otp");
+   const [body,button]=template.components;
+   delivered=body.parameters[0].text;
+   ensure(/^\d{6}$/.test(delivered) && button.parameters[0].text===delivered);
+   return Response.json({messages:[{id:"mock."+randomUUID()}]});
+ });
+ const challenge=await issueWhatsAppChallenge(recipient,"123456",sink);
+ const wrong=delivered==="000000"?"000001":"000000";
+ ensure(!matchesWhatsAppProof(recipient,wrong,challenge));
+ ensure(!matchesWhatsAppProof("9000000002",delivered,challenge));
+ ensure(matchesWhatsAppProof(recipient,delivered,challenge));
+}
 export function mockScope(rt:Runtime) {
  return rt.env==="qa" && !rt.pilot && !rt.verification && rt.allowed();
 }
@@ -161,5 +181,13 @@ export async function simulate(fixture:{id:string;requirements:string[]},install
  step(admin,{type:"record_paid",reference:orderId+"-rider"});
  const final=hybridDeliveryReconciliation(snapshot,state);
  ensure(final.settlementStatus==="settled"&&!final.vendorOutstandingPaise&&!final.riderOutstandingPaise&&final.vendorPaidPaise===24000&&final.riderPaidPaise===2200);
- return {orderId,checks:requirements.length,inbound:inbound.size,replies:replies+1,amount,hotel:final.vendorPaidPaise,rider:final.riderPaidPaise,status:final.settlementStatus,trace};
+ ensure(allowed());
+ await verifyMockOtp();
+ const period=month();
+ const terms=plan.parse({name:"QA mock",effective:period,frequency:"monthly",status:"simulation",
+   allowance:0,trialDays:0,base:1000,perOrder:125,perMessage:0,overage:"charge",features:["ordering"]});
+ const fees=estimate(terms,period,{completed:1,out:replies+1},{payment:1125});
+ ensure(fees.total===1125 && fees.state==="balanced" && fees.outstanding===0);
+ return {orderId,checks:requirements.length,inbound:inbound.size,replies:replies+1,amount,hotel:final.vendorPaidPaise,rider:final.riderPaidPaise,status:final.settlementStatus,trace,
+   mockOtpVerified:true,previewPaise:fees.total};
 }

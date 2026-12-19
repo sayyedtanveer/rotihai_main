@@ -16,11 +16,12 @@ export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   } catch(error){await db.query("ROLLBACK");throw error;}
   finally{db.release();}
 }
-export type Runtime={pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+export type Runtime={commerce?:boolean;pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
 const gate=(rt:Runtime)=>`FROM wa_connections c JOIN wa_settings s USING(environment)
  JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
  AND h.is_active AND h.is_verified AND c.provider='${rt.pilot?"meta_qa":"mock"}'
  ${rt.pilot?"AND c.journey_config IS NOT NULL AND c.revoked_at IS NULL":""}
+ ${rt.commerce&&rt.pilot&&process.env.DIRECT_EMBEDDED_SIGNUP==="true"?"AND EXISTS(SELECT 1 FROM wa_commerce_profiles x WHERE x.connection_id=c.id AND x.validated_at IS NOT NULL AND NOT x.demo AND (x.expires_at IS NULL OR x.expires_at>now()))":""}
  AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=c.chef_id)`;
 export async function accept(rt:Runtime,events:Event[],correlation:string){
   return transaction(rt.pool,async db=>{
@@ -100,6 +101,9 @@ export function workerSubjects(rt:Runtime){
   if(rt.pilot)return rt.pilot.subjects;
   return rt.verification?.fixtures.map(f=>f.connection+":"+digest(rt.key,f.connection+":"+f.sender))??null;
 }
+// Rotate among ready hotels. Database locks and the earlier-event check still
+// decide ownership and ordering when several instances run concurrently.
+const lastHotel = new WeakMap<Runtime,string>();
 export async function consume(rt:Runtime){
   return transaction(rt.pool,async db=>{
     const {rows:[e]}=await db.query<Inbox>(`SELECT i.* FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id
@@ -107,8 +111,10 @@ export async function consume(rt:Runtime){
       AND ($2::text[] IS NULL OR i.connection_id::text||':'||i.sender_key=ANY($2))
       AND NOT EXISTS(SELECT 1 FROM wa_inbox_events p WHERE p.connection_id=i.connection_id
         AND p.sender_key=i.sender_key AND p.state='pending' AND p.id<i.id)
-      ORDER BY i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
+      ORDER BY ${rt.commerce?"(i.connection_id <= $3::uuid),i.connection_id,i.next_attempt_at,":""}i.id
+      LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env,workerSubjects(rt),...(rt.commerce?[lastHotel.get(rt)??null]:[])]);
     if(!e) return false;
+    if(rt.commerce) lastHotel.set(rt,e.connection_id);
     await db.query("SAVEPOINT effect");
     try {
       const {rows:[active]}=await db.query("SELECT s.revision,c.chef_id,c.business_account_id,c.phone_number_id "+gate(rt)+" AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,e.connection_id]);
@@ -149,7 +155,7 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
       JOIN wa_connections c ON c.id=o.connection_id WHERE c.environment=$1
       AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND o.state='pending' AND o.next_attempt_at<=now()
       AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
-      ORDER BY o.next_attempt_at LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
+      ORDER BY ${rt.commerce&&rt.pilot?"coalesce((SELECT x.dispatch_after FROM wa_commerce_profiles x WHERE x.connection_id=c.id),'-infinity'::timestamptz),":""}o.next_attempt_at,o.id LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
     if(!o) return;
     const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id,c.chef_id,c.business_account_id "+gate(rt)+
       " AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,o.connection_id]);
@@ -160,16 +166,19 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
        (o.sealed_reply && ((o.intent_key.startsWith('bot:') && ((o.cart_until && +o.cart_until<=Date.now()) || (o.quote_until && +o.quote_until<=Date.now()))) || o.reply_revision!==o.session_version || !rt.journey ||
         !(await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_revision=$2 AND journey_config IS NOT NULL",
           [o.connection_id,o.journey_revision])).rowCount)) ||
+       (rt.commerce && o.intent_key.startsWith("order:") && (await db.query("SELECT 1 FROM wa_commerce_profiles WHERE connection_id=$1 AND preferences->>'notifications'='false'",[o.connection_id])).rowCount) ||
        o.session_state!=="OPEN" || !openWindow(o.last_inbound_at)){
       await db.query("UPDATE wa_outbox SET state='dead',error_code='policy' WHERE id=$1",[o.id]);
       await db.query("UPDATE wa_messages SET status='suppressed' WHERE id=$1",[o.message_id]);
       return;
     }
+    if(rt.commerce && rt.pilot && !await (await import("./dispatchSlots")).reserveDelivery(db,o.connection_id,o.sender_key,o.id))return {deferred:true} as const;
     await db.query("UPDATE wa_outbox SET state='sending',lease_until=now()+interval '60 seconds',attempts=attempts+1 WHERE id=$1",[o.id]);
     const reply=o.sealed_reply?unseal<Reply>(rt.key,o.connection_id+":"+o.intent_key,o.sealed_reply):undefined;
     return {...o,...current,reply};
   });
   if(!job) return false;
+  if(job.deferred)return true;
   let result:Result;
   try {
     const recipient=rt.pilot?rt.pilot.recipient(job.connection_id,job.sender_key):"subject:"+job.sender_key;

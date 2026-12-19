@@ -89,3 +89,18 @@ Local checks on isolated P5 base 2987dd6 passed including a signed loopback webh
 ## Isolated QA rehearsal
 
 P5-based QA only. Run from Direct with the Hotel A draft. Signed mock handler, two-thali checkout, duplicate receipt rejection and both settlement balances covered. Evidence is a simulation. Actual onboarding approval, external messaging, approved gateway and database settlement require separate verification. P6 excluded.
+
+## P6 local integration
+
+Owner authorized P5 publication and parallel P6 development. Remote QA and P5 at 2987dd6. QA recovered after redeployment. Health and readiness 200, Admin connections 401 without login, webhook gated 503. P6 local rollback E2E passed. 166 tests passed across Direct, QA policy and finance suites and one opt-in PostgreSQL test skipped. Both builds and TypeScript passed. Formal acceptance pending. Production NO-GO. P7 deferred.
+
+[Evidence and remaining gates](P6_READINESS.md)
+P6 follow-up on isolated OTP branch. Server build, 22 OTP tests and 54 Direct tests passed with simulated provider responses. Live activation NO-GO pending portfolio access (3441067), App Review and controlled end-to-end verification. See META_WHATSAPP_SETUP.md.
+
+## P6 · parallel development and branch publication authorized
+
+The owner authorized P6 development and a branch checkpoint while Meta approval is pending. The companion Customer App uses the same feature branch name. Read [implementation](P6_IMPLEMENTATION_REPORT.md), [verification](P6_VERIFICATION_REPORT.md), [runtime evidence](P6_RUNTIME_TEST_EVIDENCE.md), [security review](P6_SECURITY_REVIEW.md) and [acceptance](P6_ACCEPTANCE_REPORT.md). These supersede earlier P6 installation and regression notes for this work. Formal acceptance, QA promotion, live onboarding, billing and production remain separate. P7 remains deferred.
+
+## P6 QA integration
+
+Owner approved QA promotion and mock verification only. Combined P6 9892bdc with QA 491ce3e including the existing mock gate and Hotel A rehearsal. Customer client reference d4b3ed3. The merged local PostgreSQL rollback run verified payment retry, invoice, settlement, metering and balanced fees. See [QA steps](../deployment/ROTIHAI_QA_ENVIRONMENT.md#p6-promotion-to-qa). Deployment and hosted results require independent confirmation. No automatic migrations, production release or P7.

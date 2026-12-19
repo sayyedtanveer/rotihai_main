@@ -202,3 +202,29 @@ Local P4 accepted with documented limitations. Owner authorized P4 feature branc
 [Verification and open gates](P5_VERIFICATION.md)
 
 WA-04–16, WA-20, WA-23 · QA rehearsal uses synthetic onboarding evidence, signed loopback chat, mock gateway and hybrid delivery reconciliation. tests/direct-qa-mock.test.ts covers scope, authentication and zero outstanding balances. Does not grant operational acceptance.
+
+## P6 local integration
+
+WA-01–03, WA-18–19 and WA-21–22 · Partner enrollment, tenant-bound link, scoped settings, QA proof and admin controls. Real Meta and UI verification pending.
+
+WA-04–16, WA-20 and WA-23 · Existing deterministic ordering, verified checkout and settlement with P6 metering. Hosted Flows and catalog sync pending approval. WA-17 remains deferred for secure identity. COD blocked.
+
+WA-24 · Unique usage sources, simulated plan versions, statements and credits measured. Commercial postings, cost import and scale gates open. WA-25 deferred.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+WA-24 / P6.6–10 · Finance preview tested with operator permissions, replay and rule rejection. Worker reservations tested in eight sessions. Posting, real grants, sustained capacity and signed-in UAT remain open. See [P6 evidence](P6_READINESS.md).
+P6.1–2 follow-up and owner-requested WhatsApp customer OTP. See META_WHATSAPP_SETUP.md and server/__tests__/whatsappOtp.test.ts. Customer send and verify reuse the existing challenge lifecycle and MetaCloud. Provider responses mocked. Live onboarding and receipt pending.
+
+## P6 follow-up · 19 December 2026
+
+|IDs|Source and contract|Verification|Disposition|
+|---|---|---|---|
+|WA-06|customerOtpRoutes, services/customerOtp and customerOtpPolicy, qaBusinessSwitches, BusinessSwitches, Customer App auth/customerOtp and UserAppNavigator. POST options/send/verify. Existing switch schema.|whatsappOtp, customerOtpRoutes, business-switches, customer-otp and loopback cross-app test|Local mock pass. Actual receipt, device UAT and shared challenge storage open.|
+|WA-01/02/22|commerce and signup, DirectCommerce. Existing 11/12 profiles. Scoped lifecycle commands, QR links.|direct-p6 and direct-p4-linked authorization, pause, replay and isolation|Local demo only. Grant and number approval pending.|
+|WA-03–16/20/23|Existing journey, checkout, operations and canonical finance services. Profile printColour uses API field printColor.|Linked payment retry, delivery, adjustments, rejection, cancellation, missing cost, web and native API fixtures|Mock evidence only. Hosted Flows, COD and deferred identity features excluded.|
+|WA-14/18/19|store.consume, dispatch, commerce queue and per-hotel status|direct-recovery, direct-sustained, A/B access and worker tests|See measured scope. External throughput unverified.|
+|WA-20/24|meter.statement and statementReview, DirectCommerce and invoice preview. Reuse metering and finance tables.|Linked allowance, fee, order checks, cross-hotel review and conflict replay|No commercial posting, tax, proration or suspension approval.|
+|WA-17/25|No identity history or AI changes|Scope review|Deferred by owner.|
+
+QA promotion · WA-06, WA-04–16, WA-20, WA-23–24. The existing guarded Hotel A rehearsal exercises signed conversation, payment and settlement plus the shared WhatsApp challenge proof and sample fee estimator. See tests/direct-qa-mock.test.ts. Require rejection of incorrect code and recipient, no credentials in output and zero outstanding balances. No persistent account, receipt, usage or ledger entries. Device receipt and authenticated persistent billing require separate evidence.

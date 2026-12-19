@@ -9,6 +9,9 @@ test("QA signed Direct mock through both settlements",async()=>{
  assert.equal(result.status,"settled");assert.equal(result.amount,27500);
  assert.equal(result.hotel,24000);assert.equal(result.rider,2200);
  assert.ok(result.inbound>=12);assert.equal(result.replies,result.inbound+1);
+ assert.equal(result.mockOtpVerified,true);
+ assert.equal(result.previewPaise,1125);
+ assert.doesNotMatch(JSON.stringify(result),/900000000[12]|"proof"|"code"|"accessToken"|"session"|"refreshToken"/);
 });
 test("fixture and environment gates",async()=>{
  const rt={env:"qa",allowed:()=>true,pool:{query:async()=>({rows:[]})}} as any;

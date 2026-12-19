@@ -9,6 +9,10 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const {rows:[link]}=await db.query("SELECT chef_id,journey_config,journey_revision FROM wa_connections WHERE id=$1",[c]);
   if(!link.journey_config)return false;
   const cfg=configSchema.parse(link.journey_config);
+  if(rt.commerce){
+    const profile=await db.query("SELECT preferences FROM wa_commerce_profiles WHERE connection_id=$1",[c]);
+    Object.assign(cfg,(await import("./schedule")).schedule(cfg,profile.rows[0]?.preferences));
+  }
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[c+":"+e.sender_key]);
   const {rows:[old]}=await db.query(`SELECT * FROM wa_conversations WHERE connection_id=$1
     AND sender_key=$2 AND state<>'EXPIRED' FOR UPDATE`,[c,e.sender_key]);

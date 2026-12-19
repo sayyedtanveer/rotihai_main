@@ -10,8 +10,11 @@ export function BusinessSwitches() {
     queryKey:[endpoint],gcTime:0,retry:false,refetchInterval:15000,refetchOnWindowFocus:"always",
     queryFn:async({signal})=>{
       const {data}=await api.get<SwitchRow[]>(endpoint,{signal});
-      if(!Array.isArray(data)||!choices.every(([id])=>data.some(r=>r.id===id &&
-        typeof r.enabled==="boolean" && Number.isInteger(r.revision)))) throw Error();
+      if(!Array.isArray(data)||!choices.every(([id])=>{
+        const row=data.find(r=>r.id===id);
+        // Older servers have all the original controls but no SMS fallback yet.
+        return row ? typeof row.enabled==="boolean" && Number.isInteger(row.revision) : id==="customerSms";
+      })) throw Error();
       return data;
     }
   });
@@ -33,15 +36,19 @@ export function BusinessSwitches() {
   const rows=q.data;
   return <section aria-label="Business features" className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <span className="rounded-full bg-teal-100 px-3 py-1 font-semibold text-teal-950">QA · {rows.filter(r=>r.enabled).length} of {choices.length} on</span>
+      <span className="rounded-full bg-teal-100 px-3 py-1 font-semibold text-teal-950">QA · {rows.filter(r=>r.enabled).length} of {rows.length} on</span>
       <span role="status" className="font-medium">{save.isPending?"Saving…":notice}</span>
     </div>
     <div className="columns-1 gap-3 lg:columns-2">
-      {[[0,5,"Sign-in and registration"],[5,8,"Messages and alerts"],[8,10,"Delivery and search"],[10,13,"Business records"]].map(([start,end,title])=>
+      {[[0,6,"Sign-in and registration"],[6,9,"Messages and alerts"],[9,11,"Delivery and search"],[11,14,"Business records"]].map(([start,end,title])=>
         <div key={title} className="mb-3 break-inside-avoid overflow-hidden rounded-xl border bg-card">
           <h2 className="bg-muted/60 px-4 py-2 text-sm font-semibold">{title}</h2>
           {choices.slice(Number(start),Number(end)).map(([id,name,hint])=>{
-            const row=rows.find(r=>r.id===id)!;
+            const row=rows.find(r=>r.id===id);
+            if(!row) return <div key={id} className="border-t px-4 py-3 text-sm">
+              <div className="font-medium">{name}</div>
+              <p className="text-xs text-muted-foreground">SMS fallback is unavailable on this server version.</p>
+            </div>;
             const asking=confirm?.id===id && confirm.revision===row.revision;
             const reason=row.reason==="Document protection is missing."
               ? "Applications can’t be saved until document protection is set up."
@@ -51,6 +58,10 @@ export function BusinessSwitches() {
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm font-medium">{name}</div>
+                  {id==="customerSms" && <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    WhatsApp first. After 60 seconds, customers can choose SMS if the code hasn’t arrived.
+                    Existing web, Partner and Rider sign-in stay unchanged.
+                  </p>}
                   <div id={"status-"+id} className="mt-1 text-xs leading-5">
                     <span className={(!row.enabled?"text-muted-foreground":reason?"text-amber-800 dark:text-amber-300":"text-teal-800 dark:text-teal-300")+" font-medium"}>
                       {status}

@@ -5,6 +5,7 @@ import type {AuthenticatedAdminRequest} from "./adminAuth";
 import {validateHostedQa,hostedFeatures} from "./hostedQaPolicy";
 import {choices,type Choice} from "../shared/businessChoices";
 import {replaceChoices,managedChoices,businessOn} from "./businessSwitchState";
+import { whatsappOtpConfigured, smsOtpConfigured } from "./services/customerOtpPolicy";
 
 const path="/api/admin/business-switches";
 const ids=choices.map(([id])=>id);
@@ -22,6 +23,16 @@ function reason(id:Choice,env:NodeJS.ProcessEnv,rows:Row[]) {
   if(id==="analytics") return "";
   if(id==="agreements") return "";
   if(!hostedFeatures(env)) return "This test site still has restricted access.";
+  if(id==="customerSms") {
+    if(!rows.find(r=>r.id==="customerCode")?.enabled) return "Customer sign-in codes are paused.";
+    if(!whatsappOtpConfigured(env) || !rows.find(r=>r.id==="whatsapp")?.enabled)
+      return "Set up WhatsApp sign-in first.";
+    if(!smsOtpConfigured(env)) return "Set up the SMS provider and approved customer template.";
+    return "";
+  }
+  if(id==="customerCode" && env.WHATSAPP_CUSTOMER_OTP_ENABLED==="true") {
+    return whatsappOtpConfigured(env) && rows.find(r=>r.id==="whatsapp")?.enabled ? "" : "Check WhatsApp sign-in and approved test numbers.";
+  }
   if(id.endsWith("Code")) {
     const prefix=id==="customerCode"?"TWO_FACTOR":id==="partnerCode"?"ROTIHAI_PARTNER":"ROTIHAI_RIDER";
     const provider=env[id==="customerCode"?"CUSTOMER_OTP_PROVIDER":prefix+"_OTP_PROVIDER"];
@@ -60,6 +71,8 @@ export async function installBusinessSwitches(app:Express,pool:Pool,guard:Reques
           if(schema.rows[0]?.installed!==true){status="missing";return;}
         }
         const data=await pool.query<Row>("SELECT id,enabled,revision FROM qa_business.switches WHERE id=ANY($1::text[])",[ids]);
+        // Existing sites have thirteen rows. Materialize the optional setting only on first authorized edit.
+        if(!data.rows.some(r=>r.id==="customerSms")) data.rows.push({id:"customerSms",enabled:false,revision:0});
         if(data.rows.length!==ids.length || !ids.every(id=>data.rows.some(r=>r.id===id && typeof r.enabled==="boolean" && Number.isInteger(r.revision)))) throw Error();
         snapshot=data.rows;
         replaceChoices(new Map(snapshot.map(r=>[r.id,r.enabled])));
@@ -113,6 +126,7 @@ export async function installBusinessSwitches(app:Express,pool:Pool,guard:Reques
       try {
         await db.query("BEGIN");
         await db.query("SET LOCAL statement_timeout='2500ms'");
+        if(id==="customerSms") await db.query("INSERT INTO qa_business.switches(id,enabled) VALUES($1,false) ON CONFLICT(id) DO NOTHING",[id]);
         const old=(await db.query<Row>("SELECT id,enabled,revision FROM qa_business.switches WHERE id=$1 FOR UPDATE",[id])).rows[0];
         const active=await db.query(`SELECT 1 FROM public.admin_users a WHERE id=$1 AND role='super_admin'
           AND password_hash NOT LIKE 'temporary:%' AND to_jsonb(a)->>'access_disabled_at' IS NULL

@@ -6,6 +6,7 @@ import { generateAccessToken, generateRefreshToken, hashPassword } from "./userA
 import { checkCustomerOtp, normalizeCustomerPhone, otpCodeLength, OtpError, sendCustomerOtp } from "./services/customerOtp";
 
 import { directLoopbackOtpRequest } from "./services/sharedDevOtp";
+import { customerOtpOptions } from "./services/customerOtpPolicy";
 
 const cooldownMs = 60_000;
 const expiryMs = 5 * 60_000;
@@ -29,6 +30,8 @@ function loopback(req: Request) {
 export function registerCustomerOtpRoutes(app: Express) {
   const limits = new Map<string, { count: number; until: number }>();
   const challenges = new Map<string, Challenge>();
+  // A provider error can permit a later SMS request, never authentication.
+  const fallbackTickets = new Map<string, {id:string; expiresAt:number}>();
   const sending = new Set<string>();
 
   function consume(key: string, maximum: number, windowMs: number) {
@@ -52,12 +55,29 @@ export function registerCustomerOtpRoutes(app: Express) {
     if (device && /^[a-z0-9-]{16,80}$/i.test(device)) consume(`${action}-device:${device}`, max, 10 * 60_000);
   }
 
+  app.post("/api/user/otp/options", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(customerOtpOptions());
+  });
+
   app.post("/api/user/otp/send", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
       if (!businessOn("customerCode")) return res.status(503).json({message:"New sign-in codes are paused."});
       limitClient(req, "send", 10);
       const phone = normalizeCustomerPhone(req.body?.phone);
+      const channel = req.body?.channel;
+      if (channel !== undefined && channel !== "whatsapp" && channel !== "sms" && channel !== "default")
+        throw new OtpError(400,"Choose an available sign-in method.");
+      if (channel === "default" && customerOtpOptions().preferred !== "default")
+        throw new OtpError(409,"Sign-in options changed. Request a new code.");
+      if (channel === "sms") {
+        const previous = challenges.get(phone);
+        const ticket = previous?.mode==="whatsapp" ? previous : fallbackTickets.get(phone);
+        if (!customerOtpOptions().smsFallback || !ticket ||
+            ticket.expiresAt <= Date.now() || ticket.id !== req.body?.challengeId)
+          throw new OtpError(403,"Request a WhatsApp code before switching to SMS.");
+      }
       if (sending.has(phone) || challenges.get(phone)?.busy) throw new OtpError(429, "Please wait before requesting another code.");
       const cooldownKey = `cooldown:${phone}`;
       const phoneLimitKey = `send-phone:${phone}`;
@@ -65,15 +85,25 @@ export function registerCustomerOtpRoutes(app: Express) {
       const phoneAttempts = consume(phoneLimitKey, 5, 60 * 60_000);
       const now = Date.now();
       for (const [key, entry] of challenges) if (entry.expiresAt <= now && !entry.busy) challenges.delete(key);
-      challenges.delete(phone);
+      for (const [key, entry] of fallbackTickets) if (entry.expiresAt <= now) fallbackTickets.delete(key);
       sending.add(phone);
       try {
-        const provider = await sendCustomerOtp(phone, loopback(req));
+        const provider = channel === "whatsapp" || channel === "sms"
+          ? await sendCustomerOtp(phone, loopback(req), "customer", channel)
+          : await sendCustomerOtp(phone, loopback(req));
         const id = randomUUID();
+        fallbackTickets.delete(phone);
         challenges.set(phone, { ...provider, id, expiresAt: Date.now() + expiryMs, attempts: 0, busy: false });
         res.json({ challengeId: id, codeLength: otpCodeLength, retryAfterSeconds: cooldownMs / 1000 });
       } catch (error) {
-        // Configuration errors occur before any SMS request. Keep counting the client attempt.
+        if (error instanceof OtpError && error.status===502 && channel==="whatsapp" &&
+            req.body?.offerSms===true && customerOtpOptions().smsFallback) {
+          challenges.delete(phone);
+          const fallbackId=randomUUID();
+          fallbackTickets.set(phone,{id:fallbackId,expiresAt:Date.now()+expiryMs});
+          return res.status(502).json({message:error.message,code:"WHATSAPP_UNCONFIRMED",fallbackId,retryAfterSeconds:60});
+        }
+        // Configuration errors occur before any provider request. Keep counting the client attempt.
         if (error instanceof OtpError && error.status === 503) {
           limits.delete(cooldownKey);
           phoneAttempts.count -= 1;
@@ -96,7 +126,7 @@ export function registerCustomerOtpRoutes(app: Express) {
       if (!challenge || challenge.id !== req.body?.challengeId || challenge.expiresAt <= Date.now() || challenge.attempts >= 5) {
         throw new OtpError(400, "The code is invalid or expired. Request a new code.");
       }
-      if (challenge.busy) throw new OtpError(429, "Verification is already in progress.");
+      if (sending.has(phone) || challenge.busy) throw new OtpError(429, "Verification is already in progress.");
       challenge.busy = true;
       challenge.attempts += 1;
       try {

@@ -102,6 +102,10 @@ export function installCheckout(app:Express,rt:Runtime){
       const s=unseal<Session>(rt.key,w.connection_id+":"+w.conversation_id,w.sealed_session);
       const {quote}=checkSession(s,w.version,w.cart_revision,w.session_version);
       const config=configSchema.parse(w.journey_config);
+      if(rt.commerce){
+        const [prefs]=(await tx.execute(sql`SELECT preferences FROM wa_commerce_profiles WHERE connection_id=${w.connection_id}`)).rows as any[];
+        if(!(await import("./schedule")).schedule(config,prefs?.preferences).ordering)throw new CheckoutConflict("CART_CHANGED");
+      }
       const ctx=await catalog(w.chef_id,config,hash,w.conversation_id);
       if(rt.verification && s.cart.some(l=>l.id!==w.chef_id+"-P2"||l.variantId!==w.chef_id+"-V2"))throw denied();
       if(!config.ordering||!ctx.open||!validCart(s.cart,ctx)||ctx.catalog.some(i=>s.cart.some(l=>l.id===i.id)&&/roti/i.test(i.category)))throw new CheckoutConflict("CART_CHANGED");
@@ -166,6 +170,7 @@ export async function projectNotice(rt:Runtime){
      WHERE g.enabled AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND c.status='active' AND c.environment=$1 AND w.consent_at IS NOT NULL AND o.billing_snapshot->>'orderSource'='WHATSAPP'
        AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
        AND v.state='OPEN' AND v.journey_state<>'HUMAN_HANDOVER'
+       ${rt.commerce?"AND NOT EXISTS(SELECT 1 FROM wa_commerce_profiles p WHERE p.connection_id=c.id AND p.preferences->>'notifications'='false')":""}
        AND w.consent_at>now()-interval '24 hours' AND (w.checked_at IS NULL OR w.checked_at<now()-interval '5 seconds')
      ORDER BY w.checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF v,w SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
    if(!w)return;

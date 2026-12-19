@@ -92,3 +92,15 @@ Use [P3 verification](P3_VERIFICATION_REPORT.md) for the non-overlapping baselin
 ## P4 evidence
 
 See [verified runs](P4_VERIFICATION_REPORT.md) and [A–L matrix](P4_ACCEPTANCE_REPORT.md). The isolated race test starts a temporary PostgreSQL cluster. The local application test requires the approved loopback profile, a disabled Direct switch and synthetic hotel fixtures. Run serially and verify rollback. Keep the dedicated gateway fixture separate.
+
+## P6 local integration
+
+Use the --commerce variant of tests/direct-p4-linked.cjs on pre-11 local schema only. Check rollback after each success and negative case. tests/direct-p6.test.ts covers time windows, plan estimates, number verification and permission negatives using injected transport. Keep UI/Meta tests separate.
+
+[Evidence and remaining gates](P6_READINESS.md)
+
+Repeat --commerce and all three exception cases per P6_READINESS.md. Verify invoice replay, rule mismatch and conflicting payload. Run tests/direct-p4-race.test.cjs against its disposable cluster for cross-worker contention, retry retention, expiry and hotel isolation.
+
+## P6 local rerun
+
+See [runtime evidence](P6_RUNTIME_TEST_EVIDENCE.md) for the rollback-only command matrix and measured limits. Run the built-server QA fixture tests after building. Run the cross-app alarm tests from a checkout whose parent contains both application repositories. Keep SMS and Graph fully mocked. Test paused settings, disallowed recipients, stale switch snapshots, cooldown, channel replacement, failed delivery, ticket misuse, expiry and replay. Confirm SMS remains off on sites without the optional switch.

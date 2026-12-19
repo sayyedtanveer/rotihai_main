@@ -1,5 +1,6 @@
 export const choices = [
   ["customerCode","Customer sign-in codes","Send a new code to customers."],
+  ["customerSms","Customer App · SMS fallback","Let customers request SMS after a WhatsApp code. WhatsApp stays first. No automatic second message."],
   ["partnerCode","Partner sign-in codes","Send a new code to food partners."],
   ["riderCode","Rider sign-in codes","Send a new code to riders."],
   ["partnerJoin","Partner registration","Let new food partners apply."],
