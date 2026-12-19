@@ -185,9 +185,9 @@ export async function simulate(fixture:{id:string;requirements:string[]},install
  await verifyMockOtp();
  const period=month();
  const terms=plan.parse({name:"QA mock",effective:period,frequency:"monthly",status:"simulation",
-   allowance:0,trialDays:0,base:1000,perOrder:125,perMessage:0,overage:"charge",features:["ordering"]});
- const fees=estimate(terms,period,{completed:1,out:replies+1},{payment:1125});
- ensure(fees.total===1125 && fees.state==="balanced" && fees.outstanding===0);
+   allowance:0,trialDays:0,base:0,perOrder:500,perMessage:0,overage:"charge",features:["ordering"]});
+ const fees=estimate(terms,period,{completed:1,out:replies+1},{payment:500});
+ ensure(fees.total===500 && fees.state==="balanced" && fees.outstanding===0);
  return {orderId,checks:requirements.length,inbound:inbound.size,replies:replies+1,amount,hotel:final.vendorPaidPaise,rider:final.riderPaidPaise,status:final.settlementStatus,trace,
    mockOtpVerified:true,previewPaise:fees.total};
 }

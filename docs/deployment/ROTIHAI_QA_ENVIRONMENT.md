@@ -189,7 +189,7 @@ The run reads the QA draft before and after, matches the twelve requirement keys
 
 ## P6 promotion to QA
 
-Integrate 9892bdc with baseline 491ce3e. The previous QA mock intake guard and Hotel A rehearsal remain in place. The rehearsal now also checks the WhatsApp authentication template with an in-memory transport, rejects a wrong code and different phone, and balances a sample ₹11.25 plan using the existing estimator. It cannot authenticate an account or issue a token. The plan preview is independent of the ₹275 order split. No WhatsApp or SMS configuration is needed for this rehearsal.
+Integrate 9892bdc with baseline 491ce3e. The previous QA mock intake guard and Hotel A rehearsal remain in place. The rehearsal now also checks the WhatsApp authentication template with an in-memory transport, rejects a wrong code and different phone, and balances a ₹5 per completed order QA plan with free service replies using the existing estimator. It cannot authenticate an account or issue a token. The plan preview is independent of the ₹275 order split. No WhatsApp or SMS configuration is needed for this rehearsal.
 
 After deploying both Render services, compare /api/ready and /api/health X-QA-Revision with the remote QA SHA. Confirm QA-origin preflight, public menu, denied unsigned webhook and unauthorized Admin access. Run the rehearsal from the QA site with an unmanaged Super Admin and check both balances. Verify Customer App options separately on QA. Never turn on static OTP or a live provider to make a mock test pass.
 

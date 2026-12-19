@@ -132,7 +132,33 @@ function launch(config: string, coexist: boolean) {
     },
   );
 }
+function IndiaPreview() {
+  const [counts, setCounts] = useState(["1","0","0","0","0"]);
+  const rates = [50000,1150,1150,8631,24971];
+  const labels = ["Completed orders","Utility outside 24 hours","Authentication","Marketing","International authentication"];
+  const valid = counts.every(s => /^\d{1,8}$/.test(s));
+  const cost = rates.slice(1).reduce((sum,rate,i)=>sum+rate*Number(counts[i+1]),0);
+  return <section className="rounded-lg border bg-muted/30 p-4 space-y-3">
+    <h3 className="font-semibold">India · ₹5 per completed order + Meta</h3>
+    <p>QA estimate only. Enter billable delivered templates. Incoming messages, service replies and eligible utility replies within the 24-hour customer service window are free.</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {labels.map((label,i)=><label key={label}>{label} · ₹{rates[i]/10000}
+        <input className={input} type="text" inputMode="numeric" maxLength={8} value={counts[i]}
+          onChange={e=>setCounts(counts.map((v,j)=>i===j?e.target.value:v))}/>
+      </label>)}
+    </div>
+    <p role="status" className="font-semibold">{valid ?
+      `RotiHai ₹${Number(counts[0])*5} + Meta ₹${(cost/10000).toFixed(4)} = ₹${(Math.round((cost+Number(counts[0])*rates[0])/100)/100).toFixed(2)}`
+      : "Enter whole numbers, including zero for unused categories."}</p>
+    <p className="text-xs">Manual estimate at <a className="underline" href="https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing" target="_blank" rel="noopener noreferrer">Meta India list rates</a> effective 1 October 2026. Excludes volume discounts and tax. No invoice or charge. Hotel statements track RotiHai fees separately.</p>
+  </section>;
+}
+
 export function Commerce({ partner = false }: { partner?: boolean }) {
+  const qa = !partner && window.location.origin==="https://rotihai-qa-frontend.onrender.com" &&
+    import.meta.env.VITE_API_URL?.replace(/\/$/,"")==="https://rotihai-main-uzjl.onrender.com";
+  const now = new Date();
+  const nextMonth = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1)).toISOString().slice(0,7);
   const root = "/api/" + (partner ? "partner" : "admin") + "/whatsapp/commerce";
   const [period, periodSet] = useState(new Date().toISOString().slice(0, 7));
   const [after, page] = useState("");
@@ -181,6 +207,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
       </button>
       {open && (
         <div className="space-y-4 border-t p-4">
+          {qa && <IndiaPreview/>}
           <label>
             Statement month (UTC){" "}
             <input
@@ -191,7 +218,12 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
             />
           </label>
           {result.isLoading && <p>Loading hotels…</p>}
-          {result.isError && <p role="alert">Commerce is unavailable. Check setup and permissions.</p>}
+          {result.isError && <div role="alert" className="space-y-2">
+            <p>{(result.error as any)?.response?.status===404 ?
+              (qa ? "Hotel statements are offline. Verify Direct migrations 09–12 and restart the QA API. The calculator above works independently." : "Hotel statements are offline. Contact the administrator.") :
+              (result.error as any)?.response?.status===403 ? "Access denied. Check your role and Direct settings." : "Could not load hotel statements."}</p>
+            <Button variant="outline" onClick={()=>result.refetch()}>Retry statements</Button>
+          </div>}
           {message && (
             <p role="status" className="rounded-lg bg-muted p-3">
               {message}
@@ -622,7 +654,8 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                         });
                       }}
                     >
-                      <Field label="Plan" name="name" />
+                      {qa && <p className="col-span-full">The preset covers ₹5 per completed order. Keep the flat message fee at zero. Estimate Meta costs separately above.</p>}
+                      <Field label="Plan" name="name" value={qa?"Direct India · ₹5 per completed order":undefined} />
                       <label>Plan status
                         <select name="status" className={input}>
                           <option value="simulation">Simulate</option>
@@ -636,7 +669,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                           <label key={feature}><input type="checkbox" name="features" value={feature} defaultChecked /> {feature}</label>)}
                       </fieldset>
                       <p className="col-span-full text-xs">Each month can have one saved version. Drafts do not replace the active preview. Use a later month for changes.</p>
-                      <Field type="month" name="effective" label="Effective month" value={period} />
+                      <Field type="month" name="effective" label="Effective month" value={qa && period<nextMonth?nextMonth:period} />
                       <label>
                         Frequency
                         <select className={input} name="frequency">
@@ -658,7 +691,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                         perOrder: "Extra order (paise)",
                         perMessage: "Outbound (paise)",
                       }).map(([k, label]) => (
-                        <Field key={k} label={label} type="number" name={k} value="0" />
+                        <Field key={k} label={label} type="number" name={k} value={qa && k==="perOrder"?"500":"0"} />
                       ))}
                       <Button>Save preview</Button>
                     </form>

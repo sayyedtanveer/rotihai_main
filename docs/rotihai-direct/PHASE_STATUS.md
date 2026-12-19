@@ -104,3 +104,6 @@ The owner authorized P6 development and a branch checkpoint while Meta approval 
 ## P6 QA integration
 
 Owner approved QA promotion and mock verification only. Combined P6 9892bdc with QA 491ce3e including the existing mock gate and Hotel A rehearsal. Customer client reference d4b3ed3. The merged local PostgreSQL rollback run verified payment retry, invoice, settlement, metering and balanced fees. See [QA steps](../deployment/ROTIHAI_QA_ENVIRONMENT.md#p6-promotion-to-qa). Deployment and hosted results require independent confirmation. No automatic migrations, production release or P7.
+
+## Direct India QA preview
+Owner selected ₹5 per completed order plus Meta cost for QA simulation. The Admin preset uses 500 paise per extra order, no allowance or base and zero flat message fee. Estimate only delivered billable India templates separately with the [Meta INR list](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing) effective 1 October 2026. Utility outside the service window and domestic authentication cost ₹0.115 each, marketing ₹0.8631 and international authentication ₹2.4971 where applicable. Manual estimate excludes discounts and tax. No automatic cost import, fee posting or changes to checkout or hotel settlement. A saved plan requires an eligible connection and future month.
