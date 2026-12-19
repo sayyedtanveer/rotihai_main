@@ -6,7 +6,7 @@ import { transaction, type Runtime } from "./store";
 import { digest } from "./protocol";
 import { configSchema } from "./journey";
 import { options, completion, challenge, verifyAssets } from "./signup";
-import { statement, month, plan } from "./meter";
+import { statement, statementReview, month, plan } from "./meter";
 
 const hour = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const prefs = z
@@ -16,6 +16,7 @@ const prefs = z
     supportFrom: hour,
     supportUntil: hour,
     notifications: z.boolean(),
+    printColor: z.enum(["green","indigo","maroon"]).optional(),
     greeting: z
       .string()
       .trim()
@@ -67,6 +68,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
         const connection = req.params.id;
         if (
           typeof period !== "string" ||
+          (req.query.after !== undefined && req.query.after !== "" && !z.string().uuid().safeParse(req.query.after).success) ||
           !/^20\d\d-(0[1-9]|1[012])$/.test(period) ||
           (connection && !z.string().uuid().safeParse(connection).success)
         )
@@ -106,7 +108,22 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
             );
             if (!write) {
               const hotels = [];
-              for (const c of data.rows.slice(0, 20)) {
+              const visible = data.rows.slice(0,20);
+              const queues = await db.query(
+                `SELECT connection_id, count(*) FILTER (WHERE state='pending')::int pending,
+                  count(*) FILTER (WHERE state='dead')::int dead,
+                  count(*) FILTER (WHERE state='uncertain')::int uncertain,
+                  count(*) FILTER (WHERE state='pending' AND attempts>0)::int retrying,
+                  coalesce(max(greatest(0,floor(extract(epoch from now()-next_attempt_at))))
+                    FILTER (WHERE state='pending'),0)::int lag
+                 FROM (
+                   SELECT connection_id,state,attempts,next_attempt_at FROM wa_inbox_events
+                     WHERE connection_id=ANY($1::uuid[]) AND state IN ('pending','dead')
+                   UNION ALL
+                   SELECT connection_id,state,attempts,next_attempt_at FROM wa_outbox
+                     WHERE connection_id=ANY($1::uuid[]) AND state IN ('pending','dead','uncertain')
+                 ) q GROUP BY connection_id`, [visible.map(row=>row.id)]);
+              for (const c of visible) {
                 const verified =
                   !!c.validated_at && (!c.expires_at || +c.expires_at > Date.now()) && c.status !== "revoked";
                 const number =
@@ -131,7 +148,9 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   preferences: c.preferences,
                   config: c.journey_config,
                   version: c.journey_revision,
+                  queue: queues.rows.find(x=>x.connection_id===c.id) ?? {pending:0,dead:0,uncertain:0,retrying:0,lag:0},
                   statement: await statement(db, c.id, period),
+                  review: await statementReview(db,c.id,period),
                 });
               }
               return { hotels, next: data.rows.length > 20 ? hotels.at(-1)?.id : null, period };
@@ -163,7 +182,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                 [response.nonce, actor],
               );
             } else if (input.action === "finish") {
-              if (c.nonce !== input.proof.nonce || c.nonce_actor !== actor || +c.nonce_until < Date.now())
+              if (c.nonce !== input.proof.nonce || c.nonce_actor !== actor || !c.nonce_until || +c.nonce_until <= Date.now())
                 return 403;
               const demo = options(rt, c.id).mode === "demo";
               if (demo && (input.proof.code !== "local-demo" || input.proof.coexist)) return 403;
@@ -206,7 +225,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
               );
               if (input.status === "revoked")
                 await update(
-                  "UPDATE wa_commerce_profiles SET verified_number=NULL,nonce=NULL,validated_at=NULL WHERE connection_id=$1",
+                  "UPDATE wa_commerce_profiles SET verified_number=NULL,nonce=NULL,nonce_actor=NULL,nonce_until=NULL,validated_at=NULL,expires_at=NULL WHERE connection_id=$1",
                 );
             } else if (input.action === "plan") {
               if (

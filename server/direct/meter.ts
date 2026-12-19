@@ -13,7 +13,8 @@ export const plan = z
     perOrder: money,
     perMessage: money,
     overage: z.enum(["charge", "waive"]),
-    features: z.array(z.enum(["ordering", "support", "analytics", "qr"])).max(4),
+    features: z.array(z.enum(["ordering", "support", "analytics", "qr"])).max(4)
+      .refine(values => new Set(values).size === values.length),
   })
   .strict();
 export const month = (d = new Date()) => d.toISOString().slice(0, 7);
@@ -52,7 +53,11 @@ export async function statement(db: PoolClient, id: string, period: string) {
     "SELECT terms FROM wa_plan_versions WHERE connection_id=$1 AND effective_at<=$2 ORDER BY effective_at DESC LIMIT 25",
     [id, since],
   );
-  const t = versions.map((v) => plan.parse(v.terms)).find((p) => p.status !== "draft");
+  // Do not allow a long series of drafts to hide the last effective plan.
+  const current = versions.find(v=>v.terms.status!=="draft") ?? (versions.length===25 ?
+    (await db.query(`SELECT terms FROM wa_plan_versions WHERE connection_id=$1 AND effective_at<=$2
+       AND terms->>'status'<>'draft' ORDER BY effective_at DESC LIMIT 1`, [id,since])).rows[0] : undefined);
+  const t = current ? plan.parse(current.terms) : undefined;
   const trial = t ? new Date(Date.parse(start(t.effective)) + t.trialDays * 86400000) : new Date(since);
   const { rows } = await db.query(
     `SELECT kind,count(*)::int n, count(*) FILTER(WHERE occurred_at>=$3)::int billable,
@@ -65,8 +70,13 @@ export async function statement(db: PoolClient, id: string, period: string) {
   } = await db.query(
     `SELECT count(distinct conversation_id) FILTER (WHERE kind='in')::int conversations,
    count(distinct conversation_id) FILTER (WHERE kind='CART_REVIEW')::int carts,
-   count(distinct conversation_id) FILTER (WHERE kind='CART_REVIEW' AND NOT EXISTS
-    (SELECT 1 FROM wa_usage o WHERE o.connection_id=u.connection_id AND o.conversation_id=u.conversation_id AND o.kind='order'))::int abandoned
+   count(distinct conversation_id) FILTER (WHERE kind='HUMAN_HANDOVER')::int handovers,
+   count(distinct conversation_id) FILTER (WHERE kind='CART_REVIEW' AND EXISTS
+    (SELECT 1 FROM wa_usage o WHERE o.connection_id=u.connection_id AND o.conversation_id=u.conversation_id
+      AND o.kind='order' AND o.occurred_at>=u.occurred_at
+      AND o.occurred_at<(($2::timestamptz AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'))::int converted,
+   count(*) FILTER (WHERE kind='out' AND cost_paise IS NULL)::int AS "unknownCosts",
+   sum(cost_paise) FILTER (WHERE kind='out')::text AS "recordedCost"
    FROM wa_usage u WHERE connection_id=$1 AND occurred_at>=$2::timestamptz
    AND occurred_at<(($2::timestamptz AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'`,
     [id, since],
@@ -88,5 +98,37 @@ export async function statement(db: PoolClient, id: string, period: string) {
   const amount = Object.fromEntries(rows.map((a) => [a.kind, Number(a.amount)]));
   const usage = Object.fromEntries(rows.map((a) => [a.kind, a.billable]));
   const fees = estimate(t && trial > new Date(since) ? { ...t, base: 0 } : t, period, usage, adjust);
-  return { count, amount, traffic, adjust, usage, versions, terms: t, fees, categories };
+  const {unknownCosts,recordedCost,...funnel}=traffic;
+  const messaging = { missing:unknownCosts, recordedPaise:recordedCost==null?null:Number(recordedCost) };
+  // A chat with several cart reviews still counts once.
+  funnel.abandoned=funnel.carts-funnel.converted;
+  const preview = {
+    enabled: t?.status==="simulation" ? t.features : [],
+    trialUntil: t?.trialDays ? trial.toISOString() : null,
+    includedUsed: Math.min(usage.completed??0,t?.allowance??0),
+    remaining: Math.max(0,(t?.allowance??0)-(usage.completed??0)),
+  };
+  return { count, amount, traffic:funnel, adjust, usage, versions, terms: t, fees, categories, messaging, preview };
+}
+
+// Reconcile only existing usage sources. A missing receipt is never inferred from a message.
+export async function statementReview(db:PoolClient, id:string, period:string) {
+  const {rows:[totals]}=await db.query(
+    `SELECT count(*)::int checked,
+       count(*) FILTER(WHERE w.order_id IS NULL OR o.id IS NULL
+         OR o.billing_snapshot->>'orderSource' IS DISTINCT FROM 'WHATSAPP'
+         OR round(o.total*100) IS DISTINCT FROM u.amount_paise
+         OR (u.kind='completed' AND (o.delivered_at IS NULL OR o.status::text IS DISTINCT FROM 'delivered'))
+       )::int exceptions
+     FROM wa_usage u JOIN wa_connections c ON c.id=u.connection_id
+       LEFT JOIN wa_checkouts w ON w.connection_id=u.connection_id AND w.order_id=u.source AND w.conversation_id=u.conversation_id
+       LEFT JOIN orders o ON o.id=w.order_id AND o.chef_id=c.chef_id AND o.user_id=w.customer_id
+     WHERE u.connection_id=$1 AND u.kind IN ('order','paid','completed','cancelled')
+       AND u.occurred_at>=$2::timestamptz
+       AND u.occurred_at<(($2::timestamptz AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'`,
+    [id,start(period)]);
+  const {rows}=await db.query(
+    `SELECT kind,paise::int paise,created_at FROM wa_preview_entries
+     WHERE connection_id=$1 AND period=$2 ORDER BY created_at DESC,id DESC LIMIT 21`,[id,period+"-01"]);
+  return {...totals, entries:rows.slice(0,20), more:rows.length>20};
 }

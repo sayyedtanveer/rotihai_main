@@ -118,3 +118,11 @@ GET /api/{partner|admin}/whatsapp/commerce?period=YYYY-MM&after=<uuid> returns a
 [Evidence and remaining gates](P6_READINESS.md)
 
 POST /api/admin/business-finance/direct-preview requires an authorized invoice_prepare operator, enabled commerce, UUID Idempotency-Key and JSON connection UUID, period YYYY-MM, supplyDay YYYY-MM-DD within period, place (two digits), jurisdiction (cgst_sgst, cgst_utgst or igst) and rule (approved inclusive platform_service). Returns a frozen calculation. Conflicting replay returns 409. No invoice number or charge.
+
+## P6 Customer App and commerce follow-up
+
+POST /api/user/otp/options accepts an empty JSON object. It returns preferred (whatsapp, default or paused) and smsFallback. Do not send a phone or cache this response. Only an older server's 404 permits compatibility fallback on an options error. A changed method requires a fresh customer action.
+
+POST /api/user/otp/send supports the existing phone-only request for older clients. The new client specifies channel. An explicit default is rejected with 409 during the WhatsApp rollout. A WhatsApp request may set offerSms. With an enabled fallback and unconfirmed provider delivery the server returns 502, WHATSAPP_UNCONFIRMED, fallbackId and retryAfterSeconds. This ticket cannot be used to authenticate. An explicit SMS request supplies the same phone and challengeId from the WhatsApp step or the fallbackId as challengeId. The API enforces the enabled option, TTL, replacement rules and 60-second cooldown. A successful send returns the unchanged challengeId, codeLength and retryAfterSeconds. Verify sends the new challenge ID, phone, code and optional name. Never automatically send both.
+
+GET /api/{admin|partner}/whatsapp/commerce uses period and an optional UUID after cursor. Each scoped hotel includes queue totals, preview allowance and entitlements, missing messaging costs, a check of recorded order events and up to 20 recent simulation adjustments. Invalid non-empty cursors return 400. The profile command accepts printColor green, indigo or maroon. Only the existing Admin endpoint can set plan terms or adjustments.

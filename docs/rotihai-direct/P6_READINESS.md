@@ -1,5 +1,7 @@
 # P6 implementation and non-AI readiness review
 
+Historical checkpoint. Use the [P6 acceptance report](P6_ACCEPTANCE_REPORT.md) for the latest local run and remaining release decisions.
+
 ## Decision
 
 P5 was published and fast-forwarded from remote QA 346d828 to 2987dd6059e7dda56c99245ae20dbfa005c7c4fa with owner approval. No divergence. Remote P5 and QA matched. The owner explicitly requested parallel P6 development before P5 Meta evidence. P6 is isolated on codex/rotihai-direct-p6, uncommitted. Production, P7 and commercial activation excluded.

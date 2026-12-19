@@ -97,3 +97,7 @@ Manual 09_meta_qa.sql permits QA synthetic Meta bindings and preserves mock uniq
 [Evidence and remaining gates](P6_READINESS.md)
 
 11 now includes wa_invoice_previews alongside four other RLS tables. Verify all five and five triggers with 12. Profile dispatch_after and recipient_slots coordinate the pilot workers with a 250 ms connection interval and six seconds per recipient. Verify the revised schema before restart.
+
+## P6 follow-up
+
+No additional SQL is needed for the fallback setting. qa_business.switches stores customerSms with enabled=false and revision zero on first edit inside the existing authorized transaction. qa_business.history remains append-only. Missing row reads as disabled. No missing original switch is tolerated. No phone or code is stored here. The queue and review summaries read existing Direct tables. The manual 11/12 gate still applies to the commerce module.

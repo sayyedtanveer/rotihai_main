@@ -101,6 +101,9 @@ export function workerSubjects(rt:Runtime){
   if(rt.pilot)return rt.pilot.subjects;
   return rt.verification?.fixtures.map(f=>f.connection+":"+digest(rt.key,f.connection+":"+f.sender))??null;
 }
+// Rotate among ready hotels. Database locks and the earlier-event check still
+// decide ownership and ordering when several instances run concurrently.
+const lastHotel = new WeakMap<Runtime,string>();
 export async function consume(rt:Runtime){
   return transaction(rt.pool,async db=>{
     const {rows:[e]}=await db.query<Inbox>(`SELECT i.* FROM wa_inbox_events i JOIN wa_connections c ON c.id=i.connection_id
@@ -108,8 +111,10 @@ export async function consume(rt:Runtime){
       AND ($2::text[] IS NULL OR i.connection_id::text||':'||i.sender_key=ANY($2))
       AND NOT EXISTS(SELECT 1 FROM wa_inbox_events p WHERE p.connection_id=i.connection_id
         AND p.sender_key=i.sender_key AND p.state='pending' AND p.id<i.id)
-      ORDER BY ${rt.commerce?"i.next_attempt_at,":""}i.id LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
+      ORDER BY ${rt.commerce?"(i.connection_id <= $3::uuid),i.connection_id,i.next_attempt_at,":""}i.id
+      LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,[rt.env,workerSubjects(rt),...(rt.commerce?[lastHotel.get(rt)??null]:[])]);
     if(!e) return false;
+    if(rt.commerce) lastHotel.set(rt,e.connection_id);
     await db.query("SAVEPOINT effect");
     try {
       const {rows:[active]}=await db.query("SELECT s.revision,c.chef_id,c.business_account_id,c.phone_number_id "+gate(rt)+" AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,e.connection_id]);

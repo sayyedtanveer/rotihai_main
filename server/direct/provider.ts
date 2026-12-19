@@ -1,7 +1,7 @@
 import type {Reply} from './journey';
 import { createHash } from "node:crypto";
 
-export type Send = {template?:{name:string;language:string};reply?:Reply;phoneId:string; recipient:string; body:string; intent:string};
+export type Send = {template?:{name:string;language:string;authenticationCode?:string};reply?:Reply;phoneId:string; recipient:string; body:string; intent:string};
 export type Result = {kind:"sent"; id:string} | {kind:"transient"|"permanent"|"uncertain"};
 export interface Provider { send(request: Send):Promise<Result> }
 
@@ -40,7 +40,13 @@ export class MetaCloud implements Provider {
         controller.signal.addEventListener("abort",()=>reject(Error("timeout")),{once:true});
       })]);
       if (!token || controller.signal.aborted) return {kind:"permanent"};
-      const payload=template?{type:"template",template:{name:template.name,language:{code:template.language}}}
+      const code = template?.authenticationCode;
+      if (code !== undefined && (template?.name !== "rotihai_login_otp" || !/^\d{6}$/.test(code))) return {kind:"permanent"};
+      const components = code ? [
+        {type:"body", parameters:[{type:"text", text:code}]},
+        {type:"button", sub_type:"url", index:"0", parameters:[{type:"text", text:code}]}
+      ] : undefined;
+      const payload=template?{type:"template",template:{name:template.name,language:{code:template.language},components}}
         :messagePayload(reply??{body,choices:[],label:""});
       attempted=true;
       const response=await this.transport("https://graph.facebook.com/"+this.version+"/"+phoneId+"/messages",{

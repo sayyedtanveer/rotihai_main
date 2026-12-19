@@ -80,3 +80,7 @@ Owner requested real onboarding UX with dummy authorization until Meta is ready.
 [Evidence and remaining gates](P6_READINESS.md)
 
 P6 uses a non-posting finance preview pending approved commercial and GST terms. QA mock credentials authorize route registration only. Activation across hotels is a separate operational decision.
+
+## P6 follow-up · 19 December 2026
+
+The owner selected WhatsApp first for the Customer App and a future SMS option controlled by Admin. SMS fallback starts off. Existing unversioned sign-in contracts remain supported. The approved branch publication is separate from QA promotion. Meta approval, a physical handset sign-in, D06–D10 and commercial enforcement are still outstanding. P7 remains on hold and is excluded from release readiness.

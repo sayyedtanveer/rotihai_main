@@ -237,6 +237,12 @@ async function main() {
     const { generateAccessToken, requireSuperAdmin } = load("server/adminAuth");
     const profile = load("server/direct/localProfile");
     await load("server/direct/localVerification").assertFixtures(rt, rt.verification);
+    if (process.argv.includes("--sustained")) {
+      // Keep the 10-minute test free of DDL locks on the shared local cluster.
+      assert(!commerceTest);
+      await require("./direct-sustained.cjs")({rt, fixtures, jobs, q, run, log});
+      return;
+    }
     app.use((req, res, next) => {
       if (req.headers["x-p4-run"] !== run || !profile.localRequest(req)) return res.sendStatus(403);
       res.on("finish", () => {
@@ -326,6 +332,12 @@ async function main() {
 
     const f = fixtures[0],
       phone = f.phone;
+    if (commerceTest) {
+      await q("SAVEPOINT retry_test");
+      await require("./direct-recovery.cjs")({rt,fixtures,jobs,q,run,log});
+      await q("ROLLBACK TO SAVEPOINT retry_test");
+      assert.deepEqual(await request(null,"/api/user/otp/options",{}),{preferred:"default",smsFallback:false});
+    }
     const otp = await request(null, "/api/user/otp/send", { phone });
     const login = await request(null, "/api/user/otp/verify", {
       phone,
@@ -808,6 +820,8 @@ async function main() {
       const dashboard=async(token=pToken,path=pp)=>request(token,path,null,"GET");
       const [a]=(await dashboard()).hotels;
       assert.equal(a.id,cid);
+      assert.equal(a.queue.pending,0);
+      await request(pToken,pp+"?after=invalid",null,"GET",400);
       assert.equal((await dashboard(partnerToken(fixtures[1]))).hotels[0].id,fixtures[1].connection);
       const act=(token,path,input,status=200)=>request(token,path+"/"+cid,input,"POST",status);
       await request(pToken,pp+"/enroll",{authorized:true},"POST",409);
@@ -819,6 +833,8 @@ async function main() {
       await act(pToken,pp,proof);
       await act(pToken,pp,proof,403);
       const profile={action:"profile",config:{...a.config,name:"P6 Test Kitchen"},preferences:{opens:"00:00",closes:"00:00",supportFrom:"00:00",supportUntil:"00:00",greeting:"Hi",notifications:true,payment:"online",delivery:"hotel-policy"},version:a.version};
+      profile.preferences.printColor="indigo";
+      await act(pToken,pp,{...profile,preferences:{...profile.preferences,printColor:"url(bad)"}},400);
       await act(pToken,pp,profile);await act(pToken,pp,profile,409);
       const terms={name:"P6 demo",effective:period,status:"simulation",frequency:"monthly",trialDays:0,allowance:0,
         base:1000,perOrder:125,perMessage:0,overage:"charge",features:["ordering"]};
@@ -844,6 +860,19 @@ async function main() {
       await q("ROLLBACK TO SAVEPOINT p6_load");
       const first=await summary();
       assert(first.verified && first.demo && !first.url);
+      assert.equal(first.preferences.printColor,"indigo");
+      assert.deepEqual(first.statement.preview.enabled,["ordering"]);
+      assert.equal(first.statement.traffic.converted,1);
+      assert.equal(first.statement.traffic.abandoned,0);
+      assert.equal(first.statement.messaging.missing,first.statement.count.out);
+      assert.equal(first.statement.messaging.recordedPaise,null);
+      assert.equal(first.review.checked,3);
+      assert.equal(first.review.exceptions,0);
+      await q("SAVEPOINT unmatched_usage");
+      await q("INSERT INTO wa_usage(connection_id,kind,source,amount_paise) VALUES($1,'order',$2,111)",[cid,uid()]);
+      assert.equal((await summary()).review.exceptions,1);
+      assert.equal((await dashboard(partnerToken(fixtures[1]))).hotels[0].review.exceptions,0);
+      await q("ROLLBACK TO SAVEPOINT unmatched_usage");
       assert.equal(first.statement.count.completed,1);
       assert.equal(first.statement.amount.completed,25900);
       assert.equal(first.statement.fees.outstanding,1125);
@@ -852,6 +881,8 @@ async function main() {
       for(const [kind,paise] of [["credit",125],["payment",1000],["refund",50],["payment",50],["cost",25]])
         await act(admin6,ap,{action:"entry",kind,paise,period});
       const after=(await summary()).statement;
+      assert.equal((await summary()).review.entries.length,5);
+      assert.equal((await dashboard(partnerToken(fixtures[1]))).hotels[0].review.entries.length,0);
       assert.equal(after.fees.outstanding,0);
       assert.equal(after.fees.contribution,975);
       const previewPath="/api/admin/business-finance/direct-preview";
@@ -937,7 +968,7 @@ main()
       e.message.slice(0, 180),
       e.stack
         .split("\n")
-        .filter((s) => s.includes("direct-p4-linked"))
+        .filter((s) => /direct-(p4-linked|sustained|recovery)/.test(s))
         .slice(0, 2),
     );
     process.exitCode = 1;

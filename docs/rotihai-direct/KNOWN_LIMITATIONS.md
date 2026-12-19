@@ -14,3 +14,7 @@ The [P4 gate](P4_ACCEPTANCE_REPORT.md) supersedes P3 delivery status. Physical P
 ## P4 final local result · 18 December 2026
 
 [Final acceptance report and evidence](P4_ACCEPTANCE_REPORT.md) supersedes prior linked-flow gaps. WA-09 and WA-11–15 passed the local checkout, payment retry, release, Rider, notice and tracking path. WA-20 reached mock paid reconciliation and invoice on the same order. Rejected, cancelled and missing-cost cases generated no hotel payout. Direct reporting now requires confirmed delivery and payment. Partner foreground resolution passed on one phone with an independent API session. Full three-app UI verification remains separate. WA-16 and WA-19 retain latest question and event metadata only. COD blocked. Owner acceptance pending. P5 NO-GO.
+
+## P6
+
+Use [current acceptance limits](P6_ACCEPTANCE_REPORT.md). In particular, the Customer App branch is based on published code and the installed device build has not been replaced. No live OTP, grant renewal or commercial posting is evidenced by an offline test.

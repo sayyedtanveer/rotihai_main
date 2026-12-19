@@ -87,3 +87,8 @@ P5 development on codex/rotihai-direct-p5. Local tests 121 passed, one opt-in DB
 Owner authorized P5 publication and parallel P6 development. Remote QA and P5 at 2987dd6. QA recovered after redeployment. Health and readiness 200, Admin connections 401 without login, webhook gated 503. P6 local rollback E2E passed. 166 tests passed across Direct, QA policy and finance suites and one opt-in PostgreSQL test skipped. Both builds and TypeScript passed. Formal acceptance pending. Production NO-GO. P7 deferred.
 
 [Evidence and remaining gates](P6_READINESS.md)
+P6 follow-up on isolated OTP branch. Server build, 22 OTP tests and 54 Direct tests passed with simulated provider responses. Live activation NO-GO pending portfolio access (3441067), App Review and controlled end-to-end verification. See META_WHATSAPP_SETUP.md.
+
+## P6 · parallel development and branch publication authorized
+
+The owner authorized P6 development and a branch checkpoint while Meta approval is pending. The companion Customer App uses the same feature branch name. Read [implementation](P6_IMPLEMENTATION_REPORT.md), [verification](P6_VERIFICATION_REPORT.md), [runtime evidence](P6_RUNTIME_TEST_EVIDENCE.md), [security review](P6_SECURITY_REVIEW.md) and [acceptance](P6_ACCEPTANCE_REPORT.md). These supersede earlier P6 installation and regression notes for this work. Formal acceptance, QA promotion, live onboarding, billing and production remain separate. P7 remains deferred.

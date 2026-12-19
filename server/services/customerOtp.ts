@@ -1,7 +1,9 @@
 import { businessOn, managedChoices } from "../businessSwitchState";
-import { qaRecipientAllowed } from "../hostedQaPolicy";
+import { MetaCloud } from "../direct/provider";
+import { customerOtpOptions } from "./customerOtpPolicy";
+import { hostedFeatures, qaRecipientAllowed } from "../hostedQaPolicy";
 import axios from "axios";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { sharedDevOtpEnabled } from "./sharedDevOtp";
 import { configuredCustomerJwtSecret } from "../userAuth";
 
@@ -65,9 +67,43 @@ async function providerRequest(key: string, path: string, verifying = false) {
   }
 }
 
-export async function sendCustomerOtp(phone: string, local: boolean, purpose: "customer" | "partner" | "rider" = "customer") {
+// Process-local, like the existing five-minute, single-use challenge store.
+const otpKey = randomBytes(32);
+function digest(phone: string, session: string, code: string) {
+  return createHmac("sha256", otpKey).update(["customer", phone, session, code].join(":")).digest();
+}
+
+function whatsappSettings(phone: string) {
+  const id = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const token = process.env.WHATSAPP_API_TOKEN?.trim();
+  if (!hostedFeatures() || !managedChoices() || !businessOn("whatsapp", false) ||
+      process.env.WHATSAPP_CUSTOMER_OTP_ENABLED !== "true" || process.env.WHATSAPP_PROVIDER === "evolution" ||
+      !configuredCustomerJwtSecret() || !/^[6-9]\d{9}$/.test(phone) || !qaRecipientAllowed("phone", phone) ||
+      !id || !/^\d{5,24}$/.test(id) || !token) throw unavailable();
+  return {id, token};
+}
+
+async function sendWhatsApp(phone: string) {
+  const {id, token} = whatsappSettings(phone);
+  const session = randomUUID();
+  const code = randomInt(1000000).toString().padStart(6, "0");
+  const provider = new MetaCloud("v25.0", async () => token, fetch);
+  const result = await provider.send({
+    intent:session, body:"Authentication", phoneId:id, recipient:"91"+phone,
+    template:{name:"rotihai_login_otp", language:"en", authenticationCode:code}
+  });
+  if (result.kind !== "sent") throw new OtpError(502, "WhatsApp verification unavailable. Please try again later.");
+  return {mode:"whatsapp" as const, session, proof:digest(phone, session, code)};
+}
+
+export async function sendCustomerOtp(phone: string, local: boolean, purpose: "customer" | "partner" | "rider" = "customer", channel: "default" | "whatsapp" | "sms" = "default") {
   if (!businessOn(purpose==="customer"?"customerCode":purpose==="partner"?"partnerCode":"riderCode"))
     throw new OtpError(503,"New sign-in codes are paused for this account type.");
+  if (channel === "whatsapp") {
+    if (purpose !== "customer") throw unavailable();
+    return sendWhatsApp(phone);
+  }
+  if (channel === "sms" && (purpose !== "customer" || !customerOtpOptions().smsFallback)) throw unavailable();
   const config = configuration(phone, local, purpose);
   if (config.mode === "mock") return { mode: config.mode, session: randomUUID(), mockPhone: phone, mockPurpose: purpose };
   const result = await providerRequest(config.key, `+91${phone}/AUTOGEN/${encodeURIComponent(config.template)}`);
@@ -79,6 +115,12 @@ export async function sendCustomerOtp(phone: string, local: boolean, purpose: "c
 
 export async function checkCustomerOtp(phone: string, code: unknown, challenge: Awaited<ReturnType<typeof sendCustomerOtp>>, local: boolean, purpose: "customer" | "partner" | "rider" = "customer") {
   if (typeof code !== "string" || !/^\d{6}$/.test(code)) throw new OtpError(400, "Enter the complete verification code.");
+  if (challenge.mode === "whatsapp") {
+    if (purpose !== "customer") throw invalidCode();
+    whatsappSettings(phone);
+    if (!timingSafeEqual(digest(phone, challenge.session, code), challenge.proof)) throw invalidCode();
+    return;
+  }
   const config = configuration(phone, local, purpose);
   if (config.mode !== challenge.mode) throw invalidCode();
   if (config.mode === "mock") {

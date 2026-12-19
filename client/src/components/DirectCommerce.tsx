@@ -23,14 +23,18 @@ type Hotel = {
     minutes: number;
   };
   version: number;
+  queue: {pending:number; retrying:number; dead:number; uncertain:number; lag:number};
+  review: {checked:number; exceptions:number; more:boolean; entries:{kind:string;paise:number;created_at:string}[]};
   statement: {
+    messaging: {missing:number; recordedPaise:number|null};
+    preview: {enabled:string[]; trialUntil:string|null; includedUsed:number; remaining:number};
     adjust: Record<string, number>;
     categories: { kind: string; category: string; n: number }[];
     traffic: Record<string, number>;
     count: Record<string, number>;
     amount: Record<string, number>;
     fees: Record<string, number | string | null>;
-    versions: { terms: { name: string; effective: string } }[];
+    versions: { terms: { name: string; effective: string; status:string; frequency:string } }[];
   };
 };
 const cash = (p: unknown) =>
@@ -183,7 +187,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
               className="rounded border bg-background p-1"
               type="month"
               value={period}
-              onChange={(e) => periodSet(e.target.value)}
+              onChange={(e) => {page("");periodSet(e.target.value);}}
             />
           </label>
           {result.isLoading && <p>Loading hotels…</p>}
@@ -225,7 +229,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
             const demo = h.options.mode === "demo";
             return (
               <fieldset
-                key={h.id + ":" + h.version}
+                key={h.id + ":" + h.version + ":" + period}
                 disabled={busy}
                 className="min-w-0 space-y-3 rounded-xl border p-4"
               >
@@ -246,6 +250,11 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                   )}
                   {h.expires && " · Expires " + new Date(h.expires).toLocaleDateString()}
                 </p>
+                {h.queue && <div className="rounded-lg bg-muted p-3 text-sm" role="status">
+                  <strong>Message queue</strong> · {h.queue.pending} waiting · {h.queue.retrying} retrying · {h.queue.lag}s overdue
+                  <p>{h.queue.dead} stopped · {h.queue.uncertain} need delivery confirmation</p>
+                  {h.queue.uncertain>0 && <p className="font-medium">Check provider receipts before resending.</p>}
+                </div>}
                 {partner && h.status !== "revoked" && (
                   <div className="flex flex-wrap gap-2">
                     {flow?.id === h.id ? (
@@ -348,6 +357,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                             payment: "online",
                             delivery: "hotel-policy",
                             notifications: f.has("notifications"),
+                            printColor: v.printColor,
                           },
                         });
                       }}
@@ -386,6 +396,13 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                         India time. Equal times allow all day within kitchen hours. Online payment and
                         existing hotel delivery policy apply.
                       </p>
+                      <label className="block">QR print colour
+                        <select className={input} name="printColor" defaultValue={h.preferences?.printColor ?? "green"}>
+                          <option value="green">Forest green</option>
+                          <option value="indigo">Indigo</option>
+                          <option value="maroon">Maroon</option>
+                        </select>
+                      </label>
                       <div className="flex flex-wrap gap-3">
                         {["en", "hi", "hinglish"].map((l) => (
                           <label key={l}>
@@ -423,6 +440,9 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                     <a href={h.url} target="_blank" rel="noreferrer" className="underline">
                       Open ordering link
                     </a>
+                    <Button variant="outline" onClick={()=>run(()=>navigator.clipboard.writeText(h.url!),"Ordering link copied.")}>
+                      Copy link for social media
+                    </Button>
                     {["Table", "Counter", "Packaging"].map((label) => (
                       <Button
                         key={label}
@@ -445,7 +465,8 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                             ctx.fillRect(0, 0, 1080, 1280);
                             ctx.drawImage(qr, 60, 140);
                             ctx.textAlign = "center";
-                            ctx.fillStyle = "#14532d";
+                            ctx.fillStyle = h.preferences?.printColor==="indigo" ? "#312e81" :
+                              h.preferences?.printColor==="maroon" ? "#881337" : "#14532d";
                             ctx.font = "bold 58px sans-serif";
                             ctx.fillText(h.config?.name ?? h.name, 540, 110, 980);
                             ctx.fillText(
@@ -477,9 +498,9 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {Object.entries({
                     Chats: traffic.conversations,
-                    "Menu chats": n.CATEGORY_SELECTION,
+                    "Chats reaching the menu": n.CATEGORY_SELECTION,
                     Carts: traffic.carts,
-                    "No order yet": traffic.abandoned,
+                    "Carts without an order": traffic.abandoned,
                     "Order events": n.order,
                     Paid: n.paid,
                     Completed: n.completed,
@@ -489,14 +510,15 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                     Inbound: n.in,
                     Outbound: n.out,
                     "Order GMV": cash(amount.order ?? 0),
+                    "Delivered GMV": cash(amount.completed ?? 0),
                     Collected: cash(amount.paid ?? 0),
                     "Refund amount": cash(amount.refund ?? 0),
                     "Avg. order": n.order ? cash(amount.order / n.order) : "—",
                     "Completed / orders": ratio(n.completed, n.order),
-                    "Orders / carts": ratio(n.order, traffic.carts),
+                    "Cart conversion": ratio(traffic.converted, traffic.carts),
                     "Cancellation / orders": ratio(n.cancelled, n.order),
                     "Refunds / paid": ratio(n.refund, n.paid),
-                    "Handover / chats": ratio(n.HUMAN_HANDOVER, traffic.conversations),
+                    "Handover / chats": ratio(traffic.handovers, traffic.conversations),
                   }).map(([k, v]) => (
                     <div key={k} className="rounded-lg bg-muted p-3">
                       <p className="text-xs">{k}</p>
@@ -510,7 +532,19 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                     .map((x) => x.kind + " " + x.category + " (" + x.n + ")")
                     .join(" · ") || "No events this month"}
                 </p>
+                {h.statement.messaging && <p>Recorded messaging cost {cash(h.statement.messaging.recordedPaise)}
+                  {h.statement.messaging.missing>0 && <> · Cost unavailable for {h.statement.messaging.missing} outbound messages</>}</p>}
+                <p className="text-xs text-muted-foreground">
+                  GMV is order value. Collections are recorded payments before refunds. Neither figure is platform profit.
+                  Cart conversion counts chats that reached a cart and then ordered in this month.
+                </p>
                 <p className="font-semibold">Subscription simulation · no charge or GST invoice</p>
+                {h.statement.preview && <div className="space-y-1 rounded-lg bg-muted p-3">
+                  <p>Included orders used {h.statement.preview.includedUsed} · Remaining {h.statement.preview.remaining}</p>
+                  <p>Preview features · {h.statement.preview.enabled.join(", ") || "None"}</p>
+                  {h.statement.preview.trialUntil && <p>Trial ends {h.statement.preview.trialUntil.slice(0,10)} UTC</p>}
+                  <p className="text-xs">Preview settings leave current orders, access and refunds unchanged.</p>
+                </div>}
                 <p>
                   Base {cash(fees.base)} · Orders {cash(fees.orders)} · Messages {cash(fees.messages)} ·
                   Balance {cash(fees.outstanding)}
@@ -520,10 +554,22 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                   {cash(h.statement.adjust.payment ?? 0)} · Refunds {cash(h.statement.adjust.refund ?? 0)} ·
                   Recorded costs {cash(h.statement.adjust.cost)} · Contribution {cash(fees.contribution)}
                 </p>
+                {h.review && <details className="rounded-lg border p-3">
+                  <summary className="cursor-pointer font-semibold">Check usage and adjustments · {h.review.exceptions} exceptions</summary>
+                  <p className="my-2">Checked {h.review.checked} recorded order events against their orders and amounts.
+                    Payment receipts and provider statements require separate reconciliation.</p>
+                  {h.review.exceptions>0 && <p role="alert">Review unmatched order events with Finance before using this preview.</p>}
+                  {h.review.entries.length===0 ? <p>No test adjustments for this month.</p> :
+                    <ul className="divide-y">{h.review.entries.map((entry,i)=>
+                      <li className="flex flex-wrap justify-between gap-2 py-2" key={i}>
+                        <span>{entry.created_at.slice(0,10)} · {entry.kind}</span><strong>{cash(entry.paise)}</strong>
+                      </li>)}</ul>}
+                  {h.review.more && <p>Showing the most recent 20 adjustments. Totals include the entire month.</p>}
+                </details>}
                 {!partner && <FinancePreview key={period} period={period} connection={h.id} />}
                 {h.statement.versions.map((v) => (
                   <p key={v.terms.effective}>
-                    {v.terms.effective} · {v.terms.name}
+                    {v.terms.effective} · {v.terms.name} · {v.terms.frequency} · {v.terms.status}
                   </p>
                 ))}
                 {!partner && (
@@ -564,19 +610,32 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
                             name: v.name,
                             effective: v.effective,
                             frequency: v.frequency,
-                            status: "simulation",
+                            status: v.status,
                             allowance: +v.allowance,
                             base: +v.base,
                             perOrder: +v.perOrder,
                             perMessage: +v.perMessage,
                             trialDays: +v.trialDays,
                             overage: v.overage,
-                            features: ["ordering", "support", "analytics", "qr"],
+                            features: new FormData(e.currentTarget).getAll("features"),
                           },
                         });
                       }}
                     >
                       <Field label="Plan" name="name" />
+                      <label>Plan status
+                        <select name="status" className={input}>
+                          <option value="simulation">Simulate</option>
+                          <option value="draft">Draft only</option>
+                          <option value="ended">End simulation</option>
+                        </select>
+                      </label>
+                      <fieldset className="col-span-full flex flex-wrap gap-3">
+                        <legend>Included features for this preview</legend>
+                        {["ordering","support","analytics","qr"].map(feature=>
+                          <label key={feature}><input type="checkbox" name="features" value={feature} defaultChecked /> {feature}</label>)}
+                      </fieldset>
+                      <p className="col-span-full text-xs">Each month can have one saved version. Drafts do not replace the active preview. Use a later month for changes.</p>
                       <Field type="month" name="effective" label="Effective month" value={period} />
                       <label>
                         Frequency
