@@ -1,6 +1,7 @@
 import AdminPasswordRecovery from "./AdminPasswordRecovery";
 import { queryClient } from "@/lib/queryClient";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { isQaRecoverySite } from "./qaRecovery";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { adminLoginSchema, type AdminLogin } from "@shared/schema";
@@ -13,8 +14,11 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { ShieldCheck } from "lucide-react";
 
+const QaAdminRecovery = lazy(() => import("./QaAdminRecovery"));
+
 export default function AdminLogin() {
-  const [passwordMode,setPasswordMode] = useState<"temporary"|"forgot"|null>(null);
+  const [passwordMode,setPasswordMode] = useState<"temporary"|"forgot"|"qa"|null>(null);
+  const qaRecovery = isQaRecoverySite(window.location.origin, import.meta.env.VITE_API_URL);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
@@ -60,6 +64,10 @@ export default function AdminLogin() {
     }
   };
 
+  if (passwordMode === "qa") return <Suspense fallback={<p role="status" className="p-6">Opening QA recovery…</p>}>
+    <QaAdminRecovery username={form.getValues("username")} onEmail={() => setPasswordMode("forgot")}
+      onBack={username => {form.reset({username,password:""});setPasswordMode(null);}}/>
+  </Suspense>;
   if (passwordMode) return <AdminPasswordRecovery mode={passwordMode} username={form.getValues("username")} temporaryPassword={form.getValues("password")} onBack={()=>{form.resetField("password");setPasswordMode(null);}}/>;
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800 p-4">
@@ -123,10 +131,15 @@ export default function AdminLogin() {
                 {isLoading ? "Signing in..." : "Sign In"}
               </Button>
             </form>
-            <Button type="button" variant="ghost" onClick={()=>setPasswordMode("forgot")}>Forgot password?</Button>
+            <Button type="button" variant="ghost" onClick={()=>{
+              form.resetField("password");
+              setPasswordMode(qaRecovery ? "qa" : "forgot");
+            }}>{qaRecovery ? "Forgot password? Reset without email" : "Forgot password?"}</Button>
           </Form>
 
-          <p className="mt-4 text-center text-sm text-muted-foreground">Contact an authorized administrator for account recovery.</p>
+          <p className="mt-4 text-center text-sm text-muted-foreground">{qaRecovery
+            ? "QA Super Admin resets require Supabase approval."
+            : "Contact an authorized administrator for account recovery."}</p>
         </CardContent>
       </Card>
     </div>
