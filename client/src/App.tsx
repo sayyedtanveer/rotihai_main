@@ -149,6 +149,7 @@ function VerifiedAdminRoute({ path, audit = false, children }: { path:string; au
   </section></AdminLayout>;
 }
 
+const QaDownloads = lazy(() => import("./QaDownloads"));
 function Router() {
   const registrationOptions = useRegistration();
   const { user } = useAuth();
@@ -158,6 +159,7 @@ function Router() {
   return (
     <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>}>
     <Switch>
+      <Route path="/qa-downloads" component={QaDownloads}/>
       <Route path="/direct/checkout" component={DirectCheckout}/>
       {/* ---------- ADMINROUTES ---------- */}
       {(registrationOptions.business ||
