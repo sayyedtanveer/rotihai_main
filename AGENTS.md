@@ -54,3 +54,7 @@ Base Direct work on the latest reviewed qa revision in an isolated branch. Keep 
 ## Direct scope amendment • P3 through P6
 
 Before any Direct work read [the remaining plan](docs/rotihai-direct/MASTER_REMAINING_IMPLEMENTATION_PLAN.md) and the phase tracker alongside the BRD and evidence. The later owner decision suspends the P7 step in the historical sequence. Keep all gates. Use deterministic menus, interactive choices and approved rules only. Do not introduce AI or transcription functionality, providers, keys, dependencies or infrastructure. Preserve P7 in the BRD, exclude it from launch gates, assess non-AI readiness after P6 and stop. Resume P7 only with explicit future approval.
+
+## RH-1 engineering workflow
+
+Use the latest origin/qa in an isolated ticket branch. Preserve all app-specific gates and existing work. Never push directly to protected branches. Use independent review, tested rollback and founder approval for releases. Never use shared data in CI or disclose credentials.
