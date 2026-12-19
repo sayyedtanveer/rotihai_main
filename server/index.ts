@@ -229,6 +229,7 @@ export const startup = (async () => {
       throw new Error(`Hosted QA: database readiness check failed (${failure})`);
     }
     await installBusinessSwitches(app,pool,requireSuperAdmin());
+    (await import("./qaDownloads")).installQaDownloads(app);
     app.get(["/api/health", "/api/ready"], async (_req, res) => {
       const ok = await checkHostedQaDatabase(pool) === null;
       res.setHeader("Cache-Control", "no-store");
