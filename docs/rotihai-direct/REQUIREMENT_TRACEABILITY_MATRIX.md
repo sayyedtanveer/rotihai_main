@@ -232,3 +232,7 @@ QA promotion · WA-06, WA-04–16, WA-20, WA-23–24. The existing guarded Hotel
 ## Direct India QA billing
 
 WA-24 and WA-20 | Direct India default and Partner Earnings | Existing Commerce 11 and 12, defaultPlan, meter and DirectBill | Verify new hotels receive a version, one completed order plus 115 paise totals ₹6.15 and another hotel cannot read the invoice. See tests/direct-p4-linked.cjs. Native acceptance pending.
+
+## Guided hotel setup in QA
+
+Admin opens RotiHai Direct → Onboard hotel. Choose a verified hotel or start an application. Confirm eligibility, enable a mock connection and save menu settings. Review delivery and billing manually, run the Hotel A practice order and review readiness. Draft position is tab-local. The sample never certifies another hotel. Partner opens More → WhatsApp Business. POST /api/partner/whatsapp/commerce/enroll creates a pending mock connection only for an authenticated eligible hotel in QA mock mode. Admin approval is still required. Pilot verification and QR download use the Partner web dashboard. Only Admin can resume orders. No migration or production release.

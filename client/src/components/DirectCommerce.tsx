@@ -156,7 +156,7 @@ function IndiaPreview() {
   </section>;
 }
 
-export function Commerce({ partner = false }: { partner?: boolean }) {
+export function Commerce({ partner = false, expanded=false }: { partner?: boolean; expanded?:boolean }) {
   const qa = !partner && window.location.origin==="https://rotihai-qa-frontend.onrender.com" &&
     import.meta.env.VITE_API_URL?.replace(/\/$/,"")==="https://rotihai-main-uzjl.onrender.com";
   const now = new Date();
@@ -164,7 +164,7 @@ export function Commerce({ partner = false }: { partner?: boolean }) {
   const root = "/api/" + (partner ? "partner" : "admin") + "/whatsapp/commerce";
   const [period, periodSet] = useState(new Date().toISOString().slice(0, 7));
   const [after, page] = useState("");
-  const [open, set] = useState(false);
+  const [open, set] = useState(expanded);
   const [message, show] = useState("");
   const [busy, wait] = useState(false);
   const [flow, begin] = useState<{ id: string; nonce: string }>();

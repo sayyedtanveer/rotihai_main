@@ -111,3 +111,7 @@ Owner selected ₹5 per completed order plus Meta cost for QA simulation. The Ad
 ## Direct India QA billing
 
 P6 QA billing extension. Local rollback verified default assignment, duplicate protection, hotel isolation and invoice preview. Hosted verification and native device acceptance tracked separately. Live tax posting remains blocked. P7 deferred.
+
+## Guided hotel setup in QA
+
+Admin opens RotiHai Direct → Onboard hotel. Choose a verified hotel or start an application. Confirm eligibility, enable a mock connection and save menu settings. Review delivery and billing manually, run the Hotel A practice order and review readiness. Draft position is tab-local. The sample never certifies another hotel. Partner opens More → WhatsApp Business. POST /api/partner/whatsapp/commerce/enroll creates a pending mock connection only for an authenticated eligible hotel in QA mock mode. Admin approval is still required. Pilot verification and QR download use the Partner web dashboard. Only Admin can resume orders. No migration or production release.

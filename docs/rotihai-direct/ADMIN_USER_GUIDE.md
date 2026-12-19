@@ -17,3 +17,7 @@ Under WhatsApp Commerce → Plans & usage select a month and hotel. Check waitin
 ## Direct India QA billing
 
 Open Direct → WhatsApp Commerce → Set as default. Only new connections inherit this plan. For existing hotels schedule it for next month. After month end, enter only the hotel share of an actual Meta statement with a unique reference. Check the amount before saving as duplicates are rejected. Partners open Earnings → WhatsApp billing to change months and inspect saved previews. Previews are not payable invoices.
+
+## Guided hotel setup in QA
+
+Admin opens RotiHai Direct → Onboard hotel. Choose a verified hotel or start an application. Confirm eligibility, enable a mock connection and save menu settings. Review delivery and billing manually, run the Hotel A practice order and review readiness. Draft position is tab-local. The sample never certifies another hotel. Partner opens More → WhatsApp Business. POST /api/partner/whatsapp/commerce/enroll creates a pending mock connection only for an authenticated eligible hotel in QA mock mode. Admin approval is still required. Pilot verification and QR download use the Partner web dashboard. Only Admin can resume orders. No migration or production release.

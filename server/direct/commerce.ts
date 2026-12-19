@@ -184,6 +184,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                 });
               }
               return { hotels, next: data.rows.length > 20 ? hotels.at(-1)?.id : null, period,
+                mockEnrollment:staff&&rt.env==="qa"&&!rt.pilot,
                 defaultPlan:staff?undefined:await defaultState(db,rt.env) };
             }
             const c = data.rows[0];
@@ -310,7 +311,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
             .safeParse(req.body).success
         )
           return res.sendStatus(403);
-        const local = rt.env === "local" && !rt.pilot;
+        // QA self-service creates only a pending mock link. Never use mock IDs for a pilot.
+        const local = (rt.env === "local" || rt.env === "qa") && !rt.pilot;
         const binding = rt.pilot?.hotels.find((h) => h.hotel === p.chefId);
         if (!local && (!binding || options(rt, binding.connection).mode !== "embedded"))
           return res.sendStatus(403);
@@ -335,6 +337,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
               [p.partnerId, rid],
             );
             if (old.rowCount) return { id: old.rows[0].connection_id };
+            if(rt.env==="qa"&&local&&(await db.query(
+              "SELECT 1 FROM wa_connections WHERE chef_id=$1 AND environment='qa' AND status<>'revoked'",[p.chefId])).rowCount)return 409;
             const insert = await db.query(
               `INSERT INTO wa_connections(id,environment,provider,chef_id,business_account_id,phone_number_id)
             VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,

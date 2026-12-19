@@ -130,3 +130,7 @@ GET /api/{admin|partner}/whatsapp/commerce uses period and an optional UUID afte
 ## Direct India QA billing
 
 Super Admin POST /api/admin/whatsapp/commerce/default accepts enabled and current revision under existing replay controls. POST /api/admin/whatsapp/commerce/:id with action meta accepts closed period YYYY-MM, integer paise and unique statement reference for unresolved cost. Partner GET /api/partner/whatsapp/commerce?period=YYYY-MM returns scoped statements and up to ten preview summaries per connection.
+
+## Guided hotel setup in QA
+
+Admin opens RotiHai Direct → Onboard hotel. Choose a verified hotel or start an application. Confirm eligibility, enable a mock connection and save menu settings. Review delivery and billing manually, run the Hotel A practice order and review readiness. Draft position is tab-local. The sample never certifies another hotel. Partner opens More → WhatsApp Business. POST /api/partner/whatsapp/commerce/enroll creates a pending mock connection only for an authenticated eligible hotel in QA mock mode. Admin approval is still required. Pilot verification and QR download use the Partner web dashboard. Only Admin can resume orders. No migration or production release.

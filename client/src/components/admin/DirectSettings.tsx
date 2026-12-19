@@ -64,6 +64,17 @@ export default function AdminDirect(){
  const [feedback,report]=useState("");
  const [error,fail]=useState("");
 
+ const [area,areaSet]=useState(tab==="Activity"?"Reports":tab!=="Hotels"?tab:window.location.hash?"Connected hotels":"Dashboard");
+ const [reviewed,review]=useState({delivery:"",billing:""});
+ const [draft,setDraft]=useState<{chef:string;step:number}>(()=>{
+  try{const x=JSON.parse(sessionStorage.getItem("direct-qa-progress")||"null");
+   if(typeof x?.chef==="string"&&Number.isInteger(x.step)&&x.step>=0&&x.step<8)return x;}catch{}
+  return {chef:"",step:0};
+ });
+ function progress(step:number,chef=draft.chef){
+  const value={chef,step};setDraft(value);
+  try{sessionStorage.setItem("direct-qa-progress",JSON.stringify(value))}catch{}
+ }
  const connection=typeof dialog==="object"?dialog:null;
  const query=useQuery({queryKey:[path],retry:false,gcTime:0,refetchInterval:15000,
     queryFn:async()=>(await api.get<Dashboard>(path+"/connections")).data});
@@ -80,12 +91,12 @@ export default function AdminDirect(){
  const link=(id:string)=>journeys.data?.links.find(l=>l.id===id);
  const save=useMutation({
   mutationFn:({data}:{data:Record<string,unknown>;success:string})=>api.patch(path+("config" in data?"/journeys":"/settings"),data,{headers:{"Idempotency-Key":crypto.randomUUID()}}),
-  onSuccess:async(_,v)=>{await Promise.all([query.refetch(),journeys.refetch()]);show(undefined);report(v.success);},
+  onSuccess:async(_,v)=>{await Promise.all([query.refetch(),journeys.refetch()]);show(undefined);if(onboarding&&v.data.action==="register")progress(1,String(v.data.chefId));report(v.success);},
   onError:(e:any)=>{fail(e.response?.status===409?"The hotel may already be linked or the settings changed. Close and reopen to check the latest details.":"Could not save. Check the hotel, partner account and service access.");void query.refetch();}
  });
  function commit(data:Record<string,unknown>,success:string){fail("");report("");save.mutate({data,success});}
  function open(value:typeof dialog){fail("");report("");show(value);find("");}
- function go(value:Tab){history.replaceState(history.state,"","#"+value.toLowerCase());requestAnimationFrame(()=>document.getElementById("direct-sections")?.scrollIntoView({block:"nearest"}));filterBy("");select(value);report("");fail("");}
+ function go(value:Tab){areaSet(value==="Hotels"?"Connected hotels":value==="Activity"?"Reports":value);history.replaceState(history.state,"","#"+value.toLowerCase());requestAnimationFrame(()=>document.getElementById("direct-sections")?.scrollIntoView({block:"nearest"}));filterBy("");select(value);report("");fail("");}
  function refresh(){void query.refetch();void journeys.refetch();if(tab==="Orders")void orders.refetch();}
  const release=useMutation({
   mutationFn:async(id:string)=>api.patch("/api/admin/orders/"+encodeURIComponent(id)+"/payment",{paymentStatus:"confirmed"}),
@@ -128,6 +139,17 @@ export default function AdminDirect(){
  const visibleOrders=(orders.data??[]).filter(o=>(!filter||o.chefId===current.find(c=>c.id===filter)?.chef_id)
    && (!criteria.date||new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date(o.createdAt))===criteria.date)
    && (["method","paymentStatus","status"] as const).every(k=>!criteria[k]||criteria[k]===o[k]));
+ const guided=d?.environment==="qa";
+ const onboarding=area==="Hotel onboarding";
+ const hotel=current.find(c=>c.chef_id===draft.chef);
+ const menu=hotel&&link(hotel.id);
+ const steps=["Choose hotel","Check approval","WhatsApp setup","Menu & greeting","Delivery","Billing plan","Practice order","Review"];
+ const sections=["Dashboard","Hotel onboarding","Connected hotels","Orders","Conversations","Plans & billing","Reports","Settings"];
+ function visit(name:string){
+  areaSet(name);filterBy("");fail("");report("");
+  select(name==="Orders"?"Orders":name==="Conversations"?"Conversations":name==="Reports"?"Activity":"Hotels");
+ }
+ const showHotel=!guided||area==="Connected hotels"||area==="Settings";
  const issue=error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>;
  return <AdminLayout><div className="mx-auto max-w-6xl space-y-5 py-2 text-sm">
   <header className="flex flex-wrap items-center justify-between gap-4">
@@ -143,7 +165,56 @@ export default function AdminDirect(){
   </header>
   {query.isLoading&&<p role="status">Checking hotel connections…</p>}
   {query.isError&&<div role="alert" className={card+" p-5"}>Direct is unavailable. Check the Direct service and Super Admin access. <Button variant="outline" onClick={refresh}>Try again</Button></div>}
-  {d?.environment==="qa"&&d.provider==="mock"&&<section className={card+" p-5 space-y-3"} aria-label="QA mock order">
+  <div className={guided?"grid items-start gap-5 lg:grid-cols-[185px_minmax(0,1fr)]":""}>{guided&&<nav aria-label="Direct workspace" className={card+" grid grid-cols-2 gap-1 p-2 lg:grid-cols-1"}>{sections.map(name=><button key={name} aria-current={name===area?"page":undefined} onClick={()=>visit(name)} className={"rounded-xl p-3 text-left font-medium "+(area===name?"bg-emerald-800 text-white":"hover:bg-muted")}>{name}</button>)}</nav>}<div className="min-w-0 space-y-4">
+   {guided&&d&&area==="Dashboard"&&<>
+    <section className="rounded-2xl bg-emerald-950 p-6 text-white">
+     <p className="text-xs font-semibold uppercase tracking-widest text-emerald-200">QA · {online?"Service online":"Check settings"}</p>
+     <h2 className="mt-3 text-2xl font-semibold">Bring a hotel onto WhatsApp</h2>
+     <p className="mb-5 mt-2 text-emerald-100">Choose an approved hotel or start a new application. We’ll guide you through each step.</p>
+     <Button variant="secondary" onClick={()=>{progress(0,"");visit("Hotel onboarding")}}>+ Onboard hotel</Button>
+     {hotel&&<button className="ml-4 underline" onClick={()=>visit("Hotel onboarding")}>Continue {hotel.name}</button>}
+    </section>
+    <section className={card+" divide-y"}><h2 className="p-4 font-semibold">Your hotels · {ready.length} of {current.length} with ordering enabled</h2>
+     {!current.length&&<p className="p-4">No hotels connected. Try the sample order below without registering a hotel.</p>}
+     {current.map(c=>{
+      const step=!c.eligible?1:c.status!=="active"?2:!link(c.id)?.journey_config?.ordering?3:7;
+      return <button key={c.id} className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-muted" onClick={()=>{progress(step,c.chef_id);visit("Hotel onboarding")}}>
+       <strong>{c.name}</strong><Badge good={step===7} text={readable(c.status)}/><span>{steps[step]} →</span></button>
+     })}
+    </section>
+   </>}
+   {guided&&d&&onboarding&&<section className={card+" space-y-5 p-5"}>
+    <div className="flex flex-wrap justify-between gap-2"><strong>{hotel?.name||"Hotel onboarding"}</strong><span className={hint}>Step {draft.step+1} of 8 · QA</span></div>
+    <div className="flex gap-1">{steps.map((s,i)=><div key={s} className={"h-1.5 flex-1 rounded "+(i<=draft.step?"bg-emerald-600":"bg-muted")}/>)}</div>
+    <h2 className="text-xl font-semibold">{steps[draft.step]}</h2>
+    {draft.step===0?<div className="grid gap-4">
+      <p>Choose an existing hotel. New hotels need approval and a Partner login first.</p>
+      {current.length>0&&<select aria-label="Connected hotel" className="rounded-lg border bg-background p-3" value={hotel?.chef_id||""} onChange={e=>progress(0,e.target.value)}><option value="">Choose a connected hotel</option>{current.map(c=><option key={c.id} value={c.chef_id}>{c.name}</option>)}</select>}
+      {!d.pilots?<Button className={primary} onClick={()=>open("add")}>Connect an approved test hotel</Button>:<Button onClick={()=>visit("Connected hotels")}>View approved WhatsApp hotels</Button>}
+      <a className="underline" href="/admin/onboarding-drafts?view=partners&start=add">New hotel? Start a hotel application →</a>
+    </div>:!hotel?<Button onClick={()=>progress(0,"")}>Choose a hotel again</Button>:<>
+     {draft.step===1&&<><p>{hotel.eligible?"Hotel verified and active with Partner access. Continue to WhatsApp setup.":"Resolve hotel approval or Partner access before continuing."}</p><a className="block underline" href="/admin/onboarding-drafts?view=partner-readiness">Review hotel approvals</a></>}
+     {draft.step===2&&<><p>{d.provider==="mock"?"Enable this test number to unlock menu setup. No messages go to customers.":"The owner must authorize the number in Partner Dashboard → WhatsApp Commerce. Choose Coexistence for an existing Business app number."}</p>
+      {hotel.status==="active"?<Badge good text="Connection active"/>:d.provider==="mock"?<Button disabled={busy||!hotel.eligible} onClick={()=>commit({action:"status",id:hotel.id,status:"active",revision:hotel.revision},"Test connection active.")}>Enable test setup</Button>:<Button onClick={()=>visit("Plans & billing")}>Review verification</Button>}</>}
+     {draft.step===3&&<><p>Turn on “Show menu and prices”, choose languages and save the greeting. Check stock in Partner → Menu.</p>
+      <Button disabled={!menu||hotel.status!=="active"} onClick={()=>open(hotel)}>{menu?.journey_config?.ordering?"Edit menu settings":"Set up menu"}</Button></>}
+     {draft.step===4&&<><p>Find {hotel.name} and review rider coverage or approved hotel self-delivery. Return to this tab when done.</p><a className="block underline" target="_blank" rel="noopener" href="/admin/delivery-settings">Review delivery options ↗</a></>}
+     {draft.step===5&&<p>Check {hotel.name} in the statement below. Defaults apply only when a hotel first connects.</p>}
+     {draft.step===6&&<p>{d.provider==="mock"?"Run the Hotel A example below. This sample does not verify your selected hotel.":"Test only with an authorized phone after outbound approval."}</p>}
+     {draft.step===7&&<div className="rounded-xl bg-muted p-4 space-y-2"><p>Hotel · {hotel.eligible?"Eligible":"Review required"}</p><p>WhatsApp · {readable(hotel.status)}</p><p>Menu · {menu?.journey_config?.ordering?"Enabled":"Needs setup"}</p><p>Service · {online?"Online":"Check settings"}</p><p>Delivery · {reviewed.delivery===hotel.id?"Reviewed in this session":"Check step 5"}</p><p>Plan · {reviewed.billing===hotel.id?"Reviewed in this session":"Check step 6"}</p><p>Confirm delivery, billing and a hotel-specific test separately. This review does not activate live orders.</p></div>}
+    </>}
+    {hotel&&(draft.step===4||draft.step===5)&&<label className="flex items-center gap-3 rounded-xl bg-muted p-4">
+     <input type="checkbox" checked={reviewed[draft.step===4?"delivery":"billing"]===hotel.id}
+       onChange={e=>review({...reviewed,[draft.step===4?"delivery":"billing"]:e.target.checked?hotel.id:""})}/>
+     {draft.step===4?"I checked delivery for this hotel":"I checked this hotel’s plan below"}
+    </label>}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+     <Button variant="outline" disabled={!draft.step} onClick={()=>progress(draft.step-1)}>Back</Button>
+     <button onClick={()=>visit("Dashboard")} className="underline">Save draft in this tab</button>
+     {draft.step<7?<Button className={primary} disabled={!hotel||busy||(draft.step===4&&reviewed.delivery!==hotel.id)||(draft.step===5&&reviewed.billing!==hotel.id)||(draft.step===6&&d.provider==="mock"&&!rehearsal.data)||(draft.step>=1&&!hotel.eligible)||(draft.step>=2&&hotel.status!=="active")||(draft.step>=3&&!menu?.journey_config?.ordering)} onClick={()=>progress(draft.step+1)}>Continue →</Button>:<Button onClick={()=>visit("Connected hotels")}>View hotels</Button>}
+    </div>
+   </section>}
+  {d?.environment==="qa"&&d.provider==="mock"&&(area==="Dashboard"||(onboarding&&draft.step===6))&&<section className={card+" p-5 space-y-3"} aria-label="QA mock order">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <div><h2 className="font-semibold text-base">Direct QA Test Hotel A · Mock order</h2>
     <p className={hint}>Test onboarding, chat, payment, delivery and settlement with two sample thalis.</p></div>
@@ -174,9 +245,9 @@ export default function AdminDirect(){
   {!dialog&&issue}
   {feedback&&<p role="status" className="rounded-xl bg-emerald-100 p-3 text-emerald-950">{feedback}</p>}
   {d&&<>
-   <Commerce/>
+   {(!guided||area==="Plans & billing"||(onboarding&&draft.step===5))&&<Commerce expanded={guided}/>}
    {d.provider==="meta_qa"&&<p role="status" className="rounded-xl bg-amber-100 p-4 text-amber-950"><strong>WhatsApp Cloud API · QA</strong> {d.outbound?"Real messages enabled for approved test phones only.":"Outbound messages disabled. Do not start a test order."} Use the provisioned test number for each hotel.</p>}
-   <section className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
+   {(!guided||area==="Settings")&&<section className="overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-50">
     <div className="flex flex-wrap items-center justify-between gap-4 p-5">
      <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><Badge good={online} text={online?"Test mode on":!d.settings.enabled?"Test mode off":"Service waiting"}/>
        <span className="text-xs font-medium">{readable(d.environment)} · Worker {d.settings.healthy?"online":"offline"}</span></div>
@@ -192,11 +263,11 @@ export default function AdminDirect(){
         <span className={"grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs "+(([current.length,ready.length,online][i])?"bg-emerald-700 text-white":"border border-emerald-600")}>{[current.length,ready.length,online][i]?<Check size={14}/>:i+1}</span>{label}
      </button>)}
     </div>
-   </section>
-   <nav id="direct-sections" aria-label="Direct sections" className="grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 sm:grid-cols-4">
+   </section>}
+   {!guided&&<nav id="direct-sections" aria-label="Direct sections" className="grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 sm:grid-cols-4">
     {tabs.map((t,i)=>{const Icon=icons[i];return <button key={t} aria-pressed={tab===t} className={"flex items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium "+(tab===t?"bg-emerald-700 text-white":"text-muted-foreground hover:bg-muted")} onClick={()=>go(t)}><Icon size={16}/>{t}</button>})}
-   </nav>
-   {tab==="Hotels"&&<section className={card+" divide-y"}>
+   </nav>}
+   {showHotel&&tab==="Hotels"&&<section className={card+" divide-y"}>
     <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected hotels</h2>
      <p className={hint}>{active.length} active · {ready.length} with menu enabled</p></div>
      {d.pilots?d.pilots.filter(p=>!d.connections.some(c=>c.id===p.connection)).map(p=>
@@ -214,6 +285,7 @@ export default function AdminDirect(){
        </div>
        <div className="flex flex-wrap gap-2">{c.status==="active"?<>
          {d.pilots&&<Button variant="outline" disabled={busy||health.isPending} onClick={()=>health.mutate(c.id)}>Check Meta access</Button>}
+         {guided&&<Button variant="outline" onClick={()=>{progress(1,c.chef_id);visit("Hotel onboarding")}}>Review setup</Button>}
          <Button variant="outline" disabled={busy||!setup} onClick={()=>open(c)}><Settings2 size={15} className="mr-2"/>Configure</Button>
          <Button variant="ghost" onClick={()=>{go("Conversations");filterBy(c.id)}}>View chats <ArrowRight size={15} className="ml-2"/></Button>
         </>:<Button className={primary} disabled={busy||!c.eligible} onClick={()=>commit({action:"status",id:c.id,status:"active",revision:c.revision},"Hotel activated. Choose Configure to set up its menu.")}>{c.status==="pending"?"Activate hotel":"Resume hotel"}</Button>}
@@ -303,7 +375,7 @@ export default function AdminDirect(){
       <label>Choose a hotel<select required name="chefId" className="mt-1 block w-full min-w-0 max-w-full rounded-lg border bg-background p-2">
        <option value="">{hotels.isLoading?"Loading hotels…":"Select a verified hotel"}</option>
        {available.filter(h=>h.name.toLowerCase().includes(search.trim().toLowerCase())).map(h=><option value={h.id} key={h.id}>{h.name}</option>)}</select></label>
-      {hotels.isError?<p role="alert">Could not load hotels. Close and try again.</p>:!hotels.isLoading&&!available.length?<p>No unlinked hotels found. <Link className="underline" href="/admin/chefs">Review hotels</Link></p>:<p className={hint}>Direct generates test business and phone IDs. You can review these in connection details.</p>}
+      {hotels.isError?<p role="alert">Could not load hotels. Close and try again.</p>:!hotels.isLoading&&!available.length?<p>No approved hotel is available. <a className="underline" href="/admin/onboarding-drafts?view=partners&start=add">Start a hotel application</a> or <Link className="underline" href="/admin/chefs">review existing hotels</Link>.</p>:<p className={hint}>Direct generates test business and phone IDs. You can review these in connection details.</p>}
       <Button className={primary} disabled={busy||!available.length}>Connect hotel</Button></form>}
      {dialog==="welcome"&&<form className="space-y-4" onSubmit={e=>{e.preventDefault();commit({action:"settings",enabled:d.settings.enabled,revision:d.settings.revision,welcome:new FormData(e.currentTarget).get("welcome")},"Default greeting saved.");}}>
       <Input required name="welcome" aria-label="Default greeting" maxLength={400} defaultValue={d.settings.welcome}/><Button disabled={busy}>Save greeting</Button></form>}
@@ -311,5 +383,5 @@ export default function AdminDirect(){
     </DialogContent>
    </Dialog>
   </>}
- </div></AdminLayout>;
+ </div></div></div></AdminLayout>;
 }
