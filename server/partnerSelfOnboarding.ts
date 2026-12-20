@@ -1,3 +1,4 @@
+import { startQaOtp, consumeQaOtp } from "./qaInvitationOtp";
 import { managedChoices, businessOn, onBusinessSetup } from "./businessSwitchState";
 import { Router } from "express";
 import { hostedFeatures, pilotRuntime, onboardingRuntimeEnabled } from "./hostedQaPolicy";
@@ -43,7 +44,7 @@ type Owner = { id: string; chef_id: string; case_id: string };
 type Challenge = {
   phone: string;
   scope?: string;
-  provider: Awaited<ReturnType<typeof sendCustomerOtp>>;
+  provider: Awaited<ReturnType<typeof sendCustomerOtp>> | NonNullable<ReturnType<typeof startQaOtp>>;
   expires: number;
   attempts: number;
   verified: boolean;
@@ -137,8 +138,8 @@ function session(req: Request, res: Response, value: string, rider = false) {
 }
 
 type AssistedOtp = {
-  target: (req: Request) => Promise<{ phone: string; scope: string }>;
-  verified: (req: Request, phone: string, scope: string) => Promise<void>;
+  target: (req: Request) => Promise<{ phone: string; scope: string; caseId?: string }>;
+  verified: (req: Request, phone: string, scope: string, test: boolean) => Promise<void>;
 };
 
 export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "rider" = "partner", assisted?: AssistedOtp) {
@@ -165,16 +166,18 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     limits.set(key, { count: item.count + 1, until: item.until });
   }
 
-  async function send(req: Request, phone: string, scope?: string) {
+  async function send(req: Request, phone: string, scope?: string, caseId?: string) {
     if (rider || process.env.ROTIHAI_DEV_STATIC_OTP_ENABLED === "true") limit("resend:" + phone, 1, 30_000);
     limit("send-phone:" + phone, 3);
     const now = Date.now();
     for (const [id, item] of challenges) if (item.expires <= now) challenges.delete(id);
     if (challenges.size >= 1024) throw new OtpError(429, "Please wait and try again.");
     const id = token();
-    const provider = await sendCustomerOtp(phone, loopback(req), kind);
+    const test = !rider && caseId && scope ? startQaOtp(caseId, phone, scope) : undefined;
+    if (test === null) throw new OtpError(409, "Ask the QA administrator for a fresh test code.");
+    const provider = test ?? await sendCustomerOtp(phone, loopback(req), kind);
     challenges.set(id, { phone, scope, provider, expires: Date.now() + codeWindow, verified: false, pending: false, attempts: 0 });
-    return { challenge: id, expiresIn: codeWindow / 1000 };
+    return { challenge: id, ...(test ? { qaTest: true } : {}), expiresIn: codeWindow / 1000 };
   }
 
   async function verify(req: Request, complete: (item: Challenge) => Promise<unknown>, target?: { phone: string; scope: string }) {
@@ -187,7 +190,10 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     item.attempts++;
     item.pending = true;
     try {
-      await checkCustomerOtp(item.phone, req.body?.code, item.provider, loopback(req), kind);
+      if (item.provider.mode === "qaInvitation") {
+        if (rider || !target || !consumeQaOtp(item.provider.id, item.phone, target.scope, item.provider.nonce, req.body?.code))
+          throw new OtpError(400, "Incorrect or expired QA code. Check with the QA administrator.");
+      } else await checkCustomerOtp(item.phone, req.body?.code, item.provider, loopback(req), kind);
       if (item.expires <= Date.now()) throw new OtpError(400, "Request a fresh verification code.");
       const result = await complete(item);
       challenges.delete(key);
@@ -200,14 +206,14 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   if (assisted) {
     app.post(path + "/assisted/otp/send", endpoint(async (req, res) => {
       limit("send:" + req.ip, 8);
-      const { phone, scope } = await assisted.target(req);
-      return res.json(await send(req, phone, scope));
+      const { phone, scope, caseId } = await assisted.target(req);
+      return res.json(await send(req, phone, scope, caseId));
     }));
     app.post(path + "/assisted/otp/verify", endpoint(async (req, res) => {
       limit("verify:" + req.ip, 20);
       const target = await assisted.target(req);
       return res.json(await verify(req, async item => {
-        await assisted.verified(req, item.phone, item.scope!);
+        await assisted.verified(req, item.phone, item.scope!, item.provider.mode === "qaInvitation");
         return { verified: true };
       }, target));
     }));
