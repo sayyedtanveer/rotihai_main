@@ -1,3 +1,4 @@
+import { DocumentStorage } from "@/components/admin/DocumentStorage";
 import { metrics, type Metric } from "@shared/operationsGuide";
 import { useRegistration } from "@/lib/useRegistration";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
@@ -259,6 +260,7 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
               </Link>)}
             </div>}
           </section>}
+          {session?.role==="super_admin" && <DocumentStorage endpoint={endpoint}/>}
         </>}
         {status.isPending && <p role="status">Checking Business Operations availability…</p>}
         {status.isError && <div role="alert" className="rounded-lg border p-4">The operations backend is unavailable. <Button type="button" variant="outline" onClick={() => void status.refetch()}>Retry</Button></div>}

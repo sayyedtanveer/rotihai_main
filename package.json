@@ -26,6 +26,7 @@
     "migrate:gpay": "npx tsx migrate-gpay.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
@@ -109,6 +110,7 @@
     "react-resizable-panels": "^2.1.7",
     "recharts": "^2.15.4",
     "resend": "^3.5.0",
+    "sharp": "0.35.6",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
     "tw-animate-css": "^1.2.5",

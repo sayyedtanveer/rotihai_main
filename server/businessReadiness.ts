@@ -1,3 +1,5 @@
+import { DocumentError,validateInput } from "./documentProcessing";
+import { enabled as r2Enabled,persistDocument,readDocument,storageUsage,sweep } from "./privateDocuments";
 import { guide } from "@shared/operationsGuide";
 import { managedChoices, onBusinessSetup, businessOn } from "./businessSwitchState";
 import { accessRoles, currentNamedAccess, effectiveAccess } from "./adminAccessPolicy";
@@ -32,7 +34,7 @@ class OnboardingError extends OtpError {}
 const uuid = z.string().uuid();
 const checksum = z.string().regex(/^[0-9a-f]{64}$/);
 const evidenceMedia = z.enum(["application/pdf", "image/jpeg", "image/png"]);
-const evidenceInput = z.object({ mediaType: evidenceMedia, content: z.string().max(2796204) }).strict();
+const evidenceInput = z.object({ mediaType: evidenceMedia, content: z.string().max(6990508) }).strict();
 const assistedSavedAction = "admin_assisted_step_saved";
 const assistedOtpAction = "assisted_invite_phone_verified";
 const assistedOtpReviewer = "assisted_phone_otp";
@@ -60,6 +62,7 @@ function endpoint(work: (req: AuthenticatedAdminRequest, res: Response) => Promi
     res.set("Referrer-Policy", "no-referrer");
     try { await work(req, res); }
     catch (error) {
+      if(error instanceof DocumentError)return res.status(error.status).json({message:error.message});
       if (error instanceof OtpError) return res.status(error.status).json({ message: error.message });
       return res.status(503).json({ message: "Onboarding is temporarily unavailable." });
     }
@@ -190,7 +193,12 @@ async function saveApplicationStep(tx: Tx, record: Case, requirement: string, da
   const details = JSON.stringify(sealEvidence(Buffer.from(JSON.stringify(data)), "step:" + context));
   await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
     VALUES (${record.id},${requirement},${revision},${details}::jsonb,${actor})`);
-  if (evidence) {
+  if(evidence && r2Enabled()){
+    const expiry = requirement==="fssai_standing" ? (data as {expiryDate?:string}).expiryDate : undefined;
+    await persistDocument(tx,record,requirement,revision,actor,evidence,expiry);
+  } else if (evidence) {
+    if(process.env.RH_DOC_PROVIDER && process.env.RH_DOC_PROVIDER!=="database")
+      throw new DocumentError("Document storage configuration needs review.",503);
     const sealed = JSON.stringify(sealEvidence(evidence.bytes, "document:" + context));
     await tx.execute(sql`INSERT INTO public.business_onboarding_evidence
       (id,case_id,requirement,revision,media_type,content_digest,sealed_data)
@@ -200,9 +208,10 @@ async function saveApplicationStep(tx: Tx, record: Case, requirement: string, da
 }
 
 function stepUpload(requirement: string, evidence?: z.infer<typeof evidenceInput>) {
-  const bytes = evidence && validateEvidenceUpload(evidence.content, evidence.mediaType);
-  if (evidence && !bytes) throw new OnboardingError(400, "Upload a valid PDF, JPEG or PNG up to 2 MB.");
+  const bytes = evidence && validateEvidenceUpload(evidence.content, evidence.mediaType,requirement==="menu_readiness" && evidence.mediaType!=="application/pdf"?5242880:2097152);
+  if (evidence && !bytes) throw new OnboardingError(400, "Upload a valid PDF, JPEG or PNG up to 2 MB, or a kitchen photo up to 5 MB. Crop blank margins or export a smaller copy.");
   if (protectedProof.has(requirement) && !bytes) throw new OnboardingError(400, "This step requires supporting evidence.");
+  if(evidence && bytes) validateInput(requirement,{mediaType:evidence.mediaType,bytes});
   return evidence && bytes ? { mediaType: evidence.mediaType, bytes } : undefined;
 }
 
@@ -425,6 +434,13 @@ export function registerBusinessReadinessRoutes(app: Express) {
   const admin = "/api/admin/business-operations/onboarding";
   const applicant = "/api/business-operations/application";
   const manager = requireAdminOrManager();
+
+  app.get(admin + "/storage/usage",manager,endpoint(async(req,res)=>{
+    if(req.admin?.role!=="super_admin")throw new OnboardingError(403,"Super Admin access required.");
+    if(!r2Enabled())return res.json({enabled:false});
+    return res.json({enabled:true,...await db.transaction(tx=>storageUsage(tx))});
+  }));
+  if(r2Enabled())setInterval(()=>void sweep().catch(()=>console.warn("Private document cleanup pending.")),3600000).unref();
 
   app.get(admin + "/riders/summary", manager, endpoint(async (_req, res) => {
     const counts = await db.transaction(async tx => {
@@ -725,7 +741,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         caseId: record.id, kind: record.chef_id ? "partner" : "rider", mode: record.rider_mode, state: record.state,
         approvalState: record.approval_state, ready: result.ready, agreement: result.agreement, businessType: chef?.chef_type,
         correction, timeline: await applicantOnboardingTimeline(tx, record.id), supportedPickup, menuSubmitted, suggestedProfile, assisted,
-        acceptedAt: result.acceptedAt, canAcceptAgreement: canAcceptAgreement(record) && result.steps.some(step => step.requirement === "agreement"),
+        signedCopyAllowed:r2Enabled() && !result.localQa, acceptedAt: result.acceptedAt, canAcceptAgreement: canAcceptAgreement(record) && result.steps.some(step => step.requirement === "agreement"),
         localQa: result.localQa ? { enrolled: true, enabled: qaEligible, steps: localQaRequiredSteps(Boolean(record.chef_id)),
           missing: result.localQa.missing, phase: result.localQa.phase }
           : qaEligible ? { enabled: true, enrolled: false } : undefined,
@@ -793,7 +809,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
   }));
 
   app.post(applicant + "/local-qa/identity", endpoint(async (req, res) => {
-    if (!localQaEvidenceRequest(req)) throw new OnboardingError(404, "Local QA evidence is unavailable.");
+    if (r2Enabled() || !localQaEvidenceRequest(req)) throw new OnboardingError(404, "Local QA evidence is unavailable.");
     parse(z.object({ confirmed: z.literal(true) }).strict(), req.body);
     await db.transaction(async tx => {
       if (!await localQaInstalled(tx)) throw new OnboardingError(503, "Apply the reviewed local QA onboarding migration first.");
@@ -831,7 +847,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
 
   app.post(applicant + "/agreement", endpoint(async (req, res) => {
     if(!businessOn("agreements")) throw new OnboardingError(409,"Agreement changes are paused.");
-    const input = parse(z.object({ id: uuid, digest: checksum, accepted: z.literal(true), identityRevision: z.number().int().positive().optional() }).strict(), req.body);
+    const input = parse(z.object({ id: uuid, digest: checksum, accepted: z.literal(true), evidence:evidenceInput.optional(), identityRevision: z.number().int().positive().optional() }).strict(), req.body);
     await db.transaction(async tx => {
       const invite = await currentInvite(tx, req);
       const record = await getCase(tx, invite.caseId, true);
@@ -855,6 +871,13 @@ export function registerBusinessReadinessRoutes(app: Express) {
         (case_id,agreement_id,content_digest,signer_invite,identity_revision,method,accepted_at)
         VALUES(${record.id},${input.id},${input.digest},${invite.tokenDigest},${identity.revision},'invited_electronic_acceptance',statement_timestamp())
         ON CONFLICT DO NOTHING RETURNING agreement_id`);
+      if(input.evidence){
+        if(!r2Enabled()||localQa||input.evidence.mediaType!=="application/pdf"||!saved.rows.length)
+          throw new OnboardingError(409,"Attach a PDF only when accepting a new agreement.");
+        const copy=stepUpload("agreement",input.evidence);
+        await saveApplicationStep(tx,record,"agreement",{agreementId:input.id,digest:input.digest},invite.tokenDigest,undefined,copy);
+        await logEvent(tx,record.id,"agreement_copy_uploaded",invite.tokenDigest,input.id);
+      }
       if (saved.rows.length) await logEvent(tx, record.id, "agreement_accepted", invite.tokenDigest, input.id);
     });
     return res.json({ accepted: true });
@@ -942,26 +965,38 @@ export function registerBusinessReadinessRoutes(app: Express) {
     return res.json(result);
   }));
 
+  app.get(admin + "/:id/evidence-history", manager, endpoint(async(req,res)=>{
+    const id=parse(uuid,req.params.id),actor=req.admin!.adminId;
+    return res.json(await db.transaction(async tx=>{
+      await permit(tx,actor,"read_evidence");
+      await getCase(tx,id,false);
+      const history=await tx.execute(sql`SELECT e.id,e.requirement,e.revision,e.created_at,e.media_type,e.state,r.outcome
+        FROM public.business_onboarding_evidence e LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
+        WHERE e.case_id=${id} ORDER BY e.created_at DESC LIMIT 200`);
+      await logEvent(tx,id,"evidence_history_read",actor);
+      return history.rows;
+    }));
+  }));
   app.get(admin + "/:id/evidence/:evidenceId", manager, endpoint(async (req, res) => {
     const id = parse(uuid, req.params.id), evidenceId = parse(uuid, req.params.evidenceId);
     const actor = req.admin!.adminId;
     const preview = req.query.preview === "1";
     const document = await db.transaction(async tx => {
-      const result = await tx.execute(sql`SELECT requirement,revision,sealed_data,state,media_type FROM public.business_onboarding_evidence
+      const result = await tx.execute(sql`SELECT requirement,revision,sealed_data,state,media_type,content_digest FROM public.business_onboarding_evidence
         WHERE id=${evidenceId} AND case_id=${id} FOR SHARE`);
       const file = result.rows[0];
       if (!file?.sealed_data || !["clean", "quarantined"].includes(String(file.state))) {
         throw new OnboardingError(404, "Evidence unavailable.");
       }
-      if (preview && (file.state !== "clean" || !["image/png", "image/jpeg"].includes(String(file.media_type)))) {
-        throw new OnboardingError(409, "Preview is available for cleared PNG and JPEG records.");
+      if (preview && file.state !== "clean") {
+        throw new OnboardingError(409, "Only cleared files can be previewed.");
       }
       const generated = localQaEvidenceRequest(req) && (await tx.execute(sql`SELECT 1 FROM public.business_onboarding_security_events
         WHERE case_id=${id} AND object_id=${evidenceId} AND action='local_qa_identity_evidence_saved'`)).rows.length > 0;
       await permit(tx, actor, file.state === "quarantined" && !generated ? "scan" : "read_evidence");
       await logEvent(tx, id, "evidence_read", actor, evidenceId);
-      return { requirement: String(file.requirement), revision: Number(file.revision), media: String(file.media_type), bytes: openEvidence(file.sealed_data as Parameters<typeof openEvidence>[0],
-        "document:" + [id, file.requirement, file.revision].join(":")) };
+      return { requirement: String(file.requirement), revision: Number(file.revision), media: String(file.media_type), bytes: await readDocument(file.sealed_data,
+        "document:" + [id, file.requirement, file.revision].join(":"),String(file.content_digest)) };
     });
     res.set("X-Content-Type-Options", "nosniff");
     if (preview) return res.type(document.media).send(document.bytes);
@@ -992,6 +1027,9 @@ export function registerBusinessReadinessRoutes(app: Express) {
         EXISTS(SELECT 1 FROM public.business_onboarding_retention_holds h WHERE h.case_id=${id}) AS held
         FROM public.business_onboarding_cases WHERE id=${id}`)).rows[0];
       if (!controls.eligible || controls.held) throw new OnboardingError(409, "The retention period or a legal hold prevents this purge.");
+      if((await tx.execute(sql`SELECT 1 FROM public.business_onboarding_acceptances WHERE case_id=${id} LIMIT 1`)).rows.length)
+        throw new OnboardingError(409,"An accepted agreement protects this history.");
+      await tx.execute(sql`SELECT set_config('rotihai.retention','approved',true)`);
       const documents = await tx.execute(sql`UPDATE public.business_onboarding_evidence
         SET state='deleted',sealed_data=NULL WHERE case_id=${id} AND sealed_data IS NOT NULL RETURNING id`);
       const steps = await tx.execute(sql`UPDATE public.business_onboarding_submissions
@@ -1013,6 +1051,9 @@ export function registerBusinessReadinessRoutes(app: Express) {
       await permit(tx, actor, input.state === "deleted" ? "approve" : "scan");
       const record = await getCase(tx, id, true);
       if (await localQaState(tx, id)) throw new OnboardingError(409, "Use the separate local QA review for this evidence.");
+      if(input.state==="deleted" && (await tx.execute(sql`SELECT 1 FROM public.business_onboarding_evidence
+          WHERE id=${evidenceId} AND case_id=${id} AND sealed_data->>'provider'='r2'`)).rows.length)
+        throw new OnboardingError(409,"Use the reviewed application retention process.");
       if (input.state === "deleted" && record.approval_state === "active") {
         throw new OnboardingError(409, "Resolve the live approval before deleting its evidence.");
       }
@@ -1037,6 +1078,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const step = steps.find(row => row.requirement === input.requirement);
       if (record.state !== "under_review" || record.approval_state !== "pending" ||
           !step || step.revision !== input.revision) throw new OnboardingError(409, "Review the current submitted version.");
+      if(input.outcome!=="verified" && !input.note?.trim())throw new OnboardingError(400,"Include a reason for the correction or rejection.");
       if (input.outcome === "verified" && protectedProof.has(input.requirement) && step.evidenceState !== "clean") {
         throw new OnboardingError(409, "Evidence must clear quarantine before verification.");
       }

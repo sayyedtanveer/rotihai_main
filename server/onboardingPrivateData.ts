@@ -24,10 +24,10 @@ export function openEvidence(value: Sealed, context: string) {
   return Buffer.concat([decipher.update(Buffer.from(value.ciphertext, "base64")), decipher.final()]);
 }
 
-export function validateEvidenceUpload(base64: string, mediaType: string) {
+export function validateEvidenceUpload(base64: string, mediaType: string, maximum=2*1024*1024) {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return undefined;
   const bytes = Buffer.from(base64, "base64");
-  if (bytes.length < 8 || bytes.length > 2 * 1024 * 1024 || bytes.toString("base64") !== base64) return undefined;
+  if (bytes.length < 8 || bytes.length > maximum || bytes.toString("base64") !== base64) return undefined;
   const valid = mediaType === "application/pdf" ? bytes.subarray(0, 5).toString() === "%PDF-" :
     mediaType === "image/jpeg" ? bytes.subarray(0, 3).equals(Buffer.from([255,216,255])) :
     mediaType === "image/png" && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));

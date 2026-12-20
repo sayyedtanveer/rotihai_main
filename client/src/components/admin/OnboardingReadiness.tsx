@@ -36,7 +36,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const [saving,setSaving] = useState(false);
   const [opened,setOpened] = useState<number>();
   const queries = useQueryClient();
-  const allowed = (permission: string) => writable && (grants?.includes(permission) ?? true);
+  const allowed = (permission: string) => writable && grants?.includes(permission)===true;
   const route = endpoint + "/" + id;
   const [selected, setSelected] = useState("");
   const sectionView = useRef(0);
@@ -55,6 +55,10 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const [snapshot, setSnapshot] = useState<Record<string, unknown>>();
   const view = useQuery({ queryKey: [endpoint, id, "readiness"], queryFn: async () =>
     (await api.get<Readiness>(route + "/readiness")).data, retry: false });
+  const [showDocuments,setShowDocuments]=useState(false);
+  const [pdf,setPdf]=useState(false);
+  const history=useQuery({queryKey:[endpoint,id,"evidence-history"],enabled:showDocuments && allowed("read_evidence"),retry:false,
+    queryFn:async()=> (await api.get<{id:string;requirement:string;revision:number;state:string;media_type:string}[]>(route+"/evidence-history")).data});
   const command = useMutation({
     mutationFn: async (input: { suffix: string; body?: unknown }) =>
       (await api.post<{ token?: string; reference?: string; decisionReference?: string }>(route + input.suffix, input.body)).data,
@@ -87,9 +91,9 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       if (!response.ok) throw new Error((await response.json()).message || "Evidence unavailable.");
       const blob = await response.blob();
       if (requestedView !== sectionView.current) return;
-      if (showPreview && !["image/png", "image/jpeg"].includes(blob.type)) throw new Error("A cleared image is required for preview.");
+      if (showPreview && !["image/png", "image/jpeg","application/pdf"].includes(blob.type)) throw new Error("Choose a cleared PDF, JPG or PNG for preview.");
       const url = URL.createObjectURL(blob);
-      if (showPreview) { setPreview(url); return; }
+      if (showPreview) { requestAnimationFrame(()=>document.getElementById("approved-preview")?.scrollIntoView());setPdf(blob.type==="application/pdf");setPreview(url); return; }
       const download = document.createElement("a");
       download.href = url;
       download.download = step.requirement.replaceAll("_", "-") + "-r" + step.revision + "." +
@@ -149,12 +153,13 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const position = stages[requested] ? requested : params.has("invite") ? last-1 : opened ?? current;
   const stage = stages[position];
   const visible = passport.steps.filter(c=>stage.keys.includes(c.requirement));
-  function go(index:number, saved=false, exit=false){
-    if(!saved && index===position && !exit && !selected) return;
+  function go(index:number, saved=false, exit=false, documentKey?:string){
+    if(!saved && index===position && !exit && !selected && !documentKey) return;
     if(!saved && (saving || hashing || command.isPending || (unsaved && !confirm("Discard unsaved changes?")))) return;
     sectionView.current++;
     setDirty(false);setSelected("");setNote("");setDigest("");setSnapshot(undefined);setPreview(undefined);setMessage("");
     setBank({beneficiary:"",account:"",ifsc:""});
+    if(documentKey){params.set("document",documentKey);setShowDocuments(false);}else params.delete("document");
     params.delete("invite");params.set("step",String(index+1));
     navigate(exit ? exitPath : path+"?"+params.toString(),{replace:!exit});
     requestAnimationFrame(()=>document.getElementById("guide-heading")?.focus());
@@ -218,6 +223,27 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   </div>;
   const canReference = allowed("review") || allowed("scan") || allowed("approve");
   return <div className="min-w-0 space-y-4">
+    <section className="rounded-2xl border bg-card p-4">
+      <button className="w-full text-left font-semibold text-primary" aria-expanded={showDocuments} onClick={()=>setShowDocuments(v=>!v)}>
+        Documents · Upload, replace and check versions {showDocuments?"−":"+"}
+      </button>
+      {showDocuments && <div className="mt-3 space-y-3">
+        <p className="text-sm">Choose a document to open its application section. Save a replacement as a new revision. Only cleared versions have a preview.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {passport.steps.filter(c=>c.requirement!=="verified_mobile" && c.requirement!=="agreement").map(c=>
+            <button key={c.requirement} className="rounded-lg border p-3 text-left text-sm capitalize hover:bg-muted" onClick={()=>{
+              const target=stages.findIndex(g=>g.keys.includes(c.requirement));
+              if(target>=0)go(target,false,false,c.requirement);
+            }}>{label(c.requirement)} · {c.evidenceState??(protectedProof.has(c.requirement)?"Required":"Optional")}</button>)}
+        </div>
+        {allowed("read_evidence") && <><h3 className="font-medium">Version history</h3>
+          {history.isError && <button onClick={()=>void history.refetch()}>Retry history</button>}
+          {history.data?.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm capitalize">
+            {label(row.requirement)} · v{row.revision} · {row.state}
+            {row.state==="clean" && <Button variant="outline" onClick={()=>void evidence(true,{requirement:row.requirement,revision:row.revision,status:"",evidenceId:row.id,evidenceState:row.state,evidenceMedia:row.media_type,reviewer:null})}>Preview</Button>}
+          </div>)}</>}
+      </div>}
+    </section>
     <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <nav aria-label="Onboarding steps" className="hidden rounded-2xl border bg-card p-2 shadow-sm lg:grid">
         {stages.map((step,i)=><button type="button" key={step.title} onClick={()=>go(i)} aria-current={position===i?"step":undefined}
@@ -248,7 +274,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       </header>
       {position===last && approvalJourney}
       {passport.assistedIntake?.canEdit && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
-        <AdminAssistedIntake key={position} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
+        <AdminAssistedIntake key={position+"-"+params.get("document")} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
           onDirty={setDirty} onSaving={setSaving} advance={exit=>go(Math.min(last,position+1),true,exit)} />}
       {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
@@ -309,8 +335,8 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         {allowed("read_evidence") && <Button variant="outline" size="sm" onClick={() => void readSubmittedDetails()}>Review latest details</Button>}
         {selectedStep.evidenceId && (selectedStep.evidenceState === "clean" && allowed("read_evidence") || selectedStep.evidenceState === "quarantined" && allowed("scan")) &&
           <Button variant="outline" size="sm" onClick={() => void evidence()}>Download uploaded document</Button>}
-        {allowed("read_evidence") && selectedStep.evidenceState === "clean" && ["image/png","image/jpeg"].includes(selectedStep.evidenceMedia ?? "") &&
-          <Button variant="outline" size="sm" onClick={() => void evidence(true)}>Preview cleared image</Button>}
+        {allowed("read_evidence") && selectedStep.evidenceState === "clean" && ["image/png","image/jpeg","application/pdf"].includes(selectedStep.evidenceMedia ?? "") &&
+          <Button variant="outline" size="sm" onClick={() => void evidence(true)}>Preview cleared document</Button>}
       </div>
       {allowed("read_evidence") && selectedStep.revision>1 && <label className="block text-sm">View previous submission <select className={field} value={snapshot?viewedRevision:""} onChange={e=>{if(e.target.value)void readSubmittedDetails(Number(e.target.value));}}><option value="">Choose revision</option>{Array.from({length:selectedStep.revision},(_,i)=><option key={i} value={i+1}>Revision {i+1}</option>)}</select></label>}
       {snapshot && <p role="status">Showing revision {viewedRevision} of {selectedStep.revision}</p>}
@@ -363,7 +389,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         } })}>Record review</Button>
       </div>}
     </div>}
-    {preview && <div className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button><img className="max-h-80 rounded border object-contain" src={preview} alt="Cleared onboarding evidence" /></div>}
+    {preview && <div id="approved-preview" className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button>{pdf?<><a className="underline" href={preview} download="cleared-document.pdf">Download cleared PDF if the preview is blank</a><iframe sandbox="" className="h-96 w-full" title="Cleared PDF" src={preview}/></>:<img className="max-h-80 rounded border object-contain" src={preview} alt="Cleared onboarding evidence" />}</div>}
     {command.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(command.error, "Could not record this action.")}</p>}
     {retention && allowed("retention") && passport.state === "rejected" && <details className="rounded-md border p-3">
       <summary className="cursor-pointer font-medium">Retention actions</summary>
