@@ -1,7 +1,8 @@
 import { useLocation, useSearch } from "wouter";
 import type { guide } from "@shared/operationsGuide";
 import { protectedProof } from "@shared/onboardingFields";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+const ClearedPdf=lazy(()=>import("./ClearedPdf"));
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/apiClient";
@@ -389,7 +390,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         } })}>Record review</Button>
       </div>}
     </div>}
-    {preview && <div id="approved-preview" className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button>{pdf?<><a className="underline" href={preview} download="cleared-document.pdf">Download cleared PDF if the preview is blank</a><iframe sandbox="" className="h-96 w-full" title="Cleared PDF" src={preview}/></>:<img className="max-h-80 rounded border object-contain" src={preview} alt="Cleared onboarding evidence" />}</div>}
+    {preview && <div id="approved-preview" className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button>{pdf?<Suspense fallback={<p>Loading PDF…</p>}><ClearedPdf key={preview} url={preview}/></Suspense>:<img className="max-h-80 rounded border object-contain" src={preview} alt="Cleared onboarding evidence" />}</div>}
     {command.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(command.error, "Could not record this action.")}</p>}
     {retention && allowed("retention") && passport.state === "rejected" && <details className="rounded-md border p-3">
       <summary className="cursor-pointer font-medium">Retention actions</summary>

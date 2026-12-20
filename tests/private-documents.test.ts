@@ -72,3 +72,16 @@ test("static QA PNG screening requires reproducible pixels and a single complete
    await sharp({create:{width:4097,height:2,channels:3,background:"white"}}).png().toBuffer()])
    await assert.rejects(screenStaticPng(file));
 });
+
+test("QA worker accepts only a signed job and rejects changed or foreign reports",async()=>{
+ const {generateKeyPairSync,sign,randomUUID}=await import("node:crypto");
+ const {validWorkerSignature,requestScan}=await import("../server/qaDocumentScanner");
+ const keys=generateKeyPairSync("ed25519");
+ const pub=keys.publicKey.export({type:"spki",format:"der"}).toString("base64");
+ const body={time:Date.now(),nonce:randomUUID(),action:"report",report:{hash:"abc",verdict:"rejected"}};
+ const sig=sign(null,Buffer.from("rotihai-qa-scan-v1\n"+JSON.stringify(body)),keys.privateKey).toString("base64");
+ assert.equal(validWorkerSignature(pub,body,sig),true);
+ assert.equal(validWorkerSignature(pub,{...body,report:{...body.report,verdict:"clean"}},sig),false);
+ assert.equal(validWorkerSignature("invalid",body,sig),false);
+ assert.throws(()=>requestScan(Buffer.from("test"),"image/png"));
+});

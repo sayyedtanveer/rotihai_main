@@ -1,3 +1,4 @@
+import { requestScan, workerConfigured } from "./qaDocumentScanner";
 import sharp from "sharp";
 import { crc32 } from "node:zlib";
 import { validateHostedQa } from "./hostedQaPolicy";
@@ -149,18 +150,27 @@ async function screen(input:Upload){
     return "static-png-quarantine";
   }
 }
+async function workerScan(input:Upload){
+  const report=await requestScan(input.bytes,input.mediaType);
+  if(!report||report.verdict==="unavailable")throw new ScreeningUnavailable();
+  if(report.verdict!=="clean")throw invalid();
+  if(report.pdf && report.pdf.pages>setting("PDF_PAGES",20,50))throw new DocumentError("PDF page limit exceeded.");
+  return report;
+}
 let running=false;
 export async function processDocument(section:string,input:Upload,scan=true){
   if(running)throw new DocumentError("Another file is processing. Retry in a moment.",429);
   running=true;
   try{
     validateInput(section,input);
-    const screening=scan?await screen(input):"test";
+    const first=scan&&workerConfigured()?await workerScan(input):undefined;
+    let last=first;
+    const screening=first?"worker":scan?await screen(input):"test";
     let stored=input, status="original";
     if(input.mediaType==="application/pdf"){
-      const report=await inspectPdf(input.bytes);
+      const report=first?.pdf??await inspectPdf(input.bytes);
       if(report.signed || /\/ByteRange\b/.test(input.bytes.toString("latin1")))status="signature-preserved";
-      else if(section!=="agreement" && process.env.RH_DOC_KEEP_ORIGINAL!=="true" && input.bytes.length>MiB && process.env.RH_DOC_OPTIMIZE_PDF==="true"){
+      else if(!first && section!=="agreement" && process.env.RH_DOC_KEEP_ORIGINAL!=="true" && input.bytes.length>MiB && process.env.RH_DOC_OPTIMIZE_PDF==="true"){
         const bytes=await withPdf(input.bytes,path=>local("qpdf",["--stream-data=compress","--recompress-flate","--object-streams=generate",path,"-"],Buffer.alloc(0)));
         if(bytes.length<input.bytes.length && (await inspectPdf(bytes)).pages===report.pages)stored={...input,bytes};
       }
@@ -168,10 +178,12 @@ export async function processDocument(section:string,input:Upload,scan=true){
     else stored=await optimizeImage(section,input);
     if(stored!==input){
       validateInput(section,stored);status="optimized";
-      if(scan)await screen(stored);
+      if(first)last=await workerScan(stored);
+      else if(scan)await screen(stored);
     }
     if(screening==="static-png-quarantine")status+="-static-png";
-    return {...stored,status,originalSize:input.bytes.length,originalMime:input.mediaType,originalHash:digest(input.bytes),storedHash:digest(stored.bytes)};
+    const scanReport=first&&last?{engine:last.engine,reference:digest(JSON.stringify([first,last]))}:undefined;
+    return {...stored,status,scanReport,originalSize:input.bytes.length,originalMime:input.mediaType,originalHash:digest(input.bytes),storedHash:digest(stored.bytes)};
   }catch(e){if(e instanceof DocumentError)throw e;throw invalid();}
   finally{running=false;}
 }
