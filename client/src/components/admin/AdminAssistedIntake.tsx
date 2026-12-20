@@ -146,7 +146,7 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
       mark(false);setConfirmAccount("");setSavedAt(new Date().toLocaleTimeString("en-IN"));
       setRevision(saved.data.revision); setValues({}); setMasked({}); setFile(undefined);
       setFileVersion(version => version + 1); setAuthorized(false);
-      setNotice(evidence ? "Saved. The document is quarantined until an authorized operator clears its scan." : "Saved to the application.");
+      setNotice(evidence ? "Document saved." : "Saved to the application.");
       const action=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value;
       void queries.invalidateQueries({ queryKey: [endpoint] });
       if(action==="next" || action==="exit") advance(action==="exit");
@@ -192,6 +192,13 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
       </span>
     </label>
     {image && <img src={image} alt="Selected evidence" className="max-h-48 max-w-full rounded-lg object-contain"/>}
+    {step.evidenceState && !file && <p role="status" className="text-sm">
+      Saved document · Revision {step.revision} · {step.evidenceState === "clean"
+        ? "Scan cleared. Open Verification status to preview."
+        : step.evidenceState === "quarantined" ? "Awaiting scan clearance. Preview is locked."
+        : step.evidenceState === "rejected" ? "Rejected. Upload a replacement for review."
+        : "Unavailable."}
+    </p>}
     {file && busy && <div role="status"><progress max={100} value={percent} aria-label="Upload"/>{percent===100?" Processing and checking file…":" Uploading "+percent+"%"}</div>}
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" className="mt-1" checked={authorized} onChange={event => setAuthorized(event.target.checked)} />
