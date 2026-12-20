@@ -1,3 +1,4 @@
+import { invitationCode } from "./invitation";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, ChefHat, ClipboardCheck, Bike, MapPin, Languages, ShieldCheck, Smartphone, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -124,7 +125,13 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
             await request("/session", "POST", { ...(rider ? { phone: values.phone } : { username: values.username }), password: values.password });
             onOpen();
           }
-          if (stage === "invite" && /^[0-9a-f]{64}$/.test(values.invitation?.trim() ?? "")) onInvite(values.invitation.trim());
+          if (stage === "invite") {
+            const code = invitationCode(values.invitation ?? "", window.location.origin);
+            if (!code) throw new Error(locale === "hi"
+              ? "Isi site ka poora invitation link ya 64-character code paste karein. Mobile OTP yahan nahi daalein."
+              : "Paste the full invitation link for this site or its 64-character code. The mobile OTP goes on the next screen.");
+            onInvite(code);
+          }
         });
       }}>
         {stage === "phone" && <>
@@ -171,7 +178,12 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
           {field("password", words.password, { type: "password", minLength: stage === "identity" ? 12 : undefined, autoComplete: stage === "identity" ? "new-password" : "current-password" })}
           {stage === "identity" && <p className="flex items-center gap-2 text-sm"><ShieldCheck size={16} aria-hidden="true" /> Use at least 12 characters.</p>}
         </>}
-        {stage === "invite" && field("invitation", "Invitation code", { type: "password", pattern: "[0-9a-f]{64}", autoComplete: "off" })}
+        {stage === "invite" && <div className="space-y-2">
+          {field("invitation", locale === "hi" ? "Invitation link ya code" : "Invitation link or code", {
+            type: "password", placeholder: locale === "hi" ? "Link ya code paste karein" : "Paste link or code", autoComplete: "off"
+          })}
+          <p className="rh-muted text-sm">{locale === "hi" ? "Admin ka poora link paste karein. Code alag se nikalna zaroori nahi hai." : "Paste the entire private link from your admin, or just the code after #."}</p>
+        </div>}
         {error && <p className="rh-alert p-3 text-sm" role="alert">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="rh-secondary" disabled={busy} onClick={() => { setError(""); setStage(stage === "code" ? "phone" : "welcome"); }}><ArrowLeft size={16} aria-hidden="true" />{words.back}</Button>

@@ -294,8 +294,8 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
           <ul className="mt-1 space-y-1 text-sm text-muted-foreground">{(status.data.reviewBlockers ?? ["Readiness and agreements require the secured onboarding pilot."]).map(reason => <li key={reason}>{reason}</li>)}</ul>
         </div>}
         {creationSection && !selected && !showStarter && can("onboarding.create") && status.data?.newSubjectWrites && <div className="grid gap-3 sm:grid-cols-2">
-          <Link className="rounded-xl border bg-card p-5 hover:border-primary" href={sectionPath+"&start=add"}><strong>Help the {label} fill it in →</strong><p className="mt-2 text-sm">Work together with their permission. They verify, sign and submit.</p></Link>
-          {status.data.reviewWrites && status.data.grants?.includes("invite") && <Link className="rounded-xl border bg-card p-5 hover:border-primary" href={sectionPath+"&start=invite"}><strong>Invite for self-service →</strong><p className="mt-2 text-sm">Enter basic details and share a private link. The applicant completes the rest.</p></Link>}
+          <Link className="rounded-xl border bg-card p-5 hover:border-primary" href={sectionPath+"&start=add"}><strong>Admin fills in the details →</strong><p className="mt-2 text-sm">Add details and documents with permission. The {label} verifies their mobile, accepts the agreement and submits.</p></Link>
+          {status.data.reviewWrites && status.data.grants?.includes("invite") && <Link className="rounded-xl border bg-card p-5 hover:border-primary" href={sectionPath+"&start=invite"}><strong>{label} fills in the details →</strong><p className="mt-2 text-sm">Save basic details and share a private link. The {label} uploads documents and submits.</p></Link>}
         </div>}
         {creationSection && intent && status.data?.draftWrites && !status.data.newSubjectWrites &&
           <p role="alert">Creating a new record requires the onboarding markers from 02_PARTNER_ONBOARDING.sql and 03_RIDER_ONBOARDING.sql.</p>}
@@ -333,6 +333,8 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
               {!create.isError && <p className="text-sm">An open application already exists for this record.</p>}
             </div>
             <Button asChild><Link href={queueHref(section.id,"all",{caseId:existing.data.id})}>Open existing application</Link></Button>
+            {status.data.reviewWrites && status.data.grants?.includes("invite") && ["draft","needs_correction"].includes(existing.data.state) &&
+              <Button variant="outline" asChild><Link href={queueHref(section.id,"all",{caseId:existing.data.id})+"&invite=1"}>Invite {label}</Link></Button>}
           </div> : existing.isError ? <div className="col-span-full">
             <p role="alert">{hybridPolicyError(existing.error, "Could not check this profile for an open application.")}</p>
             <Button type="button" variant="outline" onClick={()=>void existing.refetch()}>Retry lookup</Button>

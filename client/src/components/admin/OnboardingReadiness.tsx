@@ -35,6 +35,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const params = new URLSearchParams(useSearch());
   const [dirty,setDirty] = useState(false);
   const [saving,setSaving] = useState(false);
+  const [formVisit, setFormVisit] = useState(0);
   const [opened,setOpened] = useState<number>();
   const queries = useQueryClient();
   const allowed = (permission: string) => writable && grants?.includes(permission)===true;
@@ -66,7 +67,10 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     onSuccess: async (result, input) => {
       if (input.suffix === "/review") setNote("");
       if (input.suffix === "/review" || input.suffix.startsWith("/evidence/")) setDigest("");
-      if (result.token) setToken(result.token);
+      if (result.token) {
+        setToken(result.token);
+        requestAnimationFrame(() => document.getElementById("share-invitation")?.scrollIntoView({block:"center"}));
+      }
       setBank({ beneficiary: "", account: "", ifsc: "" });
       if (result.token) setMessage("Invitation created.");
       else {
@@ -160,10 +164,14 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     sectionView.current++;
     setDirty(false);setSelected("");setNote("");setDigest("");setSnapshot(undefined);setPreview(undefined);setMessage("");
     setBank({beneficiary:"",account:"",ifsc:""});
-    if(documentKey){params.set("document",documentKey);setShowDocuments(false);}else params.delete("document");
+    if(documentKey){setFormVisit(v=>v+1);params.set("document",documentKey);setShowDocuments(false);}else params.delete("document");
     params.delete("invite");params.set("step",String(index+1));
     navigate(exit ? exitPath : path+"?"+params.toString(),{replace:!exit});
-    requestAnimationFrame(()=>document.getElementById("guide-heading")?.focus());
+    requestAnimationFrame(()=>{
+      const target = document.getElementById(documentKey ? "intake-form" : "guide-heading");
+      target?.focus();
+      if (documentKey) target?.scrollIntoView({block:"start"});
+    });
   }
   const supportsReviewNotes = passport.reviewNotes !== undefined;
   const bankMatch = selected === "bank_beneficiary" && decision === "verified";
@@ -178,6 +186,42 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     : supportsReviewNotes && !note.trim() ? "Write a short note about what you checked and what you found."
     : "";
   const inviteStage = ["draft", "needs_correction"].includes(passport.state);
+  const applicant = passport.steps.some(s=>s.requirement==="business_profile") ? "Partner" : "Rider";
+  const inviteLink = window.location.origin + "/business-application#" + token;
+  const invitationText = [
+    "RotiHai " + applicant + " onboarding",
+    "1. Apne phone par neeche ka private link Chrome ya Safari mein kholein. Link issue hone se 48 ghante tak valid hai.",
+    "2. Agar mobile verification maange, registered number par aaya OTP khud enter karein.",
+    "3. Details check karein, missing documents upload karein aur agreement padhein. Sahmat hon toh accept karke application submit karein.",
+    "Link aur OTP kisi ko forward na karein.",
+    inviteLink
+  ].join("\n\n");
+  async function copyInvite(message: boolean) {
+    try {
+      await navigator.clipboard.writeText(message ? invitationText : inviteLink);
+      setMessage((message ? "Message" : "Link") + " copied. Paste it in a private chat with the applicant.");
+    } catch { setMessage("Copy failed. Select and copy the private link above."); }
+  }
+  function issueInvitation() {
+    if (confirm("Create a private link? Any previous invitation will stop working. Share the new link with the applicant.")) command.mutate({ suffix: "/invite" });
+  }
+  function missingAction(step: Step, target: number) {
+    if (step.status !== "missing" || !inviteStage) return null;
+    const personal = step.requirement==="verified_mobile" || step.requirement==="agreement";
+    if (personal && !allowed("invite")) return <span className="text-xs">Applicant action required</span>;
+    if (!personal && !passport.assistedIntake?.canEdit) return <span className="text-xs">Intake access required</span>;
+    return <Button type="button" size="sm" variant="outline" className="shrink-0 text-primary"
+      disabled={saving || hashing || command.isPending || (personal && dirty)}
+      onClick={()=>{
+        if (!personal) return go(target,false,false,step.requirement);
+        if (!token) return issueInvitation();
+        const invite = document.getElementById("share-invitation");
+        invite?.focus();
+        invite?.scrollIntoView({block:"center"});
+      }}>
+      {personal ? (token ? "Share invitation" : "Invite " + applicant) : protectedProof.has(step.requirement) ? "Upload document" : "Add details"}
+    </Button>;
+  }
   const index = visible.findIndex(step => step.requirement === selected);
   const nextPending = visible.find(step => step.status === "submitted" && step.requirement !== selected);
   async function readSubmittedDetails(revision?: number) {
@@ -261,6 +305,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         <p className="text-sm font-semibold">Step {position+1} of {stages.length} · {stage.status}</p>
         <h2 id="guide-heading" tabIndex={-1} className="my-2 text-2xl font-bold">{stage.title}</h2>
         <p>{stage.help}</p>
+        {stage.title==="Partner type" && <p className="mt-2 text-sm">Already recorded. No document is needed here. Continue to Owner &amp; contact.</p>}
         {stage.keys.includes("confirmed_kitchen") && <p className="mt-2 text-sm">An active delivery area is required for the pickup PIN. The service checks it again before activation.</p>}
         {position===last && exceptions>0 && <p className="mt-2 font-semibold">Review the {exceptions} flagged checks below. Request correction so the applicant can update the affected sections.</p>}
         <p className="mt-2 text-sm">{passport.approvalJourney?.nextStep}</p>
@@ -268,14 +313,16 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         {category && <p className="mt-2 text-sm font-medium capitalize">{label(category)}</p>}
         {position===last && !passport.ready && <p className="mt-2 font-semibold">Activation locked · Complete verification and independent approval first.</p>}
         {position===last && <div className="mt-4 grid gap-2 sm:grid-cols-2">{stages.slice(0,last).map((group,i)=>
-          <button type="button" className="rounded-lg border border-orange-200 bg-white p-3 text-left text-sm" key={i} onClick={()=>go(i)}>
-            <strong>{group.title} · {group.status} →</strong>
-            {passport.steps.filter(c=>group.keys.includes(c.requirement)).map(c=><span className="block capitalize" key={c.requirement}>{label(c.requirement)} · {label(c.status)}</span>)}
-          </button>)}</div>}
+          <div className="rounded-lg border border-orange-200 bg-white p-3 text-sm" key={i}>
+            <button type="button" className="font-semibold hover:underline" onClick={()=>go(i)}>{group.title} · {group.status} →</button>
+            {passport.steps.filter(c=>group.keys.includes(c.requirement)).map(c=><div className="mt-2 flex flex-wrap items-center justify-between gap-1" key={c.requirement}>
+              <span className="capitalize">{label(c.requirement)} · {label(c.status)}</span>{missingAction(c,i)}
+            </div>)}
+          </div>)}</div>}
       </header>
       {position===last && approvalJourney}
       {passport.assistedIntake?.canEdit && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
-        <AdminAssistedIntake key={position+"-"+params.get("document")} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
+        <AdminAssistedIntake key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
           onDirty={setDirty} onSaving={setSaving} advance={exit=>go(Math.min(last,position+1),true,exit)} />}
       {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
@@ -284,8 +331,8 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         <p className="text-sm capitalize">{label(passport.approvalState)} · {completed} / {passport.steps.length} verified</p>
         {exceptions > 0 && <p className="text-sm text-destructive">{exceptions} steps require attention.</p>}
       </div>
-      {allowed("invite") && inviteStage && <Button disabled={command.isPending || saving || dirty}
-        onClick={() => {if(confirm("Create a private link? Any previous invitation will stop working. Share the new link with the applicant."))command.mutate({ suffix: "/invite" });}}>Issue invitation</Button>}
+      {allowed("invite") && inviteStage && !token && <Button disabled={command.isPending || saving || dirty}
+        onClick={issueInvitation}>Issue invitation</Button>}
     </div>
     {position===last && Boolean(passport.activationBlockers?.length) && <ul className="space-y-1 rounded-lg bg-orange-50 p-3 text-sm text-orange-950" aria-label="Activation blockers">
       {passport.activationBlockers?.map(reason => <li key={reason}>{reason}</li>)}
@@ -295,23 +342,26 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     {position===last-1 && passport.agreement && <details><summary className="cursor-pointer font-medium">Preview agreement</summary><p className="whitespace-pre-wrap break-words">{passport.agreement.terms}</p></details>}
     {position>=last-1 && passport.agreement && <p className="text-sm">Current agreement version {passport.agreement.version} · {passport.acceptedAt ? "Accepted " + new Date(passport.acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Acceptance pending"}</p>}
     {!passport.agreement && <p className="text-sm">No onboarding agreement is effective yet. Ask an authorized approver to publish the reviewed terms.</p>}
-    {token && <div className="grid gap-2 rounded-md border p-3">
+    {token && <div id="share-invitation" tabIndex={-1} className="grid gap-2 rounded-md border p-3">
+      <strong>Send the invitation privately</strong>
+      <p className="text-sm">Copy the message and paste it in the {applicant}’s WhatsApp chat or SMS. They open the link in Chrome or Safari. Nothing is sent automatically.</p>
       <label className="grid gap-1 text-sm">Invitation link · valid for 48 hours
-        <input className={field} readOnly value={window.location.origin + "/business-application#" + token} />
+        <input className={field} readOnly value={inviteLink} />
       </label>
-      <div className="flex gap-2">
-        <Button variant="outline" onClick={() => void navigator.clipboard.writeText(window.location.origin + "/business-application#" + token)
-          .then(() => setMessage("Invitation copied."), () => setMessage("Select and copy the invitation link."))}>Copy link</Button>
-        <Button variant="ghost" onClick={() => setToken("")}>Hide link</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={()=>void copyInvite(true)}>Copy message</Button>
+        <Button type="button" variant="outline" onClick={()=>void copyInvite(false)}>Copy link</Button>
+        <Button variant="ghost" onClick={() => {setToken("");setMessage("");}}>Hide link</Button>
       </div>
+      {message && <p role="status" className="text-sm">{message}</p>}
     </div>}
-    <div className="grid gap-2 sm:grid-cols-2">{visible.map(step => <button key={step.requirement} type="button"
-      className="flex justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm capitalize aria-pressed:border-primary aria-pressed:bg-primary/10"
+    <div className="grid gap-2 sm:grid-cols-2">{visible.map(step => <div key={step.requirement} className="flex flex-wrap items-center gap-2"><button type="button"
+      className="flex flex-1 flex-wrap justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm capitalize aria-pressed:border-primary aria-pressed:bg-primary/10"
       aria-pressed={selected === step.requirement}
       disabled={hashing}
       onClick={() => openStep(step)}>
       <span>{label(step.requirement)}</span><strong>{label(step.status)}</strong>
-    </button>)}</div>
+    </button>{missingAction(step,position)}</div>)}</div>
     {visible.length>0 && <div id="readiness-section" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
       <Button variant="outline" size="sm" disabled={index <= 0 || hashing || command.isPending}
         onClick={() => openStep(visible[index - 1])}>Previous section</Button>
@@ -409,7 +459,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       </form>
     </details>}
     {position===last && !!passport.timeline?.length && <div><h3 className="font-medium">Approval timeline</h3><ol className="space-y-1 text-sm">{passport.timeline.map(event => <li key={event.id}><span className="capitalize">{label(event.action)}</span> · {event.actor ?? event.actor_id} · {new Date(event.created_at).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})}</li>)}</ol></div>}
-    {message && <p role="status" className="text-sm">{message}</p>}
+    {!token && message && <p role="status" className="text-sm">{message}</p>}
     </section>
     <footer className="flex flex-wrap gap-2"><Button variant="outline" disabled={!position} onClick={()=>go(position-1)}>Previous</Button><Button variant="ghost" onClick={()=>go(position,false,true)}>Exit to queue</Button>{position<last && <Button className="ml-auto" onClick={()=>go(position+1)}>Next step →</Button>}</footer>
     </div></div>

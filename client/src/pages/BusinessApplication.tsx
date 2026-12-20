@@ -202,8 +202,10 @@ export default function BusinessApplication() {
     window.addEventListener("offline", update);
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
+  const [inviteEntry, setInviteEntry] = useState(entry.get("intent") === "invite");
+  const enteringInvite = inviteEntry && !token;
   const application = useQuery({
-    queryKey: [path, token], queryFn: () => request<Application>(token), enabled: (!!token || selfService || registrationOptions.resume) && !opening && !handoffError, retry: false,
+    queryKey: [path, token], queryFn: () => request<Application>(token), enabled: !enteringInvite && (!!token || selfService || registrationOptions.resume) && !opening && !handoffError, retry: false,
     refetchInterval: query => query.state.data ? 30000 : false,
   });
   useEffect(() => {
@@ -213,7 +215,7 @@ export default function BusinessApplication() {
       .catch((failure: Error) => setHandoffError(failure.message))
       .finally(() => setOpening(false));
   }, [handoff]);
-  const record = application.data;
+  const record = enteringInvite ? undefined : application.data;
   const currentCase = record?.caseId;
   const previousCase = useRef<string>();
   const authenticatedRequest = useCallback(async <T,>(suffix: string, method?: string, body?: unknown) => {
@@ -243,7 +245,11 @@ export default function BusinessApplication() {
   const rules = stepData[active];
   const shape = rules instanceof z.ZodEffects ? rules.innerType() : rules;
   const changeStep = (step: string) => {
-    if (step === active && selected && !menuPanel) return;
+    if (step === active && selected && !menuPanel) {
+      if (!window.matchMedia("(min-width: 1024px)").matches) setChecklistOpen(false);
+      heading.current?.focus();
+      return;
+    }
     if ((dirty || menuDirty) && !window.confirm("Leave this step and discard the changes you haven’t saved?")) return;
     hydrated.current = "";
     setHydrating(false);
@@ -490,12 +496,13 @@ export default function BusinessApplication() {
     {((application.isFetching && !record) || opening) && <p role="status">Loading application…</p>}
     {(!record && !application.isFetching && !opening || sessionExpired) && <ApplicantStart
       locale={locale} setLocale={chooseLanguage} localTestMode={localTestMode} rider={riderEntry || record?.kind === "rider"} appEntry={entry.get("from") === "app"}
-      available={selfService} resumeOnly={!selfService && registrationOptions.resume} entry={sessionExpired && !!record ? "resume" : entry.get("intent") === "start" ? "phone" : entry.get("intent") === "resume" ? "resume" : riderEntry && entry.get("intent") === "invite" ? "invite" : undefined}
+      available={selfService} resumeOnly={!selfService && registrationOptions.resume} entry={sessionExpired && !!record ? "resume" : entry.get("intent") === "start" ? "phone" : entry.get("intent") === "resume" ? "resume" : inviteEntry ? "invite" : undefined}
       request={(suffix, method, body) => request("", suffix, method, body)}
       onOpen={() => {
         setReauthenticate(false);
         setHandoffError("");
         action.reset();
+        setInviteEntry(false);
         if (token) setToken(""); else void application.refetch();
       }}
       onInvite={value => { setReauthenticate(false); setHandoffError(""); if (value === token) void application.refetch(); else setToken(value); }} />}
@@ -533,7 +540,11 @@ export default function BusinessApplication() {
             aria-current={!menuPanel && active === step.requirement ? "step" : undefined} disabled={action.isPending}
             onClick={() => changeStep(step.requirement)}>
             <span><strong className="block leading-snug">{stepName(step.requirement)}</strong><span className="rh-muted text-xs">{label(step.status)}
-            {step.evidenceState && " · " + label(step.evidenceState)}</span></span>
+            {step.evidenceState && " · " + label(step.evidenceState)}</span>
+            {editable && step.status === "missing" && <strong className="block text-xs underline underline-offset-2">
+              {step.requirement === "agreement" ? "Review agreement" : step.requirement === "verified_mobile" ? "Verify mobile" :
+                protectedProof.has(step.requirement) ? "Upload document" : "Add details"}
+            </strong>}</span>
             {!needsAttention(step.status) ? <CheckCircle2 size={17} className="shrink-0 text-[#236147]" aria-hidden="true" /> : <ChevronRight size={16} className="shrink-0" aria-hidden="true" />}
           </button>
           </li>)}
