@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { randomBytes } from "node:crypto";
 import { fileError,MiB,signature,validateSelection } from "../shared/evidenceLimits";
-import { processDocument,pdfPolicy,validateInput } from "../server/documentProcessing";
+import { screenStaticPng,processDocument,pdfPolicy,validateInput } from "../server/documentProcessing";
 import { digest,sealEvidence } from "../server/onboardingPrivateData";
 
 test("5 MB applies only to image evidence on kitchen configuration",()=>{
@@ -60,4 +60,15 @@ test("encrypted private reads bind the case and revision, verify checksums and p
  await assert.rejects(readDocument(ref,"document:caseB:identity:2",checksum,mock));
  await assert.rejects(readDocument(ref,context,"invalid",mock));
  await assert.rejects(readDocument(ref,context,checksum,{...mock,get:async()=>randomBytes(14)}));
+});
+
+test("static QA PNG screening requires reproducible pixels and a single complete stream",async()=>{
+ const generate=()=>sharp({create:{width:180,height:120,channels:4,background:"white"}});
+ const clean=await generate().png().toBuffer();
+ await screenStaticPng(clean);
+ const damaged=Buffer.from(clean);damaged[40]^=1;
+ for(const file of [damaged,Buffer.concat([clean,clean]),clean.subarray(0,-12),
+   await generate().withMetadata().png().toBuffer(),await generate().jpeg().toBuffer(),
+   await sharp({create:{width:4097,height:2,channels:3,background:"white"}}).png().toBuffer()])
+   await assert.rejects(screenStaticPng(file));
 });
