@@ -1,3 +1,5 @@
+import { previewBlob } from "@/lib/evidencePreview";
+import { formats as evidenceTypes,fileHelp,validateSelection } from "@shared/evidenceLimits";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -10,15 +12,15 @@ import { KitchenLocation } from "@/pages/onboarding/KitchenLocation";
 
 type IntakeStep = { requirement: string; revision: number | null; evidenceState: string | null };
 const fieldClass = "min-h-10 min-w-0 rounded-md border bg-background px-3 py-2";
-const evidenceTypes = ["application/pdf", "image/jpeg", "image/png"];
+
 
 type Controls = {onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
-export function AdminAssistedIntake({ endpoint, route, steps, canRead, ...controls }: Controls & {
-  endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean;
+export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred, ...controls }: Controls & {
+  endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean; preferred?:string;
 }) {
 
   const available = steps.filter(step => Object.hasOwn(stepData, step.requirement) && step.requirement !== "verified_mobile");
-  const [active,setActive]=useState(()=>(available.find(s=>!s.revision)??available[0])?.requirement??"");
+  const [active,setActive]=useState(()=>(available.find(s=>s.requirement===preferred)??available.find(s=>!s.revision)??available[0])?.requirement??"");
   const [dirty,setDirty]=useState(false);
   const [saving,setSaving]=useState(false);
   function change(key:string){
@@ -59,6 +61,17 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
   const queries = useQueryClient();
   const [values, setValues] = useState<Values>({});
   const [file, setFile] = useState<File>();
+  const [percent,setPercent]=useState(0);
+  const [image,setImage]=useState("");
+  useEffect(()=>{
+    setPercent(0);setImage("");
+    if(!file || file.type==="application/pdf")return;
+    let live=true,url="";
+    validateSelection(file,step.requirement).then(()=>previewBlob(file)).then(blob=>{
+      if(live){url=URL.createObjectURL(blob);setImage(url);}
+    }).catch(e=>{if(live)setFailure(e.message);});
+    return ()=>{live=false;if(url)URL.revokeObjectURL(url);};
+  },[file,step.requirement]);
   const [fileVersion, setFileVersion] = useState(0);
   const [authorized, setAuthorized] = useState(false);
   const [failure, setFailure] = useState("");
@@ -123,16 +136,13 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
       setFailure("Choose the supporting document to save this section.");
       return;
     }
-    if (file && (!evidenceTypes.includes(file.type) || file.size > 2 * 1024 * 1024)) {
-      setFailure("Choose a PDF, JPEG or PNG up to 2 MB.");
-      return;
-    }
-    setBusy(true);
+    setBusy(true);setPercent(0);
     try {
+      if(file)try{await validateSelection(file,step.requirement);}catch(e){setFailure((e as Error).message);return;}
       const evidence = file ? { mediaType: file.type, content: await fileContents(file) } : undefined;
       const saved = await api.put<{ revision: number }>(route + "/assisted/steps/" + step.requirement, {
         authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : {}),
-      });
+      },{timeout:60000,onUploadProgress:event=>{if(event.total)setPercent(Math.round(event.loaded*100/event.total));}});
       mark(false);setConfirmAccount("");setSavedAt(new Date().toLocaleTimeString("en-IN"));
       setRevision(saved.data.revision); setValues({}); setMasked({}); setFile(undefined);
       setFileVersion(version => version + 1); setAuthorized(false);
@@ -173,13 +183,16 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
       {errors.pincodes && <p className="text-sm text-destructive">{errors.pincodes}</p>}
     </fieldset>}
     <label className="grid gap-1 text-sm font-medium">
-      {protectedProof.has(step.requirement) ? "Supporting document" : "Supporting document (optional)"}
+      {step.evidenceState?"Replace document":protectedProof.has(step.requirement)?"Upload document (required)":"Upload document (optional)"}
+      <span className="font-normal">{fileHelp(step.requirement)}</span>
       <input key={fileVersion} className={fieldClass} type="file" accept={evidenceTypes.join(",")}
         onChange={event => setFile(event.target.files?.[0])} aria-describedby="assisted-file-help" />
       <span id="assisted-file-help" className="font-normal text-muted-foreground">
-        PDF, JPEG or PNG up to 2 MB. {step.evidenceState ? "Saving a new version keeps the previous evidence in the case history." : "Uploaded files require a scan before review."}
+        {step.evidenceState ? "Saving a new version keeps the previous evidence in the case history." : "Uploaded files require a scan before review."}
       </span>
     </label>
+    {image && <img src={image} alt="Selected evidence" className="max-h-48 max-w-full rounded-lg object-contain"/>}
+    {file && busy && <div role="status"><progress max={100} value={percent} aria-label="Upload"/>{percent===100?" Processing and checking file…":" Uploading "+percent+"%"}</div>}
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" className="mt-1" checked={authorized} onChange={event => setAuthorized(event.target.checked)} />
       The applicant authorized me to enter these details and attach any document selected here.
@@ -188,7 +201,7 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
     {notice && <p role="status" className="text-sm">{notice}</p>}
     <p className="text-sm text-muted-foreground" role="status">{busy?"Working…":changed?"Unsaved · A complete section saves automatically after authorization.":savedAt?"Last saved at "+savedAt:"Complete required fields, then confirm permission to save."}</p>
     <div className="flex flex-wrap gap-2">
-      <Button type="submit" value="next" disabled={!authorized || busy}>Save and continue</Button>
+      <Button type="submit" value="next" disabled={!authorized || busy}>{failure?"Retry save":"Save and continue"}</Button>
       <Button type="submit" value="exit" variant="outline" disabled={!authorized || busy}>Save and exit</Button>
     </div></fieldset>
   </form>;

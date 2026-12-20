@@ -1,3 +1,5 @@
+import { previewBlob } from "@/lib/evidencePreview";
+import {fileHelp,validateSelection} from "@shared/evidenceLimits";
 import { useRegistration } from "@/lib/useRegistration";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +32,7 @@ type Step = { requirement: string; status: string; evidenceState: string | null;
 type Application = {
   caseId?: string;
   kind: "partner" | "rider"; state: string; approvalState: string; ready: boolean;
-  steps: Step[]; acceptedAt: string | null; canAcceptAgreement?: boolean;
+  steps: Step[]; acceptedAt: string | null; canAcceptAgreement?: boolean; signedCopyAllowed?:boolean;
   intakeOtpRequired?: boolean;
   assisted?: boolean;
   agreement?: { id: string; terms: string; version: number; content_digest: string; effective_from?: string };
@@ -64,28 +66,6 @@ const stepHelp: Record<string, [string, string]> = {
   menu_readiness: ["Tell us when you cook and how many orders you can prepare.", "Batayein aap kab khana banate hain aur kitne orders taiyaar kar sakte hain."],
   agreement: ["Read the current terms before you accept.", "Sweekar karne se pehle shartein padhein."],
 };
-
-const evidenceLimit = 2 * 1024 * 1024;
-const riderPhotoLimit = 20 * 1024 * 1024;
-
-async function documentPhoto(file: File) {
-  if (file.size <= evidenceLimit || file.type === "application/pdf") return file;
-  const image = await createImageBitmap(file).catch(() => { throw new Error("We couldn’t read this photo. Choose a JPEG or PNG."); });
-  try {
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const context = canvas.getContext("2d", { alpha: false });
-    if (!context) throw new Error("We couldn’t prepare this photo. Choose a smaller file.");
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const jpeg = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!jpeg || jpeg.size > evidenceLimit) throw new Error("This photo is too large. Choose a smaller photo or PDF.");
-    return new File([jpeg], "document-photo.jpg", { type: "image/jpeg" });
-  } finally { image.close(); }
-}
 
 class ApplicationError extends Error {
   constructor(message: string, readonly status: number, readonly fields?: string[]) { super(message); }
@@ -175,6 +155,8 @@ export default function BusinessApplication() {
   const exchanged = useRef(false);
   const [selected, select] = useState<string | undefined>(entry.get("section") === "menu" ? "menu_readiness" : undefined);
   const [values, setValues] = useState<Values>({});
+  const [uploadPercent,setUploadPercent]=useState(0);
+  const [signedCopy,setSignedCopy]=useState<File>();
   const [file, setFile] = useState<File>();
   const [evidencePreview, setEvidencePreview] = useState("");
   const previewEvidence = file?.type === "image/jpeg" || file?.type === "image/png";
@@ -183,9 +165,12 @@ export default function BusinessApplication() {
       setEvidencePreview("");
       return;
     }
-    const url = URL.createObjectURL(file);
-    setEvidencePreview(url);
-    return () => URL.revokeObjectURL(url);
+    let active=true, url="";
+    setEvidencePreview("");
+    void previewBlob(file).then(blob=>{
+      if(active){url=URL.createObjectURL(blob);setEvidencePreview(url);}
+    }).catch(()=>{if(active)setEvidencePreview("");});
+    return ()=>{active=false;if(url)URL.revokeObjectURL(url);};
   }, [file, previewEvidence]);
   const [areaPosition, setAreaPosition] = useState<GeolocationCoordinates>();
   const [areaMessage, setAreaMessage] = useState("");
@@ -269,14 +254,39 @@ export default function BusinessApplication() {
       requestAnimationFrame(() => heading.current?.focus());
     }
     select(step); setValues({}); setSavedValues(""); setSavedRevision(undefined); setMasked({}); setFieldErrors({});
-    setFile(undefined); setErrors([]); setConsent(false); confirmAgreement(undefined); action.reset();
+    setFile(undefined);setSignedCopy(undefined); setErrors([]); setConsent(false); confirmAgreement(undefined); action.reset();
+  };
+  const chooseFile=async(value?:File)=>{
+    setFile(undefined);setUploadPercent(0);
+    if(!value)return;
+    try{await validateSelection(value,active);select(active);setFile(value);setErrors([]);}
+    catch(error){setErrors([(error as Error).message]);}
   };
   const action = useMutation({
-    mutationFn: async (input: { suffix: string; method: string; body?: unknown; formSnapshot?: string; riderEvidence?: File }) => {
+    mutationFn: async (input: { suffix: string; method: string; body?: unknown; formSnapshot?: string; attachment?: File }) => {
       let body = input.body;
-      if (input.riderEvidence) {
-        const prepared = await documentPhoto(input.riderEvidence);
+      if (input.attachment) {
+        const prepared = input.attachment;
+        await validateSelection(prepared,input.suffix.split("/").at(-1)??"");
         body = { ...(body as Record<string, unknown>), evidence: { mediaType: prepared.type, content: await fileContents(prepared) } };
+        setUploadPercent(0);
+        return new Promise<unknown>((resolve,reject)=>{
+          const xhr=new XMLHttpRequest();
+          xhr.open(input.method,getApiUrl(path+input.suffix+(record?.kind==="rider"?"?kind=rider":"")));
+          xhr.withCredentials=!token;xhr.timeout=60000;
+          xhr.setRequestHeader("Content-Type","application/json");
+          if(token)xhr.setRequestHeader("Authorization","Bearer "+token);
+          if(currentCase)xhr.setRequestHeader("X-RotiHai-Application-Case",currentCase);
+          xhr.upload.onprogress=e=>{if(e.lengthComputable)setUploadPercent(Math.round(e.loaded*100/e.total));};
+          xhr.responseType="json";
+          xhr.onload=()=>{
+            if(xhr.status===401)setReauthenticate(true);
+            if(xhr.status>=200 && xhr.status<300 && xhr.response)resolve(xhr.response);
+            else reject(new ApplicationError(xhr.response?.message||"Upload failed. Retry with the selected file.",xhr.status,xhr.response?.fields));
+          };
+          xhr.onerror=xhr.ontimeout=()=>reject(new Error("Upload interrupted. Retry after reconnecting."));
+          xhr.send(JSON.stringify(body));
+        });
       }
       return authenticatedRequest(input.suffix, input.method, body);
     },
@@ -286,7 +296,7 @@ export default function BusinessApplication() {
       if (revision) setSavedRevision(revision);
       await application.refetch();
       if (input.suffix === "/local-qa/identity") select(undefined);
-      setFile(undefined);
+      setFile(undefined);setSignedCopy(undefined);
     },
     onError: (error, input) => {
       if (input.suffix === "/agreement") {
@@ -304,7 +314,7 @@ export default function BusinessApplication() {
       hydrated.current = "";
       lastSaved.current = "";
       select(undefined); setValues({}); setSavedValues(""); setSavedRevision(undefined); setMasked({});
-      setFile(undefined); setConsent(false); confirmAgreement(undefined); setErrors([]); setFieldErrors({});
+      setFile(undefined);setSignedCopy(undefined); setConsent(false); confirmAgreement(undefined); setErrors([]); setFieldErrors({});
     }
     previousCase.current = currentCase;
   }, [currentCase]);
@@ -418,13 +428,22 @@ export default function BusinessApplication() {
         else applicationReview.current?.focus();
       }}>Continue <ArrowRight size={16} aria-hidden="true" /></Button>}
     </> : (record.canAcceptAgreement ?? editable) && <>
+      {record.signedCopyAllowed && <label className="grid gap-2 text-sm">Signed copy (optional) · PDF only, up to 2 MB. This does not replace your acceptance.
+        <input type="file" accept="application/pdf" key={agreementKey} disabled={action.isPending} onChange={event=>{
+          const copy=event.target.files?.[0];setSignedCopy(undefined);setUploadPercent(0);
+          if(!copy)return;
+          if(copy.type!=="application/pdf"||copy.size>2097152){event.target.value="";setErrors(["Choose the original signed PDF up to 2 MB. Do not modify a signed file."]);return;}
+          setSignedCopy(copy);
+        }}/>
+        {signedCopy && action.isPending && <span role="status">{uploadPercent===100?"Processing securely…":"Uploading "+uploadPercent+"%"}</span>}
+      </label>}
       {!identityRevision && <p className="rh-muted text-sm">Save your legal identity before accepting the agreement.</p>}
       <label className="rh-soft-card flex items-start gap-3 p-3 text-sm"><input className="mt-0.5 size-4" type="checkbox"
         disabled={!identityRevision || action.isPending} checked={confirmedAgreement === agreementKey}
         onChange={event => confirmAgreement(event.target.checked ? agreementKey : undefined)} />
         I have read and agree to version {agreement.version} of these terms.</label>
       <Button type="button" className="rh-primary" disabled={!identityRevision || confirmedAgreement !== agreementKey || action.isPending || !online}
-        onClick={() => action.mutate({ suffix: "/agreement", method: "POST", body: {
+        onClick={() => action.mutate({ suffix: "/agreement", method: "POST", attachment:signedCopy, body: {
           id: agreement.id, digest: agreement.content_digest, accepted: true, identityRevision,
         } })}>{action.isPending ? words.saving : "Accept and continue"}</Button>
     </>}
@@ -534,6 +553,14 @@ export default function BusinessApplication() {
         </details>
       </section>
       <div className="min-w-0 space-y-4">
+      {editable && !menuPanel && <details className="rh-card p-4">
+        <summary className="cursor-pointer font-semibold">Documents · Upload or replace</summary>
+        <p className="my-2 text-sm">Upload PDF, JPG or PNG. Maximum size 2 MB. Kitchen photos can be up to 5 MB. Select a section to attach evidence.</p>
+        <div className="grid gap-2 sm:grid-cols-2">{steps.filter(step=>step.requirement!=="agreement" && step.requirement!=="verified_mobile").map(step=>
+          <button key={step.requirement} type="button" disabled={action.isPending} className="rounded-lg border p-3 text-left text-sm" onClick={()=>changeStep(step.requirement)}>
+            {label(step.requirement)} · {step.evidenceState?label(step.evidenceState):protectedProof.has(step.requirement)?"Required":"Optional"}
+          </button>)}</div>
+      </details>}
       {editable && !menuPanel ? <section className="rh-card space-y-4 p-4 sm:p-6" aria-label="Current application step">
         <div className="flex items-center justify-between gap-2">
           <span className="rh-pill">{words.step} {Math.max(1, steps.findIndex(step => step.requirement === active) + 1)} / {steps.length}</span>
@@ -580,18 +607,14 @@ export default function BusinessApplication() {
             return;
           }
           if (protectedProof.has(active) && !file) { setErrors(["Attach the supporting evidence for this step."]); return; }
-          const riderEvidence = record.kind === "rider" ? file : undefined;
-          const maximum = riderEvidence && riderEvidence.type !== "application/pdf" ? riderPhotoLimit : evidenceLimit;
-          if (file && (file.size > maximum || !["application/pdf","image/jpeg","image/png"].includes(file.type))) {
-            setErrors([riderEvidence ? "Choose a PDF up to 2 MB or a JPEG or PNG photo up to 20 MB." : "Choose a PDF, JPEG or PNG up to 2 MB."]); return;
-          }
+          const attachment=file;
           setErrors([]); setFieldErrors({});
           hydrated.current = active;
           lastSaved.current = JSON.stringify([active, parsed.data]);
           try {
             action.mutate({ suffix: "/steps/" + active, method: "PUT",
-              formSnapshot: currentValues, riderEvidence,
-              body: { consent: true, data: parsed.data, expectedRevision: savedRevision ?? revision, ...(file && !riderEvidence ? { evidence: { mediaType: file.type, content: await fileContents(file) } } : {}) },
+              formSnapshot: currentValues, attachment,
+              body: { consent: true, data: parsed.data, expectedRevision: savedRevision ?? revision },
             });
           } catch (error) { setErrors([error instanceof Error ? error.message : "The document could not be read."]); }
         }}>
@@ -669,18 +692,20 @@ export default function BusinessApplication() {
             <KitchenLocation values={values} supported={record.supportedPickup}
               patch={patch => { select(active); setValues(current => ({ ...current, ...patch })); }} />
           </>}
-          {(protectedProof.has(active) || active === "menu_readiness") && <label className="rh-soft-card grid gap-2 p-3.5 text-sm">
-            <span className="flex items-center gap-2 font-semibold"><FileUp size={18} aria-hidden="true" /> {active === "menu_readiness" ? "Menu or kitchen photo (optional)" : "Supporting evidence"}</span>
-            <span className="rh-muted text-xs">{record.kind === "rider" ? "PDF up to 2 MB. Larger JPEG and PNG photos are compressed before upload." : "PDF, JPEG or PNG · Up to 2 MB"}</span>
+          {Object.hasOwn(stepData,active) && <label className="rh-soft-card grid gap-2 p-3.5 text-sm">
+            <span className="flex items-center gap-2 font-semibold"><FileUp size={18} aria-hidden="true" /> {active === "menu_readiness" ? "Menu or kitchen photo (optional)" : active==="tax_profile"?"PAN and applicable GST certificate (one PDF)":active==="business_profile"?"Business registration":protectedProof.has(active)?"Supporting evidence (required)":"Supporting evidence (optional)"}</span>
+            <span className="rh-muted text-xs">{fileHelp(active)}</span>
             <input className="min-h-12 min-w-0 rounded-xl border bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-[#ffede1] file:px-3 file:py-2 file:font-semibold" key={active + String(action.isSuccess)}
-              type="file" accept="application/pdf,image/jpeg,image/png" onChange={event => { select(active); setFile(event.target.files?.[0]); }} />
+              type="file" accept="application/pdf,image/jpeg,image/png" onChange={event => { void chooseFile(event.target.files?.[0]); }} />
             <span className="rh-muted flex items-start gap-2 text-xs"><LockKeyhole className="shrink-0" size={14} aria-hidden="true" /> Only authorized reviewers can open this file. Cover unnecessary identifiers before uploading.</span>
           </label>}
           {record.kind === "rider" && protectedProof.has(active) && <div className="rh-soft-card grid gap-2 p-3">
             <input id="rider-evidence-camera" className="peer sr-only" type="file" accept="image/jpeg,image/png"
-              capture="environment" onChange={event => { const selectedFile = event.target.files?.[0]; if (selectedFile) { select(active); setFile(selectedFile); } }} />
+              capture="environment" onChange={event => { const selectedFile = event.target.files?.[0]; if (selectedFile) { void chooseFile(selectedFile); } }} />
             <label className="rh-secondary flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-semibold peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
               htmlFor="rider-evidence-camera"><Camera size={18} aria-hidden="true" /> Take a document photo</label>
+            {file && action.isPending && <span role="status"><progress aria-label="Uploading evidence" value={uploadPercent} max={100}/>{uploadPercent===100?" Processing securely…":" Uploading "+uploadPercent+"%"}</span>}
+            {activeStep?.evidenceState && <span className="text-sm">Choose a file to replace the current document. Earlier versions stay in history.</span>}
             {evidencePreview && <img className="max-h-40 rounded-lg border object-contain" src={evidencePreview} alt="Selected document preview" />}
             {file && <p role="status" className="break-all text-sm">{file.name} is selected. Save this step to upload it.</p>}
           </div>}
@@ -690,7 +715,7 @@ export default function BusinessApplication() {
           </label>
           {!!errors.length && <ul role="alert" className="rh-alert space-y-1 p-3 text-sm">{errors.map(message => <li key={message}>{message}</li>)}</ul>}
           <div className="rh-savebar flex flex-wrap items-center gap-2">
-            <Button type="submit" className="rh-primary grow sm:grow-0" disabled={!consent || action.isPending || !online}>{action.isPending ? words.saving : words.save}</Button>
+            <Button type="submit" className="rh-primary grow sm:grow-0" disabled={!consent || action.isPending || !online}>{action.isPending ? words.saving : action.isError && file ? "Retry upload" : words.save}</Button>
             {next && !dirty && !needsAttention(activeStep?.status ?? "missing") && <Button type="button" className="rh-secondary grow sm:grow-0" variant="outline" onClick={() => changeStep(next.requirement)}>{words.next}<ArrowRight size={16} aria-hidden="true" /></Button>}
           </div>
         </form>}
