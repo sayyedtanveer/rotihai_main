@@ -103,7 +103,7 @@ function AssistedMobileVerification({ kind, send, verified }: {
   const [code, setCode] = useState("");
   const prefix = (kind === "rider" ? "/rider" : "") + "/assisted/otp";
   const requestCode = useMutation({
-    mutationFn: () => send<{ challenge: string }>(prefix + "/send", "POST"),
+    mutationFn: () => send<{ challenge: string; qaTest?: boolean }>(prefix + "/send", "POST"),
     onSuccess: data => { setChallenge(data.challenge); setCode(""); },
   });
   const verify = useMutation({
@@ -114,7 +114,7 @@ function AssistedMobileVerification({ kind, send, verified }: {
   const busy = requestCode.isPending || verify.isPending;
   return <section className="rh-card mx-auto max-w-lg space-y-4 p-5">
     <h2 className="rh-heading text-xl">Verify your mobile number</h2>
-    <p className="text-sm">RotiHai prepared this application with your permission. We’ll send an OTP to the mobile number on the application. Verify it to review the saved details and read the agreement.</p>
+    <p className="text-sm">{requestCode.data?.qaTest ? "QA test mode. Enter the six-digit test code from the Super Admin. No SMS was sent." : "Request a code for the mobile number on this application to review the saved details and read the agreement."}</p>
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (!busy && /^\d{6}$/.test(code)) verify.mutate(); }}>
       {challenge && <label className="grid gap-1 text-sm font-medium">Verification code
         <input className="rh-control" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}

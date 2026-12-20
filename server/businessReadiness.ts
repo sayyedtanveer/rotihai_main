@@ -1,3 +1,4 @@
+import { configureQaOtp, qaOtpAvailable, qaOtpExpiry } from "./qaInvitationOtp";
 import { registerQaScanner, workerConfigured } from "./qaDocumentScanner";
 import { DocumentError,validateInput } from "./documentProcessing";
 import { enabled as r2Enabled,persistDocument,readDocument,storageUsage,sweep } from "./privateDocuments";
@@ -468,6 +469,32 @@ export function registerBusinessReadinessRoutes(app: Express) {
     return res.json(counts);
   }));
 
+  if (process.env.ROTIHAI_HOSTED_QA === "true") {
+    app.post(admin + "/:id/qa-invitation-otp", manager, endpoint(async (req, res) => {
+      if (!qaOtpAvailable() || req.admin?.role !== "super_admin" || req.admin.managed || !req.is("application/json"))
+        throw new OnboardingError(403, "QA Super Admin access and Partner sign-in codes are required.");
+      const id = parse(uuid, req.params.id);
+      const { enabled } = parse(z.object({ enabled: z.boolean() }).strict(), req.body);
+      const actor = req.admin.adminId;
+      const phone = await db.transaction(async tx => {
+        await permit(tx, actor, "invite", "onboarding.create");
+        const record = await getCase(tx, id, true);
+        if (!record.chef_id || !await hasAssistedIntake(tx, id))
+          throw new OnboardingError(409, "Select an assisted Partner test application.");
+        const saved = await contactPhone(tx, record);
+        if (enabled) {
+          editable(record);
+          if (!saved || record.approval_state !== "pending" || !(await tx.execute(sql`SELECT 1 FROM public.chefs
+            WHERE id=${record.chef_id} AND is_active=false FOR SHARE`)).rows.length)
+            throw new OnboardingError(409, "Choose an inactive QA Partner draft with a valid mobile number.");
+        }
+        await logEvent(tx, id, enabled ? "qa_invitation_otp_on" : "qa_invitation_otp_off", actor);
+        return saved;
+      });
+      return res.json(configureQaOtp(id, enabled ? phone : undefined));
+    }));
+  }
+
   app.get(admin + "/:id/readiness", manager, endpoint(async (req, res) => {
     const result = await db.transaction(async tx => {
       const record = await getCase(tx, parse(uuid, req.params.id), false);
@@ -513,6 +540,8 @@ export function registerBusinessReadinessRoutes(app: Express) {
         ORDER BY e.id DESC LIMIT 25`)).rows;
       return { state: record.state, revision: record.revision, approvalState: record.approval_state, ...readiness,
         guide: guide(Boolean(record.rider_id),readiness.steps,record.state,record.approval_state),
+        ...(hasIntake && record.chef_id && intakeAccess && req.admin?.role === "super_admin" && !req.admin.managed && qaOtpAvailable()
+          ? { qaOtpUntil: qaOtpExpiry(record.id) } : {}),
         assistedIntake: { active: hasIntake, canEdit: intakeAccess && onboardingPilotEnabled() && !readiness.localQa &&
           ["draft", "needs_correction"].includes(record.state) && record.approval_state === "pending" &&
           (hasIntake || !readiness.acceptedAt) },
@@ -544,14 +573,21 @@ export function registerBusinessReadinessRoutes(app: Express) {
       }
       const phone = await contactPhone(tx, record);
       if (!phone) throw new OtpError(409, "Ask RotiHai to check the mobile number on this application.");
-      return { record, phone, scope: invite.tokenDigest };
+      return { record, phone, caseId: record.id, scope: invite.tokenDigest };
     }
     registerPartnerSelfOnboarding(app, kind, {
       target: req => db.transaction(tx => intakeOtpTarget(tx, req)),
-      verified: (req, phone, scope) => db.transaction(async tx => {
+      verified: (req, phone, scope, test) => db.transaction(async tx => {
         const target = await intakeOtpTarget(tx, req, true);
         if (phone !== target.phone || scope !== target.scope) throw new OtpError(409, "Your application changed. Request a new code.");
         const { record } = target;
+        if (test) {
+          editable(record);
+          if (!qaOtpAvailable() || !record.chef_id || record.approval_state !== "pending" ||
+              !(await tx.execute(sql`SELECT 1 FROM public.chefs WHERE id=${record.chef_id} AND is_active=false FOR SHARE`)).rows.length)
+            throw new OnboardingError(409, "This QA application changed.");
+          await logEvent(tx, record.id, "qa_invitation_otp_used", "qa_test");
+        }
         const latest = (await tx.execute(sql`SELECT s.revision,r.reviewer_id FROM public.business_onboarding_submissions s
           LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
           WHERE s.case_id=${record.id} AND s.requirement='verified_mobile' ORDER BY s.revision DESC LIMIT 1`)).rows[0];

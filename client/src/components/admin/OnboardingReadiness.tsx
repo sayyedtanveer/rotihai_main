@@ -15,7 +15,7 @@ type Step = {
   requirement: string; status: string; revision: number | null;
   evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
 };
-type Readiness = { guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
+type Readiness = { qaOtpUntil?: number; guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
   assistedIntake?: { active: boolean; canEdit: boolean };
   revision?: number; approvalJourney?: ApprovalJourneyData;
   agreement?: {terms:string; version: number; content_digest: string}; acceptedAt?: string | null;
@@ -27,6 +27,35 @@ type Readiness = { guide: ReturnType<typeof guide>; ready: boolean; state: strin
 const label = (key: string) => key.replaceAll("_", " ");
 const evidenceExtensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
 const field = "rounded-md border bg-background px-3 py-2";
+
+function QaInvitationOtp({ route, until }: { route: string; until: number }) {
+  const [grant, setGrant] = useState<{expires: number; code?: string}>({expires: until});
+  const [now, setNow] = useState(Date.now);
+  const active = grant.expires > now;
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  const update = useMutation({
+    retry: false, gcTime: 0,
+    mutationFn: async (enabled: boolean) => {
+      const {data} = await api.post(route + "/qa-invitation-otp", {enabled});
+      setGrant(data);
+      setNow(Date.now());
+    }
+  });
+  return <section className="rounded-lg border border-amber-400 p-3 text-sm space-y-2">
+    <strong>QA test OTP · {active ? "ON" : "OFF"}</strong>
+    <p>Only for this test application. Turn on before requesting a code in the invitation. No SMS is sent in test mode. Expires after five minutes or one successful verification.</p>
+    {active && grant.code && <div role="status">Test code <strong className="tracking-widest">{grant.code}</strong> · {Math.ceil((grant.expires-now)/1000)}s left</div>}
+    {active && !grant.code && <p>Turn off and on again for a new code.</p>}
+    <Button type="button" variant="outline" disabled={update.isPending} onClick={()=>update.mutate(!active)}>
+      {active ? "Turn off test OTP" : "Turn on test OTP"}
+    </Button>
+    {update.isError && <p role="alert">{(update.error as any)?.response?.data?.message || "Refresh to check the test setting."}</p>}
+  </section>;
+}
 
 export function OnboardingReadiness({ category, exitPath, endpoint, id, writable, grants, retention, canManageAccess }: {
   category?: string | null; exitPath: string; endpoint: string; id: string; writable: boolean; grants?: string[]; retention?: boolean; canManageAccess?: boolean;
@@ -342,6 +371,8 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     {position===last-1 && passport.agreement && <details><summary className="cursor-pointer font-medium">Preview agreement</summary><p className="whitespace-pre-wrap break-words">{passport.agreement.terms}</p></details>}
     {position>=last-1 && passport.agreement && <p className="text-sm">Current agreement version {passport.agreement.version} · {passport.acceptedAt ? "Accepted " + new Date(passport.acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Acceptance pending"}</p>}
     {!passport.agreement && <p className="text-sm">No onboarding agreement is effective yet. Ask an authorized approver to publish the reviewed terms.</p>}
+    {inviteStage && passport.qaOtpUntil !== undefined && passport.steps.some(step=>step.requirement==="verified_mobile" && step.status==="missing") &&
+      <QaInvitationOtp key={id} route={route} until={passport.qaOtpUntil}/>}
     {token && <div id="share-invitation" tabIndex={-1} className="grid gap-2 rounded-md border p-3">
       <strong>Send the invitation privately</strong>
       <p className="text-sm">Copy the message and paste it in the {applicant}’s WhatsApp chat or SMS. They open the link in Chrome or Safari. Nothing is sent automatically.</p>
