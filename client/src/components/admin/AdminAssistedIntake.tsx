@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { protectedProof, stepData } from "@shared/onboardingFields";
@@ -12,11 +12,19 @@ type IntakeStep = { requirement: string; revision: number | null; evidenceState:
 const fieldClass = "min-h-10 min-w-0 rounded-md border bg-background px-3 py-2";
 const evidenceTypes = ["application/pdf", "image/jpeg", "image/png"];
 
-export function AdminAssistedIntake({ endpoint, route, steps, canRead }: {
+type Controls = {onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
+export function AdminAssistedIntake({ endpoint, route, steps, canRead, ...controls }: Controls & {
   endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean;
 }) {
-  const [active, setActive] = useState("");
+
   const available = steps.filter(step => Object.hasOwn(stepData, step.requirement) && step.requirement !== "verified_mobile");
+  const [active,setActive]=useState(()=>(available.find(s=>!s.revision)??available[0])?.requirement??"");
+  const [dirty,setDirty]=useState(false);
+  const [saving,setSaving]=useState(false);
+  function change(key:string){
+    if(saving || (dirty && !confirm("Discard your unsaved details?")))return;
+    setDirty(false);controls.onDirty(false);setActive(key);
+  }
   const selected = available.find(step => step.requirement === active);
   return <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-label="Assisted intake">
     <div>
@@ -25,20 +33,27 @@ export function AdminAssistedIntake({ endpoint, route, steps, canRead }: {
     </div>
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
       <label className="grid gap-1 text-sm font-medium">Application section
-        <select value={active} onChange={event => setActive(event.target.value)} className={fieldClass}>
+        <select value={active} disabled={saving} onChange={event => change(event.target.value)} className={fieldClass}>
           <option value="">Choose a section</option>
           {available.map(step => <option key={step.requirement} value={step.requirement}>
             {titles[step.requirement] ?? label(step.requirement)}{step.revision ? " · Saved" : ""}
           </option>)}
         </select>
       </label>
-      {selected && <Button type="button" variant="outline" onClick={() => setActive("")}>Close section</Button>}
+      {selected && <Button type="button" variant="outline" disabled={saving} onClick={() => change("")}>Close section</Button>}
     </div>
-    {selected && <IntakeStepForm key={active} endpoint={endpoint} route={route} step={selected} canRead={canRead} />}
+    {selected && <IntakeStepForm key={active} endpoint={endpoint} route={route} step={selected} canRead={canRead}
+      onDirty={value=>{setDirty(value);controls.onDirty(value);}}
+      onSaving={value=>{setSaving(value);controls.onSaving(value);}}
+      advance={exit=>{
+        const next=available.find(step=>!step.revision && step.requirement!==active);
+        if(!exit && next){setActive(next.requirement);return;}
+        controls.advance(exit);
+      }} />}
   </section>;
 }
 
-function IntakeStepForm({ endpoint, route, step, canRead }: {
+function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advance }: Controls & {
   endpoint: string; route: string; step: IntakeStep; canRead: boolean;
 }) {
   const queries = useQueryClient();
@@ -46,9 +61,21 @@ function IntakeStepForm({ endpoint, route, step, canRead }: {
   const [file, setFile] = useState<File>();
   const [fileVersion, setFileVersion] = useState(0);
   const [authorized, setAuthorized] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
+  const [busy, markBusy] = useState(false);
+  function setBusy(value:boolean){markBusy(value);onSaving(value);}
+  const [confirmAccount,setConfirmAccount]=useState("");
+  const [savedAt,setSavedAt]=useState("");
+  const form=useRef<HTMLFormElement>(null);
+  const bank=step.requirement==="bank_beneficiary";
+  const [changed,setChanged]=useState(false);
+  function mark(value:boolean){setChanged(value);onDirty(value);}
+  useEffect(()=>{
+    if(!changed || !authorized || busy || failure) return;
+    const timer=setTimeout(()=>form.current?.requestSubmit(),1800);
+    return ()=>clearTimeout(timer);
+  },[changed,authorized,values,confirmAccount,file,busy,failure]);
+  const [notice, setNotice] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [masked, setMasked] = useState<Record<string, string>>({});
   // Keep the revision from when this form opened, even if readiness refreshes while typing.
@@ -85,6 +112,7 @@ function IntakeStepForm({ endpoint, route, step, canRead }: {
     event.preventDefault();
     if (!authorized || busy) return;
     setFailure(""); setNotice(""); setErrors({});
+    if(bank && values.account!==confirmAccount){setFailure("Account numbers must match.");return;}
     const valid = rules.safeParse(formData(shape, values));
     if (!valid.success) {
       setErrors(Object.fromEntries(valid.error.issues.map(issue => [issue.path.join("."), issue.message])));
@@ -105,22 +133,27 @@ function IntakeStepForm({ endpoint, route, step, canRead }: {
       const saved = await api.put<{ revision: number }>(route + "/assisted/steps/" + step.requirement, {
         authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : {}),
       });
+      mark(false);setConfirmAccount("");setSavedAt(new Date().toLocaleTimeString("en-IN"));
       setRevision(saved.data.revision); setValues({}); setMasked({}); setFile(undefined);
       setFileVersion(version => version + 1); setAuthorized(false);
       setNotice(evidence ? "Saved. The document is quarantined until an authorized operator clears its scan." : "Saved to the application.");
+      const action=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value;
       void queries.invalidateQueries({ queryKey: [endpoint] });
+      if(action==="next" || action==="exit") advance(action==="exit");
     } catch (error) { setFailure(hybridPolicyError(error, "Could not save this section.")); }
     finally { setBusy(false); }
   }
 
   if (!(shape instanceof z.ZodObject)) return null;
-  return <form onSubmit={submit} autoComplete="off" className="min-w-0 space-y-4 rounded-lg border p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
+  return <form ref={form} onChange={()=>{mark(true);setFailure("");setNotice("");}} onSubmit={submit} autoComplete="off" className="min-w-0 space-y-4 rounded-lg border p-4">
+    <fieldset disabled={busy} className="grid min-w-0 gap-4"><div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">{titles[step.requirement] ?? label(step.requirement)}</h3>
-      {canRead && step.revision && <Button type="button" variant="outline" size="sm" onClick={() => void loadSaved()} disabled={busy}>Load saved details</Button>}
+      {canRead && step.revision && <Button type="button" variant="outline" size="sm" onClick={() => void loadSaved()} disabled={busy || changed}>Load saved details</Button>}
     </div>
+    <p className="text-sm text-muted-foreground">All fields are required unless marked optional. Saving a change creates a new revision for review.</p>
     <Fields schema={shape} value={values} update={setValues} errors={errors} masked={masked} fieldClass={fieldClass}
       hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country"] : riderArea ? ["pincodes"] : []} />
+    {bank && <label className="grid gap-1 text-sm">Confirm account number (required)<input className={fieldClass} type="password" inputMode="numeric" autoComplete="new-password" value={confirmAccount} onChange={e=>setConfirmAccount(e.target.value)}/></label>}
     {kitchen && <div className="rh-setup"><KitchenLocation assisted values={values}
       patch={patch => setValues(existing => ({ ...existing, ...patch }))} /></div>}
     {errors.confirmed && <p className="text-sm text-destructive">Confirm the exact pickup pin.</p>}
@@ -153,6 +186,10 @@ function IntakeStepForm({ endpoint, route, step, canRead }: {
     </label>
     {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    <Button type="submit" disabled={!authorized || busy}>{busy ? "Working…" : "Save section"}</Button>
+    <p className="text-sm text-muted-foreground" role="status">{busy?"Working…":changed?"Unsaved · A complete section saves automatically after authorization.":savedAt?"Last saved at "+savedAt:"Complete required fields, then confirm permission to save."}</p>
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" value="next" disabled={!authorized || busy}>Save and continue</Button>
+      <Button type="submit" value="exit" variant="outline" disabled={!authorized || busy}>Save and exit</Button>
+    </div></fieldset>
   </form>;
 }

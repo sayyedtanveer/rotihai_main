@@ -1,3 +1,4 @@
+import { metrics, type Metric } from "@shared/operationsGuide";
 import { useRegistration } from "@/lib/useRegistration";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
 import { Link, useLocation, useSearch } from "wouter";
@@ -23,11 +24,7 @@ const actions: Record<string, string> = {
   submit: "Submit for review", start_review: "Start review",
   request_correction: "Request correction", reject: "Reject application",
 };
-const riderQueueLabels = {
-  newApplications: "New applications", incomplete: "Incomplete applications", pendingVerification: "Pending verification",
-  corrections: "Corrections requested", ready: "Ready for approval", awaitingActivation: "Approved, awaiting activation",
-  active: "Active riders", closed: "Suspended or rejected",
-};
+
 
 const queueFilters = {
   my_action: { title: "Pending My Action", empty: "No applications on this page need an action you can take." },
@@ -46,6 +43,8 @@ type Draft = {
   state: string;
   approval_state?: string;
   subject_name?: string;
+  updated_at: string; pending_since?: string;
+  progress?: { assigned:string[]; method:string; owner:string; title:string; verified:number; total:number };
   business_type?: string;
   approvalQueue?: QueueStatus;
   approvalQueueLabel?: string;
@@ -86,7 +85,7 @@ export default function AdminOnboardingDrafts() {
   const legacyFilter = show === "activation" || show === "correction" ? show : undefined;
   const filter = params.get("queue");
   const queueFilter = filter && Object.hasOwn(queueFilters, filter) ? filter as QueueFilter : "all";
-  return <OnboardingWorkspace key={page.id} section={page} intent={intent} caseId={params.get("case")}
+  return <OnboardingWorkspace key={page.id + params.get("metric") + intent + params.get("case")} section={page} intent={intent} caseId={params.get("case")}
     queueFilter={queueFilter} legacyFilter={legacyFilter} />;
 }
 
@@ -94,6 +93,10 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
   section: typeof operationsSections[number]; intent: string | null; caseId: string | null;
   queueFilter: QueueFilter; legacyFilter?: "activation" | "correction";
 }) {
+  const searchParams = new URLSearchParams(useSearch());
+  const filterName = searchParams.get("metric");
+  const inbox = section.id==="compliance" && !legacyFilter && !filterName && !searchParams.has("queue");
+  const metric = filterName && Object.hasOwn(metrics,filterName) ? filterName as Metric : undefined;
   const registrationOptions = useRegistration();
   const queries = useQueryClient();
   const { data: session } = useVerifiedAdminSession();
@@ -113,19 +116,28 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
 
   const status = useQuery({ queryKey: ["/api/admin/business-operations/status"], retry: false,
     queryFn: async () => (await api.get<OperationsStatus>("/api/admin/business-operations/status")).data });
-  const dashboard = useQuery({queryKey:["/api/admin/business-operations/dashboard"],retry:false,
-    enabled:status.isSuccess && section.id === "overview" && can("onboarding.view"),queryFn:async()=> (await api.get<Record<string,number|string>>("/api/admin/business-operations/dashboard")).data});
-  const riderSummary = useQuery({
-    queryKey: [endpoint, "riders", "summary"], retry: false,
-    enabled: status.data?.readiness === true && section.id === "riders" && !selected && can("onboarding.view"),
-    queryFn: async () => (await api.get<Record<string, number>>(endpoint + "/riders/summary")).data,
+  const dashboard = useQuery({
+    queryKey:[endpoint,"counts",session?.id],retry:false, staleTime:30000,
+    enabled:status.data?.readiness === true && section.id==="overview" && can("onboarding.view"),
+    queryFn: async ({signal})=>{
+      const totals: Partial<Record<Metric,number>> = {};
+      let offset:number|undefined=0;
+      while(offset!==undefined) {
+        const result: {counts:Partial<Record<Metric,number>>;nextOffset?:number} =
+          (await api.get(endpoint+"?guided=counts&approvalQueue=all&offset="+offset,{signal})).data;
+        for(const key of Object.keys(metrics) as Metric[]) totals[key]=(totals[key]??0)+(result.counts[key]??0);
+        offset=result.nextOffset;
+      }
+      return totals;
+    },
   });
   const creationSection = section.id === "partners" || section.id === "riders";
-  const showStarter = creationSection && (intent === "add" || intent === "invite") && status.data?.newSubjectWrites === true;
-  const showQueue = can("onboarding.view") && section.id !== "agreements" && section.id !== "overview";
-  const sectionPath = queueHref(section.id, queueFilter, { show: legacyFilter });
-  const casePath = (id: string, view: string = section.id) => queueHref(view, queueFilter, { caseId: id, show: view === section.id ? legacyFilter : undefined });
-  const openCase = (id: string) => navigate(casePath(id));
+  const showStarter = creationSection && can("onboarding.create") && (intent!=="invite" || status.data?.grants?.includes("invite")) && (intent === "add" || intent === "invite") && status.data?.newSubjectWrites === true;
+  const showQueue = !showStarter && !(creationSection && intent==="choose" && status.data?.draftWrites) && can("onboarding.view") && section.id !== "agreements" && section.id !== "overview";
+  const suffix = metric ? "&metric="+metric : "";
+  const sectionPath = inbox ? operationsPath+"?view=compliance" : queueHref(section.id, queueFilter, { show: legacyFilter })+suffix;
+  const casePath = (id: string, view: string = section.id) => inbox && view===section.id ? sectionPath+"&case="+id : queueHref(view, queueFilter, { caseId: id, show: view === section.id ? legacyFilter : undefined }) + suffix + (intent==="invite" ? "&invite=1" : "");
+  const openCase = (id: string) => navigate(casePath(id)+(intent==="add"?"&step=1":""));
   const refreshApplications = () => {
     void queries.invalidateQueries({ queryKey: [endpoint] });
     void queries.invalidateQueries({ queryKey: ["/api/admin/business-operations/dashboard"] });
@@ -136,14 +148,22 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
     queryFn: async () => (await api.get<Subject[]>(subjectEndpoint)).data,
   });
   const queue = useQuery({
-    queryKey: [endpoint, section.id, queueFilter, legacyFilter, search, order, pageOffset, session?.id],
+    queryKey: [endpoint, section.id, queueFilter, legacyFilter, inbox, search, order, metric, pageOffset, session?.id],
     enabled: status.data?.queue === true && showQueue && !selected,
     refetchInterval: 30_000,
-    queryFn: async () => {
+    queryFn: async ({signal}) => {
       const params = new URLSearchParams({ approvalQueue: queueFilter, search: search.trim(), order, offset: String(pageOffset) });
+      params.set("guided","queue");
+      if(metric) params.set("metric",metric);
+      else if(inbox) params.set("tab","awaiting_review");
       if (legacyFilter) params.set("tab", legacyFilter);
       if (section.kind) params.set("kind", section.kind);
-      return (await api.get<QueuePage>(endpoint + "?" + params)).data;
+      // A server page can contain only nonmatching candidates. Never show a false empty state.
+      for (;;) {
+        const result: QueuePage = (await api.get<QueuePage>(endpoint+"?"+params,{signal})).data;
+        if(result.cases.length || result.nextOffset===undefined) return result;
+        params.set("offset",String(result.nextOffset));
+      }
     },
     retry: false,
   });
@@ -192,13 +212,7 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
     "partner-readiness": "Check evidence, acceptance and independent approval before a Partner goes live.",
     "rider-readiness": "Check eligibility and approval. Activated Riders start offline.",
   };
-  const cards = [
-    { key: "partnerpending", text: "Pending Partner applications", view: "partners", icon: Store },
-    { key: "riderpending", text: "Pending Rider applications", view: "riders", icon: Bike },
-    { key: "compliancereview", text: "Applications to review", view: "compliance", icon: ClipboardCheck },
-    { key: "correctionrequired", text: "Corrections requested", view: "compliance&show=correction", icon: ClipboardCheck },
-    { key: "awaitingactivation", text: "Approved, awaiting activation", view: "compliance&show=activation", icon: ClipboardCheck },
-  ];
+
 
   return (
     <AdminLayout>
@@ -210,31 +224,40 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground sm:text-base">{descriptions[section.id]}</p>
           </div>
           <nav className="flex flex-wrap gap-2" aria-label="Business Operations">
-            {operationsSections.filter(item => can(item.id === "agreements" ? "agreements.view" : "onboarding.view")).map(item => <Link key={item.id} href={queueHref(item.id, "all")}
+            {operationsSections.slice(0,5).filter(item => can(item.id === "agreements" ? "agreements.view" : "onboarding.view")).map(item => <Link key={item.id} href={item.id==="compliance"?operationsPath+"?view=compliance":queueHref(item.id, "all")}
               aria-current={item.id === section.id ? "page" : undefined}
               className={item.id === section.id ? "rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground" : "rounded-md border px-3 py-2 text-sm hover:bg-muted"}>
               {item.label}
             </Link>)}
           </nav>
         </header>
-        {section.id === "overview" && <>
-          <section className="flex flex-wrap gap-2 sm:gap-3" aria-label="Start an application">
-            {(["Partner", "Rider"] as const).flatMap(value => ["Add", "Invite"].map(action =>
-              <Button key={action + value} asChild size="lg" variant={action === "Add" ? "default" : "outline"}>
-                <Link href={`${operationsPath}?view=${value.toLowerCase()}s&start=${action.toLowerCase()}`}>{action} {value}</Link>
-              </Button>))}
-            <Button asChild size="lg" variant="outline"><Link href={operationsPath + "?view=compliance"}>Review pending applications</Link></Button>
-          </section>
-          {dashboard.isError && <p role="alert">The dashboard is unavailable. <button className="underline" onClick={() => void dashboard.refetch()}>Retry</button></p>}
-          {status.data?.queue && dashboard.isPending && <p role="status">Loading application counts…</p>}
-          {status.data?.queue && dashboard.isSuccess && <section aria-label="Applications and approvals" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {cards.map(({ key, text, view, icon: Icon }) => <Link key={key} href={operationsPath + "?view=" + view}
-              className="group flex items-start gap-3 rounded-xl border bg-card p-4 shadow-sm hover:border-primary sm:p-5">
-              <Icon aria-hidden="true" className="mt-1 size-5 shrink-0 text-primary" />
-              <div className="flex-1"><p className="text-sm text-muted-foreground">{text}</p>
-                <p className="mt-1 text-3xl font-semibold tabular-nums">{dashboard.data[key] ?? "—"}</p></div>
-              <ChevronRight aria-hidden="true" className="mt-1 size-4 shrink-0" />
-            </Link>)}
+        {section.id === "overview" && can("onboarding.view") && <>
+          <div className="grid gap-5 lg:grid-cols-2">
+            {(["Partner","Rider"] as const).map(name=>{
+              const partner=name==="Partner", Icon=partner ? Store : Bike;
+              const href=operationsPath+"?view="+name.toLowerCase()+"s";
+              return <article key={name} className="flex flex-col gap-4 rounded-2xl border bg-card p-6 shadow-sm">
+                <div className="flex items-center justify-between text-primary"><Icon size={32}/><span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold">{partner?9:8} steps</span></div>
+                <h2 className="text-xl font-bold">Start {name} Onboarding</h2>
+                <p>{partner?"For home chefs, hotels and restaurants. Gather the owner’s contact, kitchen address, pickup pin and menu.":"For delivery riders. Gather their mobile, emergency contact, travel mode and delivery area."}</p>
+                <p className="grow text-sm text-muted-foreground">{partner?"Have identity, bank, food registration and applicable tax records ready.":"Have identity, age and bank evidence ready. Motor vehicles require additional documents."}</p>
+                <div className="flex flex-wrap gap-2">{can("onboarding.create") && status.data?.draftWrites && <Button asChild><Link href={href+"&start=choose"}>Start new application</Link></Button>}
+                  <Button variant="outline" asChild><Link href={href}>Resume application</Link></Button></div>
+              </article>;
+            })}
+          </div>
+          {status.data?.readiness && can("onboarding.view") && <section aria-label="Applications and approvals">
+            <h2 className="text-xl font-bold">Where work is waiting</h2>
+            <p className="mb-4 text-sm text-muted-foreground">Select a count to open its queue. An application can need several actions.</p>
+            {dashboard.isError ? <button role="alert" onClick={()=>void dashboard.refetch()}>Counts unavailable · Retry</button> :
+            dashboard.isPending ? <p role="status">Checking applications…</p> :
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+              {(Object.keys(metrics) as Metric[]).map(key=><Link key={key} href={operationsPath+"?view=compliance&metric="+key}
+                className="rounded-xl border bg-card p-4 hover:border-primary">
+                <span className="flex items-center justify-between text-2xl font-bold tabular-nums text-primary">{dashboard.data[key]}<ChevronRight size={16}/></span>
+                <span className="text-sm">{metrics[key]}</span>
+              </Link>)}
+            </div>}
           </section>}
         </>}
         {status.isPending && <p role="status">Checking Business Operations availability…</p>}
@@ -248,12 +271,13 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
           <p className="font-semibold">Invitations and reviews are unavailable.</p>
           <ul className="mt-1 space-y-1 text-sm text-muted-foreground">{(status.data.reviewBlockers ?? ["Readiness and agreements require the secured onboarding pilot."]).map(reason => <li key={reason}>{reason}</li>)}</ul>
         </div>}
-        {creationSection && status.data?.newSubjectWrites && <div className="flex flex-wrap gap-2">
-          <Button asChild><Link href={sectionPath + "&start=add"}>Add {label}</Link></Button>
-          <Button asChild variant="outline"><Link href={sectionPath + "&start=invite"}>Invite {label}</Link></Button>
+        {creationSection && !selected && !showStarter && can("onboarding.create") && status.data?.newSubjectWrites && <div className="grid gap-3 sm:grid-cols-2">
+          <Link className="rounded-xl border bg-card p-5 hover:border-primary" href={sectionPath+"&start=add"}><strong>Help the {label} fill it in →</strong><p className="mt-2 text-sm">Work together with their permission. They verify, sign and submit.</p></Link>
+          {status.data.reviewWrites && status.data.grants?.includes("invite") && <Link className="rounded-xl border bg-card p-5 hover:border-primary" href={sectionPath+"&start=invite"}><strong>Invite for self-service →</strong><p className="mt-2 text-sm">Enter basic details and share a private link. The applicant completes the rest.</p></Link>}
         </div>}
         {creationSection && intent && status.data?.draftWrites && !status.data.newSubjectWrites &&
           <p role="alert">Creating a new record requires the onboarding markers from 02_PARTNER_ONBOARDING.sql and 03_RIDER_ONBOARDING.sql.</p>}
+        {creationSection && intent && <Link className="inline-block text-sm font-medium underline" href={sectionPath}>Back to saved applications</Link>}
         {showStarter && <ApplicationDraftStart kind={kind} endpoint={endpoint} invite={intent === "invite"}
           onCreated={id => {
             void queries.invalidateQueries({ queryKey: [subjectEndpoint] });
@@ -262,13 +286,13 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
             refreshApplications();
           }} />}
         {section.id === "agreements" && status.data?.readiness && can("agreements.view") && <OnboardingAgreements />}
-        {creationSection && !selected && status.data?.draftWrites && <form className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
+        {creationSection && !selected && !showStarter && can("onboarding.create") && can(kind==="partner"?"partners.view":"riders.view") && status.data?.draftWrites && <form className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
           onSubmit={event => { event.preventDefault(); if (subjectId && !create.isPending) create.mutate(); }}>
           <label className="grid gap-1 text-sm">
-            Inactive record
+            Already listed? Choose a name
             <select required className="h-10 rounded-md border bg-background px-2" value={subjectId}
               disabled={subjects.isPending || subjects.isError} onChange={event => setSubjectId(event.target.value)}>
-              <option value="">Select a record</option>
+              <option value="">Select an existing profile</option>
               {subjects.data?.filter(item => item.isActive === false).map(item =>
                 <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
@@ -286,20 +310,12 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
           {create.isError && <p role="alert" className="col-span-full text-sm text-destructive">{create.error.message}</p>}
         </form>}
 
-        {section.id === "riders" && !selected && can("onboarding.view") && status.data?.readiness && <>
-          {riderSummary.isError && <p role="alert">Rider counts are unavailable. <button className="underline" onClick={() => void riderSummary.refetch()}>Retry</button></p>}
-          {riderSummary.isSuccess && <section aria-label="Rider application counts" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {Object.entries(riderQueueLabels).map(([key, title]) => <div key={key} className="rounded-xl border bg-card p-4">
-              <p className="text-sm text-muted-foreground">{title}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{riderSummary.data[key]}</p>
-            </div>)}
-          </section>}
-        </>}
+
         {status.data?.queue && showQueue && !selected && <section className="rounded-2xl border bg-card p-4 sm:p-5" aria-label="Application work queue">
-          <h2 className="text-xl font-semibold">Application work queue</h2>
+          <h2 className="text-xl font-semibold">{metric ? metrics[metric] : inbox ? "Submitted and under review" : "Application work queue"}</h2>{metric && <Link className="text-sm underline" href={operationsPath+"?view=compliance"}>Clear filter</Link>}
           <nav className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Filter application work">
             {Object.entries(queueFilters).map(([filter, item]) => {
-              const active = queueFilter === filter && !legacyFilter;
+              const active = queueFilter === filter && !inbox && !metric && !legacyFilter;
               return <Button key={filter} asChild variant={active ? "default" : "outline"} className="h-auto min-h-10 justify-start whitespace-normal text-left">
                 <Link href={queueHref(section.id, filter as QueueFilter)} aria-current={active ? "page" : undefined} onClick={() => setPageOffsets([0])}>{item.title}</Link>
               </Button>;
@@ -326,19 +342,26 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
             {search && <p className="mt-1">Clear the search or try another name.</p>}
           </div>}
           {!!queue.data?.cases.length && <ul className="divide-y" aria-label="Matching applications">
-            {queue.data.cases.map(item => <li key={item.id} className="grid gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,auto)_auto] sm:items-center sm:gap-4">
+            {queue.data.cases.map(item => <li key={item.id} className="grid gap-2 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] lg:items-center lg:gap-4">
               <div className="min-w-0">
                 <p className="break-words font-medium">{item.subject_name || item.rider_id || item.chef_id}</p>
                 <p className="text-sm text-muted-foreground">{item.rider_id ? "Rider" : "Partner"}
+                   · {item.progress?.method}
                   {item.localQa && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-950 dark:bg-amber-950 dark:text-amber-200">Local QA</span>}</p>
               </div>
               <div className="min-w-0 text-sm">
+                <p className="break-all text-xs text-muted-foreground">{item.id}</p>
                 <p className="font-medium">{applicationStatus(item)}</p>
+                {item.progress && <p>{item.progress.title} · {item.progress.verified}/{item.progress.total} verified · {item.progress.owner}</p>}
+                {!!item.progress?.assigned.length && <p className="text-xs">Assigned role · {item.progress.assigned.join(", ")}</p>}
+                <p className="text-xs text-muted-foreground">Updated {new Date(item.updated_at).toLocaleString("en-IN")}</p>
+                {item.pending_since && item.state!=="rejected" && item.approval_state==="pending" &&
+                  <p className="text-xs text-muted-foreground">In this status for {Math.max(0,Math.floor((Date.now()-Date.parse(item.pending_since))/3600000))} hours</p>}
                 {item.approvalQueueLabel && item.approvalQueueLabel !== applicationStatus(item) && <p className="mt-1 break-words text-muted-foreground">{item.approvalQueueLabel}</p>}
               </div>
               <Button asChild size="sm" variant="outline" className="justify-self-start sm:justify-self-end">
                 <Link href={casePath(item.id)} onClick={() => { setReason(""); transition.reset(); }}>
-                  Open application <span className="sr-only">for {item.subject_name || item.id}</span><ChevronRight aria-hidden="true" className="size-4" />
+                  {item.state==="draft"?"Continue onboarding":item.approval_state==="active"?"View profile":item.state==="under_review"?"Review application":"Open application"} <span className="sr-only">for {item.subject_name || item.id}</span><ChevronRight aria-hidden="true" className="size-4" />
                 </Link>
               </Button>
             </li>)}
@@ -357,15 +380,7 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
         {record && <section className="rounded-xl border bg-card p-5" aria-label="Selected application">
           <h2 className="text-xl font-semibold">{record.subject_name ?? "Application"}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{applicationStatus(record)}</p>
-          {status.data?.readiness && <nav aria-label="Application views" className="mt-3 flex flex-wrap gap-3 text-sm">
-            {[
-              { id: record.rider_id ? "riders" : "partners", label: "Application" },
-              { id: "compliance", label: "Compliance review" },
-              { id: record.rider_id ? "rider-readiness" : "partner-readiness", label: "Readiness" },
-            ].map(item => <Link key={item.id} href={casePath(record.id, item.id)}
-              aria-current={item.id === section.id ? "page" : undefined}
-              className={item.id === section.id ? "font-semibold text-primary" : "underline underline-offset-2"}>{item.label}</Link>)}
-          </nav>}
+          <p className="mt-1 break-all text-xs text-muted-foreground">Application {record.id} · Updated {new Date(record.updated_at).toLocaleString("en-IN")}</p>
           {record.business_type === "restaurant" && record.chef_id && can("delivery.view") && <Link className="mt-2 inline-block text-sm font-medium underline"
             href={`/admin/delivery-settings?view=hotel&hotel=${encodeURIComponent(record.chef_id)}`}>Configure Hotel delivery and agreement</Link>}
           {record.chef_id && <div className="mt-3 flex flex-wrap gap-3 text-sm">
@@ -374,8 +389,8 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
             {can("partners.view") && <Link className="underline" href={`/admin/partners?chef=${encodeURIComponent(record.chef_id)}`}>Set up Partner sign-in</Link>}
           </div>}
         </section>}
-        {selected && status.data?.readiness &&
-          <OnboardingReadiness endpoint={endpoint} id={selected} writable={status.data.reviewWrites} canManageAccess={session?.role === "super_admin"}
+        {selected && record && status.data?.readiness &&
+          <OnboardingReadiness exitPath={sectionPath} category={record.rider_mode || record.business_type} endpoint={endpoint} id={selected} writable={status.data.reviewWrites} canManageAccess={session?.role === "super_admin"}
             grants={status.data.grants} retention={status.data.retentionWrites} key={selected} />}
         {selected && record?.chef_id && !record.localQa && status.data?.reviewWrites && (session?.managed ? can("onboarding.moderate") : status.data.grants?.includes("approve")) &&
           (registrationOptions.managed || registrationOptions.partner) &&
@@ -386,9 +401,9 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
           id="onboarding-application-actions" aria-label="Application detail">
           <div className="space-y-2">
             <h2 className="text-lg font-semibold">{applicationStatus(record)}</h2>
-            <h3 className="font-medium">Requirements</h3>
+            <details><summary className="cursor-pointer font-medium">All requirements</summary>
             <ul className="list-disc pl-5 text-sm">{record.requirements.map(requirement =>
-              <li className="capitalize" key={requirement}>{requirement.replaceAll("_", " ")}</li>)}</ul>
+              <li className="capitalize" key={requirement}>{requirement.replaceAll("_", " ")}</li>)}</ul></details>
           </div>
           <div className="space-y-2">
             <h3 className="font-medium">Review history</h3>

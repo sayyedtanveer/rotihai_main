@@ -1,3 +1,4 @@
+import { guide } from "@shared/operationsGuide";
 import { managedChoices, onBusinessSetup, businessOn } from "./businessSwitchState";
 import { accessRoles, currentNamedAccess, effectiveAccess } from "./adminAccessPolicy";
 import { operationCapability } from "../shared/adminCapabilities";
@@ -372,7 +373,7 @@ export async function onboardingDecisionContext(tx: Tx, record: Case, readiness:
       status: stage.complete ? "completed" : index === current && record.state !== "rejected" ? "current" : "upcoming" })) };
 }
 
-async function eligibleDecisionAdmins(tx: Tx, permission: string, excludedIds: string[]) {
+export async function eligibleDecisionAdmins(tx: Tx, permission: string, excludedIds: string[]) {
   const legacyPermission = permission === "onboarding.approve" ? "approve" : "review";
   const { rows } = await tx.execute(sql`SELECT a.id,a.username AS name,a.role::text,
     coalesce((to_jsonb(a)->>'access_managed')::boolean,false) AS managed,
@@ -493,6 +494,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         WHERE e.case_id=${record.id} AND e.action IN ('application_approved','application_active','application_suspended')
         ORDER BY e.id DESC LIMIT 25`)).rows;
       return { state: record.state, revision: record.revision, approvalState: record.approval_state, ...readiness,
+        guide: guide(Boolean(record.rider_id),readiness.steps,record.state,record.approval_state),
         assistedIntake: { active: hasIntake, canEdit: intakeAccess && onboardingPilotEnabled() && !readiness.localQa &&
           ["draft", "needs_correction"].includes(record.state) && record.approval_state === "pending" &&
           (hasIntake || !readiness.acceptedAt) },
@@ -925,8 +927,9 @@ export function registerBusinessReadinessRoutes(app: Express) {
     const actor = req.admin!.adminId;
     const result = await db.transaction(async tx => {
       await permit(tx, actor, "read_evidence");
+      const version = parse(z.coerce.number().int().positive().optional(),req.query.revision);
       const source = (await tx.execute(sql`SELECT revision,sealed_data FROM public.business_onboarding_submissions
-        WHERE case_id=${id} AND requirement=${requirement} ORDER BY revision DESC LIMIT 1`)).rows[0];
+        WHERE case_id=${id} AND requirement=${requirement} ${version ? sql`AND revision=${version}` : sql``} ORDER BY revision DESC LIMIT 1`)).rows[0];
       if (!source?.sealed_data) throw new OnboardingError(404, "This application step is unavailable.");
       const context = "step:" + [id, requirement, source.revision].join(":");
       const data = JSON.parse(openEvidence(source.sealed_data as Parameters<typeof openEvidence>[0], context).toString("utf8"));

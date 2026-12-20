@@ -1,3 +1,5 @@
+import { useLocation, useSearch } from "wouter";
+import type { guide } from "@shared/operationsGuide";
 import { protectedProof } from "@shared/onboardingFields";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,10 +14,10 @@ type Step = {
   requirement: string; status: string; revision: number | null;
   evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
 };
-type Readiness = { ready: boolean; state: string; approvalState: string; steps: Step[];
+type Readiness = { guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
   assistedIntake?: { active: boolean; canEdit: boolean };
   revision?: number; approvalJourney?: ApprovalJourneyData;
-  agreement?: {version: number; content_digest: string}; acceptedAt?: string | null;
+  agreement?: {terms:string; version: number; content_digest: string}; acceptedAt?: string | null;
   activationBlockers?: string[];
   reviewNotes?: Record<string, string>;
   localQa?: { writable: boolean; missing: string[]; next?: string;
@@ -25,9 +27,14 @@ const label = (key: string) => key.replaceAll("_", " ");
 const evidenceExtensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" };
 const field = "rounded-md border bg-background px-3 py-2";
 
-export function OnboardingReadiness({ endpoint, id, writable, grants, retention, canManageAccess }: {
-  endpoint: string; id: string; writable: boolean; grants?: string[]; retention?: boolean; canManageAccess?: boolean;
+export function OnboardingReadiness({ category, exitPath, endpoint, id, writable, grants, retention, canManageAccess }: {
+  category?: string | null; exitPath: string; endpoint: string; id: string; writable: boolean; grants?: string[]; retention?: boolean; canManageAccess?: boolean;
 }) {
+  const [path, navigate] = useLocation();
+  const params = new URLSearchParams(useSearch());
+  const [dirty,setDirty] = useState(false);
+  const [saving,setSaving] = useState(false);
+  const [opened,setOpened] = useState<number>();
   const queries = useQueryClient();
   const allowed = (permission: string) => writable && (grants?.includes(permission) ?? true);
   const route = endpoint + "/" + id;
@@ -44,6 +51,7 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   const [message, setMessage] = useState("");
   const [retentionReference, setRetentionReference] = useState("");
+  const [viewedRevision,setViewedRevision]=useState<number>();
   const [snapshot, setSnapshot] = useState<Record<string, unknown>>();
   const view = useQuery({ queryKey: [endpoint, id, "readiness"], queryFn: async () =>
     (await api.get<Readiness>(route + "/readiness")).data, retry: false });
@@ -93,8 +101,24 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
     }
   };
 
+  const unsaved = dirty || !!note.trim() || !!bank.account;
+  useEffect(()=>{
+    if(!unsaved && !saving) return;
+    function warn(event:BeforeUnloadEvent){event.preventDefault();event.returnValue="";}
+    function leave(event:MouseEvent){
+      if(event.target instanceof Element && event.target.closest("a[href]") && (saving || !confirm("Leave and discard unsaved changes?"))){
+        event.preventDefault();event.stopPropagation();
+      }
+    }
+    window.addEventListener("beforeunload",warn);
+    document.addEventListener("click",leave,true);
+    return ()=>{window.removeEventListener("beforeunload",warn);document.removeEventListener("click",leave,true);};
+  },[unsaved,saving]);
+  useEffect(()=>{
+    if(view.data?.guide && opened===undefined) setOpened(view.data.guide.current);
+  },[view.data,opened]);
   if (view.isPending) return <p role="status">Loading readiness…</p>;
-  if (view.isError) return <p role="alert">Readiness is unavailable.</p>;
+  if (view.isError) return <p role="alert">Readiness is unavailable. <button onClick={()=>void view.refetch()}>Retry</button></p>;
   const passport = view.data;
   const approvalJourney = <OnboardingApprovalJourney
     journey={passport.approvalJourney} state={passport.state} approvalState={passport.approvalState} revision={passport.revision}
@@ -118,11 +142,28 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
       </section>
     </div>;
   }
+  if(!passport.guide) return <p role="alert">The guided review requires the updated onboarding service.</p>;
+  const {stages,current}=passport.guide;
+  const requested = Number(params.get("step"))-1;
+  const last = stages.length-1;
+  const position = stages[requested] ? requested : params.has("invite") ? last-1 : opened ?? current;
+  const stage = stages[position];
+  const visible = passport.steps.filter(c=>stage.keys.includes(c.requirement));
+  function go(index:number, saved=false, exit=false){
+    if(!saved && index===position && !exit && !selected) return;
+    if(!saved && (saving || hashing || command.isPending || (unsaved && !confirm("Discard unsaved changes?")))) return;
+    sectionView.current++;
+    setDirty(false);setSelected("");setNote("");setDigest("");setSnapshot(undefined);setPreview(undefined);setMessage("");
+    setBank({beneficiary:"",account:"",ifsc:""});
+    params.delete("invite");params.set("step",String(index+1));
+    navigate(exit ? exitPath : path+"?"+params.toString(),{replace:!exit});
+    requestAnimationFrame(()=>document.getElementById("guide-heading")?.focus());
+  }
   const supportsReviewNotes = passport.reviewNotes !== undefined;
   const bankMatch = selected === "bank_beneficiary" && decision === "verified";
   const exceptions = passport.steps.filter(step => ["mismatch","rejected","correction_required"].includes(step.status)).length;
   const reviewOpen = passport.state === "under_review" && passport.approvalState === "pending";
-  const reviewBlocker = command.isPending || hashing ? "Wait for the current action to finish."
+  const reviewBlocker = viewedRevision!==undefined && viewedRevision!==selectedStep?.revision ? "Open the latest submission before reviewing." : command.isPending || hashing ? "Wait for the current action to finish."
     : decision === "verified" && protectedProof.has(selected) && selectedStep?.evidenceState !== "clean"
       ? "Clear the supporting evidence before marking this step Verified."
     : !validDigest ? "Choose the reference file you reviewed, or enter its SHA-256 fingerprint."
@@ -131,13 +172,14 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
     : supportsReviewNotes && !note.trim() ? "Write a short note about what you checked and what you found."
     : "";
   const inviteStage = ["draft", "needs_correction"].includes(passport.state);
-  const index = passport.steps.findIndex(step => step.requirement === selected);
-  const nextPending = passport.steps.find(step => step.status === "submitted" && step.requirement !== selected);
-  async function readSubmittedDetails() {
-    const requestedView = sectionView.current;
+  const index = visible.findIndex(step => step.requirement === selected);
+  const nextPending = visible.find(step => step.status === "submitted" && step.requirement !== selected);
+  async function readSubmittedDetails(revision?: number) {
+    const requestedView = ++sectionView.current;
+    setViewedRevision(0);setSnapshot(undefined);
     try {
-      const response = await api.get<{ data: Record<string, unknown> }>(route + "/steps/" + selected);
-      if (requestedView === sectionView.current) setSnapshot(response.data.data);
+      const response = await api.get<{ revision:number; data: Record<string, unknown> }>(route + "/steps/" + selected + (revision ? "?revision="+revision : ""));
+      if (requestedView === sectionView.current) {setViewedRevision(response.data.revision); setSnapshot(response.data.data);}
     } catch (error) {
       if (requestedView === sectionView.current) setMessage(hybridPolicyError(error, "Submitted details are unavailable."));
     }
@@ -146,7 +188,7 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
     if (hashing || command.isPending || selected === step.requirement) return;
     if (note.trim() && !window.confirm("Leave this section and discard the unsaved review note?")) return;
     sectionView.current += 1;
-    setSelected(step.requirement); setSnapshot(undefined); setPreview(undefined); setDigest(""); setMessage(""); setNote("");
+    setViewedRevision(undefined);setSelected(step.requirement); setSnapshot(undefined); setPreview(undefined); setDigest(""); setMessage(""); setNote("");
     setDecision("verified");
     setProvenance(step.requirement === "bank_beneficiary" ? "bank_statement" : "official_record");
     setBank({ beneficiary: "", account: "", ifsc: "" });
@@ -176,24 +218,55 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
   </div>;
   const canReference = allowed("review") || allowed("scan") || allowed("approve");
   return <div className="min-w-0 space-y-4">
-    {approvalJourney}
-    {passport.assistedIntake?.canEdit && <AdminAssistedIntake endpoint={endpoint} route={route}
-      steps={passport.steps} canRead={allowed("read_evidence")} />}
+    <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <nav aria-label="Onboarding steps" className="hidden rounded-2xl border bg-card p-2 shadow-sm lg:grid">
+        {stages.map((step,i)=><button type="button" key={step.title} onClick={()=>go(i)} aria-current={position===i?"step":undefined}
+          className="flex gap-3 rounded-xl p-3 text-left text-sm hover:bg-muted aria-[current=step]:bg-primary aria-[current=step]:text-primary-foreground">
+          <span className="grid size-7 shrink-0 place-items-center rounded-full border">{step.status==="Verified"?"✓":i+1}</span>
+          <span><strong className="block">{step.title}</strong>{step.status}</span>
+        </button>)}
+      </nav>
+      <div className="min-w-0 space-y-4">
+      <select aria-label="Go to step" className={field+" w-full lg:hidden"} value={position} onChange={e=>go(Number(e.target.value))}>
+        {stages.map((step,i)=><option key={i} value={i}>{i+1}. {step.title} · {step.status}</option>)}
+      </select>
+      <header className="rounded-2xl border bg-orange-50 p-5 text-orange-950">
+        <p className="text-sm font-semibold">Step {position+1} of {stages.length} · {stage.status}</p>
+        <h2 id="guide-heading" tabIndex={-1} className="my-2 text-2xl font-bold">{stage.title}</h2>
+        <p>{stage.help}</p>
+        {stage.keys.includes("confirmed_kitchen") && <p className="mt-2 text-sm">An active delivery area is required for the pickup PIN. The service checks it again before activation.</p>}
+        {position===last && exceptions>0 && <p className="mt-2 font-semibold">Review the {exceptions} flagged checks below. Request correction so the applicant can update the affected sections.</p>}
+        <p className="mt-2 text-sm">{passport.approvalJourney?.nextStep}</p>
+        {passport.approvalJourney?.blocker && !inviteStage && <p className="mt-2 text-sm font-semibold">{passport.approvalJourney.blocker}</p>}
+        {category && <p className="mt-2 text-sm font-medium capitalize">{label(category)}</p>}
+        {position===last && !passport.ready && <p className="mt-2 font-semibold">Activation locked · Complete verification and independent approval first.</p>}
+        {position===last && <div className="mt-4 grid gap-2 sm:grid-cols-2">{stages.slice(0,last).map((group,i)=>
+          <button type="button" className="rounded-lg border border-orange-200 bg-white p-3 text-left text-sm" key={i} onClick={()=>go(i)}>
+            <strong>{group.title} · {group.status} →</strong>
+            {passport.steps.filter(c=>group.keys.includes(c.requirement)).map(c=><span className="block capitalize" key={c.requirement}>{label(c.requirement)} · {label(c.status)}</span>)}
+          </button>)}</div>}
+      </header>
+      {position===last && approvalJourney}
+      {passport.assistedIntake?.canEdit && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
+        <AdminAssistedIntake key={position} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
+          onDirty={setDirty} onSaving={setSaving} advance={exit=>go(Math.min(last,position+1),true,exit)} />}
+      {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="font-semibold">Readiness Passport</h2>
+      <div><h2 className="font-semibold">Verification status</h2>
         <p className="text-sm capitalize">{label(passport.approvalState)} · {completed} / {passport.steps.length} verified</p>
         {exceptions > 0 && <p className="text-sm text-destructive">{exceptions} steps require attention.</p>}
       </div>
-      {allowed("invite") && inviteStage && <Button disabled={command.isPending}
-        onClick={() => command.mutate({ suffix: "/invite" })}>Issue invitation</Button>}
+      {allowed("invite") && inviteStage && <Button disabled={command.isPending || saving || dirty}
+        onClick={() => {if(confirm("Create a private link? Any previous invitation will stop working. Share the new link with the applicant."))command.mutate({ suffix: "/invite" });}}>Issue invitation</Button>}
     </div>
-    {Boolean(passport.activationBlockers?.length) && <ul className="space-y-1 rounded-lg bg-orange-50 p-3 text-sm text-orange-950" aria-label="Activation blockers">
+    {position===last && Boolean(passport.activationBlockers?.length) && <ul className="space-y-1 rounded-lg bg-orange-50 p-3 text-sm text-orange-950" aria-label="Activation blockers">
       {passport.activationBlockers?.map(reason => <li key={reason}>{reason}</li>)}
     </ul>}
     {!writable && <p className="text-sm text-muted-foreground">Review actions and private document access require the secured pilot configuration.</p>}
     {writable && inviteStage && !allowed("invite") && <p className="text-sm">An operator with onboarding invitation permission must issue the link.</p>}
-    {passport.agreement && <p className="text-sm">Current agreement version {passport.agreement.version} · {passport.acceptedAt ? "Accepted " + new Date(passport.acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Acceptance pending"}</p>}
+    {position===last-1 && passport.agreement && <details><summary className="cursor-pointer font-medium">Preview agreement</summary><p className="whitespace-pre-wrap break-words">{passport.agreement.terms}</p></details>}
+    {position>=last-1 && passport.agreement && <p className="text-sm">Current agreement version {passport.agreement.version} · {passport.acceptedAt ? "Accepted " + new Date(passport.acceptedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "Acceptance pending"}</p>}
     {!passport.agreement && <p className="text-sm">No onboarding agreement is effective yet. Ask an authorized approver to publish the reviewed terms.</p>}
     {token && <div className="grid gap-2 rounded-md border p-3">
       <label className="grid gap-1 text-sm">Invitation link · valid for 48 hours
@@ -205,29 +278,26 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
         <Button variant="ghost" onClick={() => setToken("")}>Hide link</Button>
       </div>
     </div>}
-    <div className="grid gap-2 sm:grid-cols-2">{passport.steps.map(step => <button key={step.requirement} type="button"
+    <div className="grid gap-2 sm:grid-cols-2">{visible.map(step => <button key={step.requirement} type="button"
       className="flex justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm capitalize aria-pressed:border-primary aria-pressed:bg-primary/10"
       aria-pressed={selected === step.requirement}
       disabled={hashing}
       onClick={() => openStep(step)}>
       <span>{label(step.requirement)}</span><strong>{label(step.status)}</strong>
     </button>)}</div>
-    <div id="readiness-section" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+    {visible.length>0 && <div id="readiness-section" tabIndex={-1} className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
       <Button variant="outline" size="sm" disabled={index <= 0 || hashing || command.isPending}
-        onClick={() => openStep(passport.steps[index - 1])}>Previous section</Button>
-      <span className="text-sm text-muted-foreground">{index < 0 ? "Choose a section to review" : "Section " + (index + 1) + " of " + passport.steps.length}</span>
-      <Button variant="outline" size="sm" disabled={index < 0 || index + 1 >= passport.steps.length || hashing || command.isPending}
-        onClick={() => openStep(passport.steps[index + 1])}>Next section</Button>
+        onClick={() => openStep(visible[index - 1])}>Previous section</Button>
+      <span className="text-sm text-muted-foreground">{index < 0 ? "Choose a section to review" : "Section " + (index + 1) + " of " + visible.length}</span>
+      <Button variant="outline" size="sm" disabled={index < 0 || index + 1 >= visible.length || hashing || command.isPending}
+        onClick={() => openStep(visible[index + 1])}>Next section</Button>
       {selected && <Button variant="ghost" size="sm" disabled={hashing || command.isPending}
         onClick={() => {
-          if (note.trim() && !window.confirm("Leave this section and discard the unsaved review note?")) return;
-          sectionView.current += 1;
-          setSelected(""); setPreview(undefined); setSnapshot(undefined); setDigest(""); setNote(""); setMessage("");
-          requestAnimationFrame(() => document.getElementById("readiness-approval")?.focus());
+          go(last);
         }}>Go to application decision</Button>}
       {nextPending && <Button variant="secondary" size="sm" disabled={hashing || command.isPending}
         onClick={() => openStep(nextPending)}>{index < 0 ? "Open first pending section" : "Open next pending section"}</Button>}
-    </div>
+    </div>}
     {selectedStep && !selectedStep.revision && <p className="text-sm text-muted-foreground">
       {selectedStep.status === "verified" ? "This section is already verified." : "This section has no submitted details to review."}
     </p>}
@@ -236,12 +306,14 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
       <p className="text-sm text-muted-foreground">{selectedStep.evidenceState ? "Evidence " + label(selectedStep.evidenceState) : "No document attached"}{evidenceExtension && " · " + evidenceExtension.toUpperCase()}
         {(selectedStep.reviewerName ?? selectedStep.reviewer) && " · reviewed by " + (selectedStep.reviewerName ?? selectedStep.reviewer)}</p>
       <div className="flex flex-wrap gap-2">
-        {allowed("read_evidence") && <Button variant="outline" size="sm" onClick={() => void readSubmittedDetails()}>Review submitted details</Button>}
+        {allowed("read_evidence") && <Button variant="outline" size="sm" onClick={() => void readSubmittedDetails()}>Review latest details</Button>}
         {selectedStep.evidenceId && (selectedStep.evidenceState === "clean" && allowed("read_evidence") || selectedStep.evidenceState === "quarantined" && allowed("scan")) &&
           <Button variant="outline" size="sm" onClick={() => void evidence()}>Download uploaded document</Button>}
         {allowed("read_evidence") && selectedStep.evidenceState === "clean" && ["image/png","image/jpeg"].includes(selectedStep.evidenceMedia ?? "") &&
           <Button variant="outline" size="sm" onClick={() => void evidence(true)}>Preview cleared image</Button>}
       </div>
+      {allowed("read_evidence") && selectedStep.revision>1 && <label className="block text-sm">View previous submission <select className={field} value={snapshot?viewedRevision:""} onChange={e=>{if(e.target.value)void readSubmittedDetails(Number(e.target.value));}}><option value="">Choose revision</option>{Array.from({length:selectedStep.revision},(_,i)=><option key={i} value={i+1}>Revision {i+1}</option>)}</select></label>}
+      {snapshot && <p role="status">Showing revision {viewedRevision} of {selectedStep.revision}</p>}
       {snapshot && <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(snapshot).map(([name, value]) =>
         <div key={name}><dt className="font-medium">{label(name)}</dt>
           <dd className="break-words">{typeof value === "object" ? JSON.stringify(value) : String(value ?? "")}</dd></div>)}</dl>}
@@ -270,6 +342,12 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
           <input className={field} type={key === "account" ? "password" : "text"} autoComplete="off" value={value}
             onChange={e => setBank(prev => ({ ...prev, [key]: e.target.value }))} />
         </label>)}
+        {supportsReviewNotes && snapshot && viewedRevision===selectedStep.revision && <label className="grid gap-1 text-sm sm:col-span-2">Comment on a field
+          <select className={field} value="" onChange={e=>{if(e.target.value)setNote(prev=>(prev+"\n"+label(e.target.value)+": ").trimStart().slice(0,1000));}}>
+            <option value="">Choose a field to add to the review note</option>
+            {Object.keys(snapshot).map(key=><option key={key} value={key}>{label(key)}</option>)}
+          </select>
+        </label>}
         {supportsReviewNotes && <label className="grid min-w-0 gap-1 text-sm sm:col-span-2">Internal review note
           <textarea className={field + " w-full min-w-0"} rows={3} maxLength={1000} value={note}
             placeholder="What did you check, and what did you find?"
@@ -303,8 +381,10 @@ export function OnboardingReadiness({ endpoint, id, writable, grants, retention,
           !/^[A-Za-z0-9:_-]{6,100}$/.test(retentionReference.trim())}>Purge eligible files</Button>
       </form>
     </details>}
-    {!!passport.timeline?.length && <div><h3 className="font-medium">Approval timeline</h3><ol className="space-y-1 text-sm">{passport.timeline.map(event => <li key={event.id}><span className="capitalize">{label(event.action)}</span> · {event.actor ?? event.actor_id} · {new Date(event.created_at).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})}</li>)}</ol></div>}
+    {position===last && !!passport.timeline?.length && <div><h3 className="font-medium">Approval timeline</h3><ol className="space-y-1 text-sm">{passport.timeline.map(event => <li key={event.id}><span className="capitalize">{label(event.action)}</span> · {event.actor ?? event.actor_id} · {new Date(event.created_at).toLocaleString("en-IN", {timeZone:"Asia/Kolkata"})}</li>)}</ol></div>}
     {message && <p role="status" className="text-sm">{message}</p>}
     </section>
+    <footer className="flex flex-wrap gap-2"><Button variant="outline" disabled={!position} onClick={()=>go(position-1)}>Previous</Button><Button variant="ghost" onClick={()=>go(position,false,true)}>Exit to queue</Button>{position<last && <Button className="ml-auto" onClick={()=>go(position+1)}>Next step →</Button>}</footer>
+    </div></div>
   </div>;
 }

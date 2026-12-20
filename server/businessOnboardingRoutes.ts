@@ -1,3 +1,4 @@
+import { classify, guide, metrics, type Metric } from "@shared/operationsGuide";
 import { managedChoices, onBusinessSetup } from "./businessSwitchState";
 import { Router } from "express";
 import { onboardingRuntimeEnabled } from "./hostedQaPolicy";
@@ -11,7 +12,7 @@ import { hashPassword } from "./deliveryAuth";
 import { hybridDeliveryOn, validateNewChefType } from "./adminHybridDelivery";
 import { HybridPolicyError } from "@shared/hybridDeliveryPolicy";
 import { invalidateCachePrefix } from "./cache";
-import { hasAssistedIntake, hasDecisionPermission, onboardingActivationBlockers, onboardingDecisionContext, passport, type Case } from "./businessReadiness";
+import { eligibleDecisionAdmins, hasAssistedIntake, hasDecisionPermission, onboardingActivationBlockers, onboardingDecisionContext, passport, type Case } from "./businessReadiness";
 import { localQaEvidenceRequest, localQaInstalled, localQaState } from "./localQaOnboarding";
 
 import { currentNamedAccess } from "./adminAccessPolicy";
@@ -19,13 +20,17 @@ import { currentNamedAccess } from "./adminAccessPolicy";
 const caseIdSchema = z.string().uuid();
 const approvalQueues = ["my_action", "independent", "all", "completed"] as const;
 type ApprovalQueue = typeof approvalQueues[number];
-type QueueCase = Case & { localQa?: boolean };
+type QueueCase = Case & { localQa?: boolean; invited?: boolean; ever_invited?: boolean; pending_since?: string };
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function approvalQueueItem(tx: Tx, record: QueueCase, options: {
-  actor: string; canChangeDraft: boolean; readinessInstalled: boolean; qaWritable: boolean;
+  guided: boolean; roster: boolean; actor: string; canChangeDraft: boolean; readinessInstalled: boolean; qaWritable: boolean;
   permissions: { review: boolean; approve: boolean };
 }) {
+  let snapshot: Awaited<ReturnType<typeof passport>> | undefined;
+  const load = async () => snapshot ??= await passport(tx, record);
+  let assigned: string[] = [];
+  let eligible = false;
   let label: string;
   let mine = false;
   let independent = false;
@@ -37,16 +42,21 @@ async function approvalQueueItem(tx: Tx, record: QueueCase, options: {
   else if (record.state === "draft" || record.state === "needs_correction" || record.state === "submitted") {
     label = { draft: "Prepare application for review", needs_correction: "Applicant correction needed", submitted: "Start application review" }[record.state];
     if (record.localQa && record.state === "draft" && options.readinessInstalled) {
-      const readiness = await passport(tx, record);
+      const readiness = await load();
       label = readiness.agreement ? "Complete the local QA checklist" : "Awaiting effective agreement";
     }
     mine = options.canChangeDraft && (!record.localQa || options.qaWritable) && record.state === "submitted";
   } else if (!options.readinessInstalled) {
     label = "Readiness checks are unavailable";
   } else {
-    const readiness = await passport(tx, record);
+    const readiness = await load();
     const activationBlockers = record.approval_state === "approved" ? await onboardingActivationBlockers(tx, record, readiness) : [];
+    eligible = readiness.ready && !activationBlockers.length && !readiness.localQa;
     const decision = await onboardingDecisionContext(tx, record, readiness, { ...options, activationBlockers });
+    if (options.roster && decision.permission) {
+      const roster = await eligibleDecisionAdmins(tx,decision.permission,decision.independent ? decision.reviewerIds : []);
+      assigned = roster.assignedAdmins.map(a=>a.name);
+    }
     if (readiness.localQa) {
       const qa = readiness.localQa;
       qaPhase = qa.phase;
@@ -81,7 +91,21 @@ async function approvalQueueItem(tx: Tx, record: QueueCase, options: {
   }
   const approvalQueue = mine ? "my_action" : independent ? "independent" : completed ? "completed" : "waiting";
   const matches: Record<ApprovalQueue, boolean> = { all: true, my_action: mine, independent, completed };
-  return { item: { ...record, approvalQueue, approvalQueueLabel: label, qaPhase }, matches };
+  const data = options.guided && options.readinessInstalled ? await load() : undefined;
+  const checks = data?.steps ?? [];
+  const tags = classify(record.state,record.approval_state,checks,independent,eligible,!!record.invited);
+  const path = guide(!!record.rider_id,checks,record.state,record.approval_state);
+  const owner = record.approval_state==="suspended" ? "Supervisor" : completed && record.approval_state!=="approved" ? "Closed" : independent ? "Independent approver" :
+    tags.includes("applicant") ? "Applicant" : record.state==="draft" ? "Intake team" :
+    record.approval_state==="approved" ? "Activation team" : "Reviewer";
+  if(options.roster && record.state==="submitted" && options.readinessInstalled){
+    assigned=(await eligibleDecisionAdmins(tx,"onboarding.review",[])).assignedAdmins.map(a=>a.name);
+  }
+  const progress = data && !data.localQa ? {
+    assigned, title:path.stages[path.current].title, verified:checks.filter(c=>c.status==="verified").length,
+    total:checks.length, owner, method:data.assisted ? "Admin-assisted" : record.ever_invited ? "Invited" : "Method not recorded"
+  } : undefined;
+  return { tags, item: { ...record, progress, approvalQueue, approvalQueueLabel: label, qaPhase }, matches };
 }
 
 class DraftError extends Error {
@@ -108,6 +132,8 @@ export function registerBusinessOnboardingRoutes(app: Express) {
 
   app.get(route, manager, async (req: AuthenticatedAdminRequest, res) => {
     const filters = z.object({
+      guided: z.enum(["queue","counts"]).optional(),
+      metric: z.custom<Metric>(value=>typeof value==="string" && Object.hasOwn(metrics,value)).optional(),
       search: z.string().trim().max(100).optional(),
       tab: z.enum(["pending","awaiting_review","correction","approved","compliance","readiness","activation"]).optional(),
       kind: z.enum(["partner","rider"]).optional(),
@@ -117,7 +143,7 @@ export function registerBusinessOnboardingRoutes(app: Express) {
     }).safeParse(req.query);
     if (!filters.success) return res.status(400).json({ message: "Choose valid application filters." });
     try {
-      const { search,tab,order,kind,approvalQueue,offset = 0 } = filters.data;
+      const { guided,metric,search,tab,order,kind,approvalQueue,offset = 0 } = filters.data;
       const approval = sql`coalesce(to_jsonb(c)->>'approval_state','pending')`;
       const kindFilter = kind === "partner" ? sql`c.chef_id IS NOT NULL` : kind === "rider" ? sql`c.rider_id IS NOT NULL` : sql`true`;
       const state = tab === "awaiting_review" ? sql`c.state IN ('submitted','under_review') AND ${approval}='pending'` :
@@ -130,8 +156,11 @@ export function registerBusinessOnboardingRoutes(app: Express) {
         approvalQueue === "completed" ? sql`(c.state IN ('under_review','rejected') OR ${approval} IN ('approved','active','suspended'))` :
         approvalQueue === "my_action" ? sql`(c.state IN ('submitted','under_review') AND ${approval} IN ('pending','approved'))` : sql`true`;
       const direction = order === "oldest" ? sql`ASC` : sql`DESC`;
-      const list = (limit: number, qaInstalled = false) => sql`SELECT c.*, coalesce(chef.name,rider.name) AS subject_name
+      const list = (limit: number, qaInstalled = false, withInvites = false) => sql`SELECT c.*, coalesce(chef.name,rider.name) AS subject_name
         ${qaInstalled ? sql`,(qa.case_id IS NOT NULL) AS "localQa"` : sql``}
+${withInvites ? sql`,EXISTS (SELECT 1 FROM public.business_onboarding_invites i WHERE i.case_id=c.id AND i.revoked_at IS NULL AND i.expires_at>now()) AS invited,
+          EXISTS (SELECT 1 FROM public.business_onboarding_invites i WHERE i.case_id=c.id) AS ever_invited,
+          (SELECT max(e.created_at) FROM public.business_onboarding_events e WHERE e.case_id=c.id) AS pending_since` : sql``}
         FROM public.business_onboarding_cases c LEFT JOIN public.chefs chef ON chef.id=c.chef_id
         LEFT JOIN public.delivery_personnel rider ON rider.id=c.rider_id
         ${qaInstalled ? sql`LEFT JOIN public.business_onboarding_local_qa qa ON qa.case_id=c.id` : sql``}
@@ -153,14 +182,19 @@ export function registerBusinessOnboardingRoutes(app: Express) {
         const readinessInstalled = installed?.readiness === true;
         const permissions = { review: readinessInstalled && await hasDecisionPermission(tx, actor, "review"),
           approve: readinessInstalled && await hasDecisionPermission(tx, actor, "approve") };
-        const options = { actor, canChangeDraft: writesEnabled() && permissions.review, readinessInstalled,
+        const options = { guided: !!guided, roster: guided==="queue", actor, canChangeDraft: writesEnabled() && permissions.review, readinessInstalled,
           qaWritable: localQaEvidenceRequest(req), permissions };
         // Filter before returning the page. A cursor tracks the candidates examined even when some do not match.
         const pageSize = 20;
-        const rows = (await tx.execute<QueueCase>(list(pageSize + 1, await localQaInstalled(tx)))).rows;
+        const rows = (await tx.execute<QueueCase>(list(pageSize + 1, await localQaInstalled(tx), !!guided && readinessInstalled))).rows;
         const page = await Promise.all(rows.slice(0, pageSize).map(record => approvalQueueItem(tx, record, options)));
+        if (guided==="counts") {
+          const counts: Partial<Record<Metric,number>> = {};
+          for (const {tags} of page) for (const tag of tags) counts[tag]=(counts[tag]??0)+1;
+          return {counts, nextOffset:rows.length>pageSize ? offset+pageSize : undefined};
+        }
         return {
-          cases: page.filter(entry => entry.matches[approvalQueue]).map(entry => entry.item),
+          cases: page.filter(entry => entry.matches[approvalQueue] && (!metric || entry.tags.includes(metric))).map(entry => entry.item),
           ...(rows.length > pageSize && offset + pageSize <= 100000 ? { nextOffset: offset + pageSize } : {}),
         };
       }));
