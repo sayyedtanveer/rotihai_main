@@ -10,6 +10,7 @@ function load(file, dependencies = {}) {
   const module = { exports: {} };
   const scopedRequire = name => {
     if (name==="./businessSwitchState") return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);
+    if (name==="@shared/operationsGuide") return require("tsx/cjs/api").require("../shared/operationsGuide.ts",__filename);
     if (name==="express") return require("express");
     if (Object.hasOwn(dependencies, name)) return dependencies[name];
     if (["zod", "node:crypto"].includes(name)) return require(name);

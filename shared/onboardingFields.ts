@@ -23,7 +23,7 @@ export const stepData: Record<string, z.ZodTypeAny> = {
     beneficiary: text, account: z.string().regex(/^\d{6,24}$/, "Enter 6 to 24 digits from your bank account number."), ifsc: ifscCode,
   }).strict(),
   business_profile: z.object({
-    publicName: text, email: z.string().email().max(160), language: z.enum(["en","hi","mr"]),
+    description: z.string().trim().max(600).optional(), publicName: text, email: z.string().email().max(160), language: z.enum(["en","hi","mr"]),
     cuisines: list, signatureDishes: list, foodClassification: z.enum(["veg","non_veg","mixed"]),
   }).strict(),
   tax_profile: z.object({
@@ -39,7 +39,7 @@ export const stepData: Record<string, z.ZodTypeAny> = {
   }).strict(),
   fssai_standing: z.object({
     kind: z.enum(["registration","state_licence","central_licence","deemed_registration"]),
-    number: z.string().regex(/^\d{14}$/, "Enter the 14-digit FSSAI number.").optional(), officialReference: text, declaredStanding: text,
+    number: z.string().regex(/^\d{14}$/, "Enter the 14-digit FSSAI number.").optional(), expiryDate: z.string().date().optional(), officialReference: text, declaredStanding: text,
   }).strict().refine(value => value.kind === "deemed_registration" || Boolean(value.number), { path: ["number"], message: "Enter the licence or registration number." }),
   menu_readiness: z.object({
     hours: text, preparationMinutes: z.number().int().min(1).max(1440), dailyCapacity: z.number().int().positive().max(100000),
@@ -53,7 +53,7 @@ export const stepData: Record<string, z.ZodTypeAny> = {
   food_safety: attest,
   age_eligibility: z.object({ dateOfBirth: z.string().date() }).strict(),
   service_area: z.object({ pincodes: z.array(z.string().regex(/^\d{6}$/, "Enter a six-digit PIN code.")).min(1).max(25) }).strict(),
-  emergency_contact: z.object({ name: text, mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number.") }).strict(),
+  emergency_contact: z.object({ residentialAddress: text.optional(), name: text, mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit Indian mobile number.") }).strict(),
   rider_safety: z.object({
     hygiene: z.literal(true), foodHandling: z.literal(true), tamperProtection: z.literal(true),
     pickupAndProof: z.literal(true), roadSafety: z.literal(true), privacy: z.literal(true), incidentReporting: z.literal(true),

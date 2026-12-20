@@ -16,6 +16,7 @@ export const titles: Record<string, string> = {
   tax_and_benefits_review: "Tax and benefits", agreement: "Review and accept agreement",
 };
 const fieldNames: Record<string, string> = {
+  residentialAddress: "Rider home address (private)", expiryDate: "Expiry date on document", description: "Kitchen description",
   beneficiary: "Bank account holder name", account: "Bank account number",
   ifsc: "IFSC code", building: "Building or house number", street: "Street or colony", area: "Locality or area", pincode: "PIN code",
   publicName: "Kitchen name customers will see", dateOfBirth: "Date of birth", officialReference: "Reference on your document",
@@ -71,7 +72,7 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
           <input className={fieldClass} autoComplete="off" autoCapitalize={key === "ifsc" ? "characters" : undefined} placeholder={masked?.[key] ?? (key === "reference" ? referencePlaceholder : undefined) ?? applicationPlaceholders[key]}
             inputMode={["account", "mobile", "pincode", "number"].includes(key) ? "numeric" : undefined}
             aria-invalid={!!error} aria-label={guide?.label} aria-describedby={describedBy}
-            type={field instanceof z.ZodNumber ? "number" : key === "dateOfBirth" ? "date" : key === "nextDayPreorderOpensAt" ? "time" : "text"}
+            type={key==="account" ? "password" : field instanceof z.ZodNumber ? "number" : ["dateOfBirth","expiryDate"].includes(key) ? "date" : key === "nextDayPreorderOpensAt" ? "time" : "text"}
             step={field instanceof z.ZodNumber ? "any" : undefined}
             value={String(value[key] ?? "")}
             onChange={event => changed(event.target.value === "" ? undefined :

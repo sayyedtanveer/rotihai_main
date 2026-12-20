@@ -8,11 +8,11 @@ export const onboardingDecisionReasons: Record<string, string> = {
 };
 
 export const operationsSections = [
-  { id: "overview", label: "Overview", kind: "" },
-  { id: "partners", label: "Partner Applications", kind: "partner" },
-  { id: "riders", label: "Rider Applications", kind: "rider" },
-  { id: "compliance", label: "Compliance Review", kind: "" },
-  { id: "agreements", label: "Agreements", kind: "" },
+  { id: "overview", label: "Dashboard", kind: "" },
+  { id: "partners", label: "Partner Onboarding", kind: "partner" },
+  { id: "riders", label: "Rider Onboarding", kind: "rider" },
+  { id: "compliance", label: "Review Inbox", kind: "" },
+  { id: "agreements", label: "Agreement Management", kind: "" },
   { id: "partner-readiness", label: "Partner Readiness", kind: "partner" },
   { id: "rider-readiness", label: "Rider Readiness", kind: "rider" },
 ] as const;
