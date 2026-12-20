@@ -28,7 +28,7 @@ export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred
     setDirty(false);controls.onDirty(false);setActive(key);
   }
   const selected = available.find(step => step.requirement === active);
-  return <section className="min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-label="Assisted intake">
+  return <section id="intake-form" tabIndex={-1} className="min-w-0 scroll-mt-24 space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-label="Assisted intake">
     <div>
       <h2 className="text-lg font-semibold">Enter details and upload documents</h2>
       <p className="mt-1 text-sm text-muted-foreground">Prepare this application with the applicant’s permission. After saving, send their invitation. They verify their mobile by OTP, review the details, accept the agreement and submit the application.</p>

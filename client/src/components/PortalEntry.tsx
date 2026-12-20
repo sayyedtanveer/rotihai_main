@@ -21,6 +21,7 @@ export function PortalEntry({ rider = false, children }: { rider?: boolean; chil
           <Button asChild className="min-h-11 w-full bg-[#f6cb88] text-[#27392c] hover:bg-[#ffe1ac]"><a href={path+"intent=start"}>Register as {name}<ArrowUpRight size={16}/></a></Button>
           <a className="block rounded py-2 text-center text-sm font-semibold underline underline-offset-4" href={path+"intent=resume"}>Continue application / Check application status</a>
         </div>}
+        {!rider && registrationOptions.business && <a className="mt-4 block rounded border border-white/50 px-3 py-3 text-center text-sm font-semibold hover:bg-white/10" href={path+"intent=invite"}>Open invitation link or code</a>}
       </section>
       <section className="p-7 sm:p-10"><h2 className="text-2xl font-semibold">Dashboard sign-in</h2>
         <p className="mb-6 mt-2 text-sm leading-relaxed text-slate-600">After activation, use your {rider ? "delivery account phone number" : "kitchen account username"} and password to open your dashboard.</p>
