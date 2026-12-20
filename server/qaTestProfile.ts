@@ -7,8 +7,9 @@ const origin = "https://rotihai-main-uzjl.onrender.com";
 
 // This window is opt-in, bound to the QA deployment and checked on every use.
 export function testWindow(env = process.env, now = Date.now()) {
-  if (env.RENDER_GIT_BRANCH !== "qa" || env.RENDER_EXTERNAL_URL !== origin ||
-      env.WHATSAPP_CUSTOMER_OTP_ENABLED === "true" || !hostedFeatures(env)) return 0;
+  if (env.RENDER_GIT_BRANCH !== "qa" || env.RENDER_EXTERNAL_URL !== origin || !hostedFeatures(env)) return 0;
+  if (env.WHATSAPP_CUSTOMER_OTP_ENABLED === "true" &&
+      env.ROTIHAI_QA_KEEP_SYNTHETIC_LOGIN_WITH_OTP !== "true") return 0;
   try {
     const config = JSON.parse(env.QA_ANDROID_BUILDS || "{}").customer;
     const until = Math.min(Date.parse(config.testProfileUntil), Date.parse(config.expiry));
