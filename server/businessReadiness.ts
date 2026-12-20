@@ -151,6 +151,16 @@ async function assistedPreparers(tx: Tx, id: string) {
   return rows.map(row => String(row.actor_id));
 }
 
+async function requirePendingQaPartner(tx: Tx, record: Case) {
+  editable(record);
+  // Existing kitchens can already take orders while their first onboarding case is pending.
+  // Never grant test verification for an approved, activated or suspended Partner.
+  if (!qaOtpAvailable() || !record.chef_id || record.approval_state !== "pending" ||
+      (await tx.execute(sql`SELECT 1 FROM public.business_onboarding_cases
+        WHERE chef_id=${record.chef_id} AND approval_state <> 'pending' LIMIT 1 FOR SHARE`)).rows.length)
+    throw new OnboardingError(409, "Test OTP requires a Partner with no previous onboarding approval.");
+}
+
 async function contactPhone(tx: Tx, record: Case) {
   const subject = (await tx.execute(record.chef_id
     ? sql`SELECT phone FROM public.chefs WHERE id=${record.chef_id} FOR SHARE`
@@ -483,10 +493,8 @@ export function registerBusinessReadinessRoutes(app: Express) {
           throw new OnboardingError(409, "Select an assisted Partner test application.");
         const saved = await contactPhone(tx, record);
         if (enabled) {
-          editable(record);
-          if (!saved || record.approval_state !== "pending" || !(await tx.execute(sql`SELECT 1 FROM public.chefs
-            WHERE id=${record.chef_id} AND is_active=false FOR SHARE`)).rows.length)
-            throw new OnboardingError(409, "Choose an inactive QA Partner draft with a valid mobile number.");
+          await requirePendingQaPartner(tx, record);
+          if (!saved) throw new OnboardingError(409, "Check the mobile number on the QA Partner profile.");
         }
         await logEvent(tx, id, enabled ? "qa_invitation_otp_on" : "qa_invitation_otp_off", actor);
         return saved;
@@ -582,10 +590,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         if (phone !== target.phone || scope !== target.scope) throw new OtpError(409, "Your application changed. Request a new code.");
         const { record } = target;
         if (test) {
-          editable(record);
-          if (!qaOtpAvailable() || !record.chef_id || record.approval_state !== "pending" ||
-              !(await tx.execute(sql`SELECT 1 FROM public.chefs WHERE id=${record.chef_id} AND is_active=false FOR SHARE`)).rows.length)
-            throw new OnboardingError(409, "This QA application changed.");
+          await requirePendingQaPartner(tx, record);
           await logEvent(tx, record.id, "qa_invitation_otp_used", "qa_test");
         }
         const latest = (await tx.execute(sql`SELECT s.revision,r.reviewer_id FROM public.business_onboarding_submissions s

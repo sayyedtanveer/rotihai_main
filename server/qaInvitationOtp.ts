@@ -15,7 +15,7 @@ function current(id: string) {
 export function qaOtpExpiry(id: string) {
   return current(id)?.expires ?? 0;
 }
-// An explicit Super Admin selection authorizes one inactive QA draft and its saved phone.
+// An explicit Super Admin selection authorizes one pending QA draft and its saved phone.
 // No code is persisted, shared with the applicant endpoint or valid across restarts.
 export function configureQaOtp(id: string, phone?: string) {
   if (!phone) { grants.delete(id); return { expires: 0 }; }
