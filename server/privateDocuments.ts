@@ -74,6 +74,12 @@ export async function persistDocument(tx:Tx,record:{id:string;rider_id:string|nu
   await tx.execute(sql`INSERT INTO public.business_onboarding_evidence
     (id,case_id,requirement,revision,media_type,content_digest,sealed_data)
     VALUES(${id},${record.id},${requirement},${revision},${result.mediaType},${result.storedHash},${JSON.stringify(ref)}::jsonb)`);
+  if(result.scanReport){
+    await tx.execute(sql`UPDATE public.business_onboarding_evidence SET state='clean'
+      WHERE id=${id} AND state='quarantined'`);
+    await tx.execute(sql`INSERT INTO public.business_onboarding_security_events(case_id,action,actor_id,object_id)
+      VALUES (${record.id},'evidence_clean',${"qa-scanner:"+result.scanReport.engine},${id+":"+result.scanReport.reference})`);
+  }
   await tx.execute(sql`UPDATE public.rh_document_objects SET state='linked',document_id=${id},uploaded_at=clock_timestamp() WHERE object_key=${key}`);
 }
 

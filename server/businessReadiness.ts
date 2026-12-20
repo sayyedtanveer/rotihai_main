@@ -1,3 +1,4 @@
+import { registerQaScanner, workerConfigured } from "./qaDocumentScanner";
 import { DocumentError,validateInput } from "./documentProcessing";
 import { enabled as r2Enabled,persistDocument,readDocument,storageUsage,sweep } from "./privateDocuments";
 import { guide } from "@shared/operationsGuide";
@@ -431,6 +432,7 @@ async function currentRiderAreas(tx: Tx) {
 }
 
 export function registerBusinessReadinessRoutes(app: Express) {
+  registerQaScanner(app);
   const admin = "/api/admin/business-operations/onboarding";
   const applicant = "/api/business-operations/application";
   const manager = requireAdminOrManager();
@@ -597,7 +599,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       await logEvent(tx, id, assistedSavedAction, actor, requirement + ":" + number);
       return number;
     });
-    return res.json({ revision, status: evidence ? "quarantined" : "submitted" });
+    return res.json({ revision, status: evidence ? (r2Enabled() && workerConfigured() ? "clean" : "quarantined") : "submitted" });
   }));
   app.get(admin + "/:id/assisted/service-areas", manager, endpoint(async (req, res) => {
     const areas = await db.transaction(async tx => {
@@ -803,7 +805,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       }
       const revision = await saveApplicationStep(tx, record, requirement, input.data, invite.tokenDigest, input.expectedRevision, evidence);
       await logEvent(tx, record.id, "applicant_step_saved_with_consent", invite.tokenDigest, requirement + ":" + revision);
-      return { revision, status: evidence ? "quarantined" : "submitted" };
+      return { revision, status: evidence ? (r2Enabled() && workerConfigured() ? "clean" : "quarantined") : "submitted" };
     });
     return res.json(result);
   }));
