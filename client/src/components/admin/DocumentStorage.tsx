@@ -15,7 +15,7 @@ export function DocumentStorage({endpoint}:{endpoint:string}){
     : !data?<p role="status">Loading storage…</p>
     : !data.enabled?<p>R2 uploads are off. Existing documents remain in their original storage.</p>
     : <>
-      <p className="my-2 text-sm">{data.documents} R2 documents · {data.quotaMB} MB per application</p>
+      <p className="my-2 text-sm">{data.documents} R2 {Number(data.documents)===1?"document":"documents"} · {data.quotaMB} MB per application</p>
       <div className="grid gap-3 sm:grid-cols-3">
         {Object.entries({Partner:data.partner,Rider:data.rider,"Saved by compression":data.saved}).map(([label,n])=>
           <div key={label} className="rounded-xl bg-muted p-3"><span className="block text-sm">{label}</span><strong>{bytes(n)}</strong></div>)}
