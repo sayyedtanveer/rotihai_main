@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
 import {replaceChoices} from "../server/businessSwitchState";
 import {HOSTED_QA_PROJECT_REF as ref} from "../server/hostedQaPolicy";
-import {configureQaOtp, startQaOtp, consumeQaOtp, qaOtpAvailable, qaOtpExpiry} from "../server/qaInvitationOtp";
+import {qaTestContact,configureQaOtp, startQaOtp, consumeQaOtp, qaOtpAvailable, qaOtpExpiry} from "../server/qaInvitationOtp";
 
 test("only verified QA, scoped to saved contact and one invitation, expiring and revocable", t => {
   const before=process.env;
@@ -16,6 +16,8 @@ test("only verified QA, scoped to saved contact and one invitation, expiring and
   replaceChoices(new Map([["partnerCode",true]]));
   assert.equal(startQaOtp("a","p","s"),undefined);
   const {code}=configureQaOtp("a","p");
+  assert.equal(qaTestContact("a"),"p");
+  assert.equal(qaTestContact("b"),undefined);
   assert.match(code!,/^\d{6}$/);
   assert.equal(startQaOtp("b","p","s"),undefined);
   assert.equal(startQaOtp("a","other","s"),null);
@@ -29,6 +31,7 @@ test("only verified QA, scoped to saved contact and one invitation, expiring and
   const again=configureQaOtp("a","p");
   const pending=startQaOtp("a","p","s")!;
   configureQaOtp("a");
+  assert.equal(qaTestContact("a"),undefined);
   assert.equal(consumeQaOtp("a","p","s",pending.nonce,again.code),false);
   const expires=configureQaOtp("a","p").expires;
   const clock=t.mock.method(Date,"now",()=>expires);

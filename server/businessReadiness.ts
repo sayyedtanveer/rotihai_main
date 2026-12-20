@@ -1,4 +1,4 @@
-import { configureQaOtp, qaOtpAvailable, qaOtpExpiry } from "./qaInvitationOtp";
+import { configureQaOtp, qaTestContact, qaOtpAvailable, qaOtpExpiry } from "./qaInvitationOtp";
 import { registerQaScanner, workerConfigured } from "./qaDocumentScanner";
 import { DocumentError,validateInput } from "./documentProcessing";
 import { enabled as r2Enabled,persistDocument,readDocument,storageUsage,sweep } from "./privateDocuments";
@@ -169,6 +169,15 @@ async function contactPhone(tx: Tx, record: Case) {
   catch { return undefined; }
 }
 
+// A test-only contact is sealed in the submission and never becomes a chef account phone.
+async function matchesContact(tx: Tx, record: Case, revision: number, mobile: string) {
+  const saved = await contactPhone(tx, record);
+  if (saved) return mobile === saved;
+  if (!record.chef_id || !qaOtpAvailable()) return false;
+  return Boolean((await tx.execute(sql`SELECT 1 FROM public.business_onboarding_security_events
+    WHERE case_id=${record.id} AND action='qa_invitation_test_contact' AND object_id=${String(revision)} LIMIT 1`)).rows.length);
+}
+
 async function phoneVerifiedForIntake(tx: Tx, record: Case, invite: Awaited<ReturnType<typeof currentInvite>>) {
   const { rows } = await tx.execute(sql`SELECT s.revision,r.reviewer_id FROM public.business_onboarding_submissions s
     LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
@@ -184,7 +193,7 @@ async function phoneVerifiedForIntake(tx: Tx, record: Case, invite: Awaited<Retu
     if (!verified.rows.length) return false;
   }
   const detail = await readSubmittedStep(tx, record.id, "verified_mobile", Number(current.revision));
-  return Boolean(detail?.mobile && detail.mobile === await contactPhone(tx, record));
+  return Boolean(detail?.mobile && await matchesContact(tx, record, Number(current.revision), detail.mobile));
 }
 
 async function requireIntakeOtp(tx: Tx, record: Case, invite: Awaited<ReturnType<typeof currentInvite>>) {
@@ -269,7 +278,7 @@ export async function passport(tx: Tx, record: Case) {
   const mobile = stepRecords.find(value => value.requirement === "verified_mobile");
   const recordedPhone = assisted && mobile?.revision
     ? (await readSubmittedStep(tx, record.id, "verified_mobile", Number(mobile.revision)))?.mobile : undefined;
-  const verifiedContact = !assisted || Boolean(recordedPhone && recordedPhone === await contactPhone(tx, record));
+  const verifiedContact = !assisted || Boolean(recordedPhone && await matchesContact(tx, record, Number(mobile?.revision), recordedPhone));
   const steps = record.requirements.map(requirement => {
     const step = stepRecords.find(value => value.requirement === requirement);
     let status = String(step?.outcome ?? (step ? "submitted" : "missing"));
@@ -484,7 +493,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       if (!qaOtpAvailable() || req.admin?.role !== "super_admin" || req.admin.managed || !req.is("application/json"))
         throw new OnboardingError(403, "QA Super Admin access and Partner sign-in codes are required.");
       const id = parse(uuid, req.params.id);
-      const { enabled } = parse(z.object({ enabled: z.boolean() }).strict(), req.body);
+      const { enabled, testPhone } = parse(z.object({ enabled: z.boolean(), testPhone: z.string().regex(/^[6-9]\d{9}$/).optional() }).strict(), req.body);
       const actor = req.admin.adminId;
       const phone = await db.transaction(async tx => {
         await permit(tx, actor, "invite", "onboarding.create");
@@ -494,10 +503,10 @@ export function registerBusinessReadinessRoutes(app: Express) {
         const saved = await contactPhone(tx, record);
         if (enabled) {
           await requirePendingQaPartner(tx, record);
-          if (!saved) throw new OnboardingError(409, "Check the mobile number on the QA Partner profile.");
+          if (!saved && !testPhone) throw new OnboardingError(409, "Enter a QA test number for this application.");
         }
         await logEvent(tx, id, enabled ? "qa_invitation_otp_on" : "qa_invitation_otp_off", actor);
-        return saved;
+        return saved ?? testPhone;
       });
       return res.json(configureQaOtp(id, enabled ? phone : undefined));
     }));
@@ -549,7 +558,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       return { state: record.state, revision: record.revision, approvalState: record.approval_state, ...readiness,
         guide: guide(Boolean(record.rider_id),readiness.steps,record.state,record.approval_state),
         ...(hasIntake && record.chef_id && intakeAccess && req.admin?.role === "super_admin" && !req.admin.managed && qaOtpAvailable()
-          ? { qaOtpUntil: qaOtpExpiry(record.id) } : {}),
+          ? { qaOtpUntil: qaOtpExpiry(record.id), needsTestPhone: !await contactPhone(tx, record) } : {}),
         assistedIntake: { active: hasIntake, canEdit: intakeAccess && onboardingPilotEnabled() && !readiness.localQa &&
           ["draft", "needs_correction"].includes(record.state) && record.approval_state === "pending" &&
           (hasIntake || !readiness.acceptedAt) },
@@ -572,21 +581,22 @@ export function registerBusinessReadinessRoutes(app: Express) {
   installApplications(app);
   function installApplications(app:Express) {
   for (const kind of ["partner", "rider"] as const) {
-    async function intakeOtpTarget(tx: Tx, req: Request, lock = false) {
+    async function intakeOtpTarget(tx: Tx, req: Request, lock = false, consumedTestPhone?: string) {
       const invite = await currentInvite(tx, req);
       const record = await getCase(tx, invite.caseId, lock);
       if (lock) await currentInvite(tx, req);
       if (invite.ownerSession || Boolean(record.rider_id) !== (kind === "rider") || !await hasAssistedIntake(tx, record.id)) {
         throw new OtpError(403, "Open the invitation for this applicant to verify their mobile number.");
       }
-      const phone = await contactPhone(tx, record);
+      const saved = await contactPhone(tx, record);
+      const phone = saved ?? (kind === "partner" && qaOtpAvailable() ? consumedTestPhone ?? qaTestContact(record.id) : undefined);
       if (!phone) throw new OtpError(409, "Ask RotiHai to check the mobile number on this application.");
-      return { record, phone, caseId: record.id, scope: invite.tokenDigest };
+      return { record, phone, testOnly: !saved, caseId: record.id, scope: invite.tokenDigest };
     }
     registerPartnerSelfOnboarding(app, kind, {
       target: req => db.transaction(tx => intakeOtpTarget(tx, req)),
       verified: (req, phone, scope, test) => db.transaction(async tx => {
-        const target = await intakeOtpTarget(tx, req, true);
+        const target = await intakeOtpTarget(tx, req, true, test ? phone : undefined);
         if (phone !== target.phone || scope !== target.scope) throw new OtpError(409, "Your application changed. Request a new code.");
         const { record } = target;
         if (test) {
@@ -605,6 +615,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
             (case_id,requirement,revision,outcome,provenance,reference_digest,reviewer_id)
             VALUES (${record.id},'verified_mobile',${revision},'verified','operational_review',${scope},${assistedOtpReviewer})`);
         }
+        if (test && target.testOnly) await logEvent(tx, record.id, "qa_invitation_test_contact", "qa_test", String(revision));
         await logEvent(tx, record.id, assistedOtpAction, scope, String(revision));
       }),
     });
