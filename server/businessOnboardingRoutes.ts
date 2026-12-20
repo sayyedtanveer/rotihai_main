@@ -134,6 +134,7 @@ export function registerBusinessOnboardingRoutes(app: Express) {
     const filters = z.object({
       guided: z.enum(["queue","counts"]).optional(),
       metric: z.custom<Metric>(value=>typeof value==="string" && Object.hasOwn(metrics,value)).optional(),
+      openSubjectId: z.string().trim().min(1).max(160).optional(),
       search: z.string().trim().max(100).optional(),
       tab: z.enum(["pending","awaiting_review","correction","approved","compliance","readiness","activation"]).optional(),
       kind: z.enum(["partner","rider"]).optional(),
@@ -144,6 +145,12 @@ export function registerBusinessOnboardingRoutes(app: Express) {
     if (!filters.success) return res.status(400).json({ message: "Choose valid application filters." });
     try {
       const { guided,metric,search,tab,order,kind,approvalQueue,offset = 0 } = filters.data;
+      const { openSubjectId } = filters.data;
+      if (openSubjectId && !kind) return res.status(400).json({ message: "Choose a Partner or Rider profile." });
+      // Match the same role, record and open-state predicate as the two unique indexes.
+      const openProfile = !openSubjectId ? sql`true` : kind === "partner"
+        ? sql`c.chef_id = ${openSubjectId} AND c.state <> 'rejected'`
+        : sql`c.rider_id = ${openSubjectId} AND c.state <> 'rejected'`;
       const approval = sql`coalesce(to_jsonb(c)->>'approval_state','pending')`;
       const kindFilter = kind === "partner" ? sql`c.chef_id IS NOT NULL` : kind === "rider" ? sql`c.rider_id IS NOT NULL` : sql`true`;
       const state = tab === "awaiting_review" ? sql`c.state IN ('submitted','under_review') AND ${approval}='pending'` :
@@ -164,7 +171,7 @@ ${withInvites ? sql`,EXISTS (SELECT 1 FROM public.business_onboarding_invites i 
         FROM public.business_onboarding_cases c LEFT JOIN public.chefs chef ON chef.id=c.chef_id
         LEFT JOIN public.delivery_personnel rider ON rider.id=c.rider_id
         ${qaInstalled ? sql`LEFT JOIN public.business_onboarding_local_qa qa ON qa.case_id=c.id` : sql``}
-        WHERE ${state} AND ${queueState} AND ${kindFilter} AND
+        WHERE ${state} AND ${queueState} AND ${kindFilter} AND ${openProfile} AND
           (${search ?? ""}='' OR strpos(lower(concat_ws(' ',chef.name,rider.name,chef.phone,rider.phone,c.id,c.chef_id,c.rider_id)),lower(${search ?? ""}))>0)
         ORDER BY CASE WHEN ${tab ?? ""}='pending' AND c.state='draft' THEN 1 ELSE 0 END,
           c.updated_at ${direction},c.id ${direction} LIMIT ${limit} OFFSET ${offset}`;

@@ -173,7 +173,25 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
     enabled: !!selected && can("onboarding.view"),
     queryFn: async () => (await api.get<Detail>(endpoint + "/" + selected)).data,
   });
+  const existing = useQuery({
+    queryKey: [endpoint, "open-profile", kind, subjectId, session?.id],
+    enabled: !!subjectId && !selected && can("onboarding.view") && status.data?.queue === true,
+    retry: false,
+    staleTime: 0,
+    queryFn: async ({signal}) => {
+      const params = new URLSearchParams({kind, openSubjectId: subjectId});
+      const {data} = await api.get<QueuePage>(endpoint + "?" + params, {signal});
+      return data.cases.find(row => row.state !== "rejected" &&
+        (kind === "rider" ? row.rider_id : row.chef_id) === subjectId) ?? null;
+    },
+  });
   const create = useMutation({
+    onError: (error) => {
+      if ((error as {response?: {status?: number}})?.response?.status === 409) {
+        void existing.refetch();
+        refreshApplications();
+      }
+    },
     mutationFn: async () => (await api.post<{ case: Draft }>(endpoint,
       kind === "rider" ? { kind, subjectId, mode } : { kind, subjectId })).data,
     onSuccess: ({ case: created }) => {
@@ -183,6 +201,8 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
       refreshApplications();
     },
   });
+  const checking = !!subjectId && can("onboarding.view") && (existing.isPending || existing.isFetching);
+  const canCreate = !!subjectId && !checking && !existing.data && !existing.isError && !create.isPending && !queue.isError;
   const transition = useMutation({
     mutationFn: ({ record, action }: { record: Draft; action: string }) => {
       const actionReason = ["request_correction", "reject"].includes(action) ? reason : undefined;
@@ -289,17 +309,17 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
           }} />}
         {section.id === "agreements" && status.data?.readiness && can("agreements.view") && <OnboardingAgreements />}
         {creationSection && !selected && !showStarter && can("onboarding.create") && can(kind==="partner"?"partners.view":"riders.view") && status.data?.draftWrites && <form className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
-          onSubmit={event => { event.preventDefault(); if (subjectId && !create.isPending) create.mutate(); }}>
+          onSubmit={event => { event.preventDefault(); if (canCreate) create.mutate(); }}>
           <label className="grid gap-1 text-sm">
             Already listed? Choose a name
             <select required className="h-10 rounded-md border bg-background px-2" value={subjectId}
-              disabled={subjects.isPending || subjects.isError} onChange={event => setSubjectId(event.target.value)}>
+              disabled={subjects.isPending || subjects.isError || create.isPending} onChange={event => { create.reset(); setSubjectId(event.target.value); }}>
               <option value="">Select an existing profile</option>
               {subjects.data?.filter(item => item.isActive === false).map(item =>
                 <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
-          {kind === "rider" && <label className="grid gap-1 text-sm">
+          {kind === "rider" && !existing.data && <label className="grid gap-1 text-sm">
             Delivery mode
             <select className="h-10 rounded-md border bg-background px-2" value={mode}
               onChange={event => setMode(event.target.value)}>
@@ -307,9 +327,18 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
               <option value="motor_vehicle">Motor vehicle</option>
             </select>
           </label>}
-          <Button type="submit" disabled={!subjectId || create.isPending || queue.isError}>Create draft</Button>
+          {existing.data ? <div className="col-span-full flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3">
+            <div role="status">
+              <p className="font-medium">{existing.data.subject_name} · {applicationStatus(existing.data)}</p>
+              {!create.isError && <p className="text-sm">An open application already exists for this record.</p>}
+            </div>
+            <Button asChild><Link href={queueHref(section.id,"all",{caseId:existing.data.id})}>Open existing application</Link></Button>
+          </div> : existing.isError ? <div className="col-span-full">
+            <p role="alert">{hybridPolicyError(existing.error, "Could not check this profile for an open application.")}</p>
+            <Button type="button" variant="outline" onClick={()=>void existing.refetch()}>Retry lookup</Button>
+          </div> : <Button type="submit" disabled={!canCreate}>{checking ? "Checking applications…" : create.isPending ? "Creating draft…" : "Create draft"}</Button>}
           {subjects.isError && <p role="alert" className="text-sm text-destructive">Records could not be loaded.</p>}
-          {create.isError && <p role="alert" className="col-span-full text-sm text-destructive">{create.error.message}</p>}
+          {create.isError && <p role="alert" className="col-span-full text-sm text-destructive">{hybridPolicyError(create.error, "Could not create this application.")}</p>}
         </form>}
 
 
@@ -319,7 +348,7 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
             {Object.entries(queueFilters).map(([filter, item]) => {
               const active = queueFilter === filter && !inbox && !metric && !legacyFilter;
               return <Button key={filter} asChild variant={active ? "default" : "outline"} className="h-auto min-h-10 justify-start whitespace-normal text-left">
-                <Link href={queueHref(section.id, filter as QueueFilter)} aria-current={active ? "page" : undefined} onClick={() => setPageOffsets([0])}>{item.title}</Link>
+                <Link href={queueHref(section.id, filter as QueueFilter)} aria-current={active ? "page" : undefined} onClick={() => { setPageOffsets([0]); setSearch(""); create.reset(); }}>{item.title}</Link>
               </Button>;
             })}
           </nav>
@@ -334,14 +363,14 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
               </select>
             </label>
           </div>
-          {queue.isPending && <p role="status" className="pt-4">Loading applications…</p>}
+          {(queue.isPending || (queue.isFetching && !queue.data?.cases.length)) && <p role="status" className="pt-4">Loading applications…</p>}
           {queue.isError && <div className="flex flex-wrap items-center gap-3 pt-4">
             <p role="alert">{hybridPolicyError(queue.error, "Applications could not be loaded.")}</p>
             <Button variant="outline" onClick={() => void queue.refetch()}>Retry</Button>
           </div>}
-          {queue.data?.cases.length === 0 && <div className="py-5 text-sm text-muted-foreground">
+          {!queue.isError && !queue.isFetching && queue.data?.cases.length === 0 && <div className="py-5 text-sm text-muted-foreground">
             <p>{queueFilters[queueFilter].empty}</p>
-            {search && <p className="mt-1">Clear the search or try another name.</p>}
+            {(search || queueFilter !== "all" || metric || legacyFilter || inbox) && <Link className="mt-2 inline-block font-medium underline" href={queueHref(section.id,"all")} onClick={()=>{setSearch(""); setPageOffsets([0]);}}>Show all applications</Link>}
           </div>}
           {!!queue.data?.cases.length && <ul className="divide-y" aria-label="Matching applications">
             {queue.data.cases.map(item => <li key={item.id} className="grid gap-2 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] lg:items-center lg:gap-4">
