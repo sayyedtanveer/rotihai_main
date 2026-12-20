@@ -138,7 +138,7 @@ function session(req: Request, res: Response, value: string, rider = false) {
 }
 
 type AssistedOtp = {
-  target: (req: Request) => Promise<{ phone: string; scope: string; caseId?: string }>;
+  target: (req: Request) => Promise<{ phone: string; scope: string; caseId?: string; testOnly?: boolean }>;
   verified: (req: Request, phone: string, scope: string, test: boolean) => Promise<void>;
 };
 
@@ -166,7 +166,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     limits.set(key, { count: item.count + 1, until: item.until });
   }
 
-  async function send(req: Request, phone: string, scope?: string, caseId?: string) {
+  async function send(req: Request, phone: string, scope?: string, caseId?: string, testOnly = false) {
     if (rider || process.env.ROTIHAI_DEV_STATIC_OTP_ENABLED === "true") limit("resend:" + phone, 1, 30_000);
     limit("send-phone:" + phone, 3);
     const now = Date.now();
@@ -174,7 +174,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     if (challenges.size >= 1024) throw new OtpError(429, "Please wait and try again.");
     const id = token();
     const test = !rider && caseId && scope ? startQaOtp(caseId, phone, scope) : undefined;
-    if (test === null) throw new OtpError(409, "Ask the QA administrator for a fresh test code.");
+    if (test === null || (testOnly && !test)) throw new OtpError(409, "Ask the QA administrator for a fresh test code.");
     const provider = test ?? await sendCustomerOtp(phone, loopback(req), kind);
     challenges.set(id, { phone, scope, provider, expires: Date.now() + codeWindow, verified: false, pending: false, attempts: 0 });
     return { challenge: id, ...(test ? { qaTest: true } : {}), expiresIn: codeWindow / 1000 };
@@ -206,8 +206,8 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   if (assisted) {
     app.post(path + "/assisted/otp/send", endpoint(async (req, res) => {
       limit("send:" + req.ip, 8);
-      const { phone, scope, caseId } = await assisted.target(req);
-      return res.json(await send(req, phone, scope, caseId));
+      const { phone, scope, caseId, testOnly } = await assisted.target(req);
+      return res.json(await send(req, phone, scope, caseId, testOnly));
     }));
     app.post(path + "/assisted/otp/verify", endpoint(async (req, res) => {
       limit("verify:" + req.ip, 20);

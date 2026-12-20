@@ -12,6 +12,9 @@ function current(id: string) {
   if (grant && grant.expires <= Date.now()) grants.delete(id);
   return grants.get(id);
 }
+export function qaTestContact(id: string) {
+  return qaOtpAvailable() ? current(id)?.phone : undefined;
+}
 export function qaOtpExpiry(id: string) {
   return current(id)?.expires ?? 0;
 }
