@@ -6,6 +6,11 @@ import { parseApprovedGstRule } from "./businessGstRegistry";
 const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 export const indiaGstDay = (time: Date) => calendar.format(time);
 export class CheckoutTaxUnavailable extends Error {}
+export class PendingFeeTax extends CheckoutTaxUnavailable {
+  constructor(public estimate: {subtotalPaise:number; deliveryFeePaise:number; platformFeePaise:number; discountPaise:number; foodTax:CheckoutTaxes}) {
+    super("We’re checking tax on fees. Please retry before paying.");
+  }
+}
 
 type QuoteLine = { id: string; variantId?: string; name: string; quantity: number; lineTotalPaise: number };
 type TaxInput = {
@@ -47,9 +52,12 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
     id: "item-" + (index + 1), description: item.name, quantity: item.quantity, grossPaise: item.lineTotalPaise,
     rule: assigned("food", item.id), couponEligible: true,
   }));
-  if (input.deliveryFee) sources.push({ id: "delivery", description: "Delivery", quantity: 1,
+  // Reconcile food alone when fee coverage is incomplete. Never issue this as a payable quote.
+  const incomplete = (input.deliveryFee > 0 && rules.filter(r=>r.checkout?.charge==="delivery").length!==1) ||
+    (input.platformFee > 0 && rules.filter(r=>r.checkout?.charge==="platform").length!==1);
+  if (!incomplete && input.deliveryFee) sources.push({ id: "delivery", description: "Delivery", quantity: 1,
     grossPaise: input.deliveryFee, rule: assigned("delivery"), couponEligible: false });
-  if (input.platformFee) sources.push({ id: "platform", description: "Platform fee", quantity: 1,
+  if (!incomplete && input.platformFee) sources.push({ id: "platform", description: "Platform fee", quantity: 1,
     grossPaise: input.platformFee, rule: assigned("platform"), couponEligible: false });
   const byRule = new Map(sources.map(source => [source.rule.id, source.rule]));
   const linked=sources.filter(s=>s.rule.binding);
@@ -79,5 +87,10 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
       sources.reduce((sum,line) => sum + line.grossPaise, 0) - input.discount + additionalPaise) {
     throw new CheckoutTaxUnavailable("GST could not be reconciled to this order.");
   }
-  return { version: 1, supplyDay, lines, gstPaise, includedPaise, additionalPaise };
+  const tax: CheckoutTaxes = { version: 1, supplyDay, lines, gstPaise, includedPaise, additionalPaise };
+  if(incomplete) throw new PendingFeeTax({
+    subtotalPaise:input.items.reduce((sum,item)=>sum+item.lineTotalPaise,0),
+    deliveryFeePaise:input.deliveryFee, platformFeePaise:input.platformFee, discountPaise:input.discount, foodTax:tax
+  });
+  return tax;
 }
