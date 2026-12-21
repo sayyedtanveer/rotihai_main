@@ -30,7 +30,7 @@ const esbuild=require("esbuild");
      build.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
       const rows=[{chefId:"a",name:"QA Home",active:true,partnerType:"HOME_CHEF",status:"Verified",version:"v",constitution:"sole",registration:"unregistered",stateCode:"27",charges:["food"]},
        {chefId:"b",name:"QA Restaurant",active:true,partnerType:"RESTAURANT",status:"Expired",charges:[]}];
-      export default {post:async(url,body)=>{window.testRule=body},get:async(url,options)=>({data:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
+      export default {post:async(url,body)=>{window.testRule=body},get:async(url,options)=>({data:url.endsWith("company-tax")?{revision:1,editable:true,profile:{entity:"qa-company",name:"Sample issuer",gstin:"27ABCDE1234F1Z5",address:"Test address",fssai:"12345678901234"}}:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
        day:"2026-01-01",rows:rows.filter(r=>!options?.params?.partner||r.chefId===options.params.partner),invoices:{issued:2,pending:1,adjustments:0},
        exceptions:[],statements:[],transactions:[]}:{revision:0}})}
      `}));
@@ -65,9 +65,15 @@ const esbuild=require("esbuild");
    await page.locator("#tax-category").selectOption("restaurant_service");
    await page.locator("#tax-scope").selectOption("global");
    await page.locator("#tax-partnerType").selectOption("HOME_CHEF");
+   await page.getByLabel("Choose Issuer reference",{exact:true}).selectOption("company");
+   assert.equal(await page.locator("#tax-name").inputValue(),"Sample issuer");
+   assert.equal(await page.locator("#tax-gstin").inputValue(),"27ABCDE1234F1Z5");
+   assert.equal(await page.locator("#tax-liablePartyId").inputValue(),"");
+   await page.locator("#tax-stateCode").selectOption("27");
+   await page.getByLabel("Choose legal structure").selectOption("Individual");
    assert.equal(await page.locator("#tax-chefId").count(),0);
    assert.equal(await page.getByLabel(/GST registration type/).count(),0);
-   await page.getByLabel(/Business state or UT code/).fill("27");
+   await page.getByLabel(/Business state or UT code/).selectOption("27");
    await page.getByLabel(/Registered for GST/).selectOption("false");
    assert.equal(await page.getByLabel(/GST registration type/).count(),0);
    await page.getByLabel(/Registered for GST/).selectOption("true");

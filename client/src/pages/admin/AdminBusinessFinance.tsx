@@ -1,3 +1,4 @@
+import {CompanyTax} from "@/components/admin/CompanyTax";
 import { GuidedTax } from "@/components/admin/GuidedTax";
 import {PartnerFinanceOverview} from "@/components/admin/PartnerFinanceOverview";
 import { GstBillPreview, GstOfficialSources } from "@/components/admin/GstBillingWorkspace";
@@ -154,6 +155,8 @@ export default function AdminBusinessFinance(){
     {table.data?.length===0&&<div className="rounded-lg border bg-card p-4 text-sm"><p className="font-medium">There are no records in this view.</p>
       <p className="mt-1 text-muted-foreground">{available.length ? "Start with “"+operations[available[0]][0]+"” below." : "Return here after a transaction produces a record or an exception."}</p></div>}
     {!specialized&&<section className="space-y-3" key={section}>
+     {section==="tax" && available.includes("tax") && <CompanyTax/>
+     }
      {section==="tax" && (available.includes("tax")||can("finance.apply_policy")) && table.data && <GuidedTax disabled={readiness.data?.financeWrites!==true}
        policies={table.data.filter(row=>row.facts && (row.facts as Row).policy && status(row)==="Active").map(row=>({
          ...amend(row),scope:"checkout",policyId:String(row.id),policyName:String(row.supply_key),policyVersion:String(row.version),

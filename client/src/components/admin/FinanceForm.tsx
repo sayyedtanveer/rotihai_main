@@ -1,3 +1,5 @@
+import {useCompany} from "./CompanyTax";
+import {stateChoices,legalChoices} from "@shared/taxChoices";
 import {useState,useRef,useEffect} from "react";
 import {useQuery} from "@tanstack/react-query";
 import api from "@/lib/apiClient";
@@ -45,6 +47,8 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
   }).catch(()=>{if(alive)inform("Draft storage unavailable. You can still preview your entries.")});
   return ()=>{alive=false};
  },[action,disabled]);
+ const company=useCompany(action==="tax"&&!disabled).data?.profile;
+ const [solo,setSolo]=useState(false);
  const groups=fields(action,v,execute,approve);
  const isOriginal=["credit","debit"].includes(action);
  const originals=useQuery({queryKey:[base,"invoices?kind=customer"],queryFn:async()=>(await api.get<{rows:{id:string;invoice_number:string;order_id:string}[]}>(base+"/invoices?kind=customer")).data.rows,enabled:isOriginal});
@@ -60,7 +64,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
   const next={...v,[key]:value};
   if(key==="template"&&value==="adjustment")delete next.scope;
   if(key==="template"||key==="category"){delete next.scope;delete next.chefId;delete next.productIds;delete next.pincodes;delete next.reportingCategory;}
-  if(key==="template")delete next.category;
+  if(key==="template"){delete next.category;if(!next.version)next.version="1";}
   if(key==="scope"||key==="chefId")delete next.productIds;
   if(key==="scope")delete next.chefId;
   if(key==="chefId")delete next.profileVersion;
@@ -107,7 +111,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
    set(clean);
    if(!preview){review(true);form.current?.scrollIntoView();return}
    lock(true);
-   const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,clean));
+   const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,solo&&action==="approveTax"?{...clean,reference:"QA SELF TEST: "+clean.reference}:clean));
    finish(true);onSave();
    inform("Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"An independent Finance reviewer can now open this version.":"Check the updated records below."));
    if(saved&&ready&&(!seed||saved.supplyKey===clean.supplyKey&&saved.version===clean.version))try{await saveDraft({})}catch{warn("Recorded successfully. An older draft still exists. Do not submit it again.")}
@@ -130,6 +134,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
    {v.template==="packaging"&&<p className="text-sm">Select an existing packaged item or platform service. This form cannot introduce a new checkout fee.</p>}
    {v.scope==="global"&&<p className="text-sm">Approval publishes a reusable policy. It never changes checkout by itself. Open its history to apply it to a verified Partner.</p>}
    {v.policyId&&<p className="rounded-lg bg-muted p-3 text-sm">Applying {v.policyName||v.policyId} · v{v.policyVersion}. Enter a unique rule name and select a Partner. Check issuer and liability against their registration. Separate approval is required. {v.chefId&&("Profile: "+(eligibility.data?.status||"Checking…"))}</p>}
+   {action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
    {groups.map(([name,items],index)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
     <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend>
     {action==="tax" && name==="Supplier and legal issuer" && <p className="mb-3 text-sm">The supplier provides the goods or service. The issuer appears on the invoice. The liable party remits GST. Use the approved entity references and the issuer’s registration, even when these parties differ.</p>}
@@ -137,7 +142,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
     {action==="tax" && name==="Authority and evidence" && <p className="mb-3 text-sm">Record the official notification supporting this decision, when it took effect and why it covers this supply.</p>}
     {action==="tax" && name==="Rule and validity" && <p className="mb-3 text-sm">Classify the supply, not the kitchen. <a className="underline" target="_blank" rel="noreferrer" href="https://services.gst.gov.in/services/searchhsnsac">Search GST codes by description</a> and confirm the code with Finance.</p>}<div className="grid gap-4 md:grid-cols-2">
     {items.map(({key,label,options,optional,type,help})=>{
-     const choices=key==="chefId"?Object.fromEntries((kitchens.data||[]).map(x=>[x.id,x.name])):options;
+     const choices=["stateCode","placeOfSupply"].includes(key)?stateChoices:key==="chefId"?Object.fromEntries((kitchens.data||[]).map(x=>[x.id,x.name])):options;
      const value=v[key]||"";
      const id=action+"-"+key;
      const props={id,disabled:!!v.policyId&&["template","category","scope","classificationCode","rate","inclusive","section95","itcRestricted","irnRequired","discountTreatment","sourceDate","sourceUrl","legalBasis","reference","placeOfSupply","jurisdiction","treatment"].includes(key),name:key,"aria-label":label,"aria-invalid":!!errors[key],"aria-describedby":id+"-help",required:!optional,className:input,value,onChange:(e:{target:{value:string}})=>change(key,e.target.value)};
@@ -145,6 +150,14 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
      if(preview)return <div key={key} className="min-w-0 text-sm"><div className="text-muted-foreground">{label}</div><strong className="whitespace-pre-wrap break-words">{display||"—"}</strong></div>;
      return <div key={key} className={"space-y-1.5 text-sm "+(type==="products"?"md:col-span-2":"")}>
       <label htmlFor={id} className="font-medium">{label} <span className="text-xs text-muted-foreground">{optional?"Optional":"Required"}</span></label>
+      {action==="tax"&&key==="constitution"&&<select className={input} aria-label="Choose legal structure" value={legalChoices.includes(value)?value:""} onChange={e=>change(key,e.target.value)}><option value="">Choose a structure or enter the exact verified wording below</option>{legalChoices.map(x=><option key={x}>{x}</option>)}</select>}
+      {company&&action==="tax"&&!v.policyId&&["supplierId","issuerId","liablePartyId","reporterId","payeeId"].includes(key)&&
+        <select aria-label={"Choose "+label} className={input} value={value===company.entity?"company":""} onChange={e=>{
+          const use=e.target.value==="company";
+          if(key!=="issuerId"){change(key,use?company.entity:"");return}
+          set({...v,issuerId:use?company.entity:"",name:use?company.name:"",address:use?company.address:"",gstin:use?company.gstin:"",fssai:use?company.fssai||"":"","placeOfSupply":v.placeOfSupply||""});
+          show({});warn("");
+        }}><option value="">Other registered entity · enter reference below</option><option value="company">{company.name}</option></select>}
       {type==="products"?<div className="max-h-52 overflow-auto rounded-lg border p-2">{products.length?<><Button type="button" size="sm" variant="outline" disabled={products.length>400} onClick={()=>change(key,products.map(p=>p.id).join(","))}>Select all {products.length} items</Button> <Button type="button" size="sm" variant="ghost" onClick={()=>change(key,"")}>Clear</Button><p>Only group items with the same classification and tax treatment.</p>{products.map(p=><label key={p.id} className="flex gap-2 p-2"><input name={key} type="checkbox" checked={split(value).includes(p.id)} onChange={e=>change(key,(e.target.checked?[...split(value),p.id]:split(value).filter(x=>x!==p.id)).join(","))}/>{p.name}</label>)}</>:v.chefId?"No menu items loaded. Check the kitchen and retry.":"Choose a kitchen first."}</div>
       :type==="file"?<><input id={id} name={key} type="file" accept="application/pdf" className={v.filename?"sr-only":input} onChange={e=>{const pick=e.target.files?.[0];e.target.value="";if(pick)void file(pick)}}/>
        {v.filename&&<div className="space-y-2 rounded-lg border p-3"><p className="break-all font-medium">{v.filename}</p><p className="text-xs">Attached · Scanned when you submit</p>
