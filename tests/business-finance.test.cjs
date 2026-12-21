@@ -74,6 +74,7 @@ test("invoice list requires the verified order owner or a saved guest payment pr
   };
   const access=load("server/businessFinanceAccess.ts",{"@shared/db":{db,sql:()=>{}},"./adminAccessPolicy":{currentNamedAccess:async()=>null}});
   const {registerBusinessInvoiceRoutes}=load("server/businessInvoiceRoutes.ts",{
+    "./financeWorkspace":{attachProof:()=>assert.fail("Invoice listing cannot attach evidence"),workspaceReady:async()=>false},
     "@shared/db":{db,orders},"drizzle-orm":{eq:()=>{},sql},
     "@shared/billing":{}, "./adminAuth":{requireAdminOrManager:()=>()=>{}},
     "@shared/checkoutTaxSchema":{checkoutTaxSchema:require("zod").z.unknown()},

@@ -13,17 +13,20 @@ import api from "@/lib/apiClient";
 const base="/api/admin/business-finance";
 const path="/admin/business-finance";
 const groups=[
-  {label:"GST & billing",views:[
-    ["gst-overview","GST Overview","tax-rules"],["bill-preview","Bill Preview","checkout-preview"],
+  {label:"GST & bills",hint:"Set up tax rules when rates or coverage change. Use Bill Preview to check a customer basket.",views:[
+    ["gst-overview","GST Overview","tax-rules"],["tax","Tax Rules","tax-rules"],["bill-preview","Bill Preview","checkout-preview"],
     ["official-updates","Official Updates","official-sources"],
-    ["tax","Tax Rules","tax-rules"],["customer","Customer Invoices","invoices?kind=customer"],
-    ["commission","Partner Commission Invoices","invoices?kind=commission"],["notes","Credit/Debit Notes","invoices?kind=notes"],
-    ["invoice-errors","Invoice Exceptions","exceptions?area=invoice"],["gst-errors","GST Reporting Exceptions","exceptions?area=gst"],
   ]},
-  {label:"Settlement & payouts",views:[
+  {label:"Invoices",hint:"After delivery, prepare a customer invoice. Use notes only to correct an issued invoice.",views:[
+    ["customer","Customer Invoices","invoices?kind=customer"],["commission","Partner Commission Invoices","invoices?kind=commission"],["notes","Credit/Debit Notes","invoices?kind=notes"],
+  ]},
+  {label:"Payouts",hint:"At settlement time, check statements first, then group approved payments and track their history.",views:[
     ["partner","Partner Statements","settlements?kind=partner"],["rider","Rider Statements","settlements?kind=rider"],
-    ["runs","Payout Runs","payout-runs"],["reconciliation","Reconciliation Exceptions","exceptions?area=settlement"],
-    ["history","Payment History","settlements?view=history"],
+    ["runs","Payout Runs","payout-runs"],["history","Payment History","settlements?view=history"],
+  ]},
+  {label:"Issues to resolve",hint:"Open these lists only when an invoice, tax report or payment needs investigation.",views:[
+    ["invoice-errors","Invoice Exceptions","exceptions?area=invoice"],["gst-errors","GST Reporting Exceptions","exceptions?area=gst"],
+    ["reconciliation","Reconciliation Exceptions","exceptions?area=settlement"],
   ]},
 ] as const;
 type Row=Record<string,unknown>;
@@ -87,6 +90,7 @@ export default function AdminBusinessFinance(){
   const { data: session } = useVerifiedAdminSession();
   const requestedView=new URLSearchParams(useSearch()).get("view");
   const [section,title,endpoint]=groups.flatMap(group=>[...group.views]).find(view=>view[0]===requestedView)??groups[0].views[0];
+  const activeGroup=groups.find(group=>group.views.some(([key])=>key===section))??groups[0];
   const [selected,setSelected]=useState<string>(),[message,setMessage]=useState("");
   const readiness=useQuery({queryKey:["/api/admin/business-operations/status"],retry:false,queryFn:async()=>(
     await api.get<{financeWrites?:boolean;invoiceIssue?:boolean}>("/api/admin/business-operations/status")).data});
@@ -112,11 +116,18 @@ export default function AdminBusinessFinance(){
       <p className="mb-2 text-sm font-semibold text-orange-900 dark:text-orange-200">Finance</p>
       <h1 className="text-3xl font-bold tracking-tight">{title}</h1><p className="mt-2 max-w-3xl text-sm leading-6">{purpose[section]}</p>
     </header>
-    <nav className="space-y-3" aria-label="Finance">
-      {groups.map(group=><div key={group.label} className="space-y-2"><h2 className="text-sm font-medium">{group.label}</h2>
-        <div className="flex flex-wrap gap-2">{group.views.map(([key,name])=><Link key={key} href={path+"?view="+key}
+    <nav className="space-y-3 rounded-xl border bg-card p-3 sm:p-4" aria-label="Finance">
+      <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:grid-cols-4">
+        {groups.map(group=><Link key={group.label} href={path+"?view="+group.views[0][0]}
+          onClick={()=>{setSelected(undefined);setMessage("");begin(undefined);filter("");}}
+          aria-current={group===activeGroup?"true":undefined}
+          className={"rounded-md px-2 py-2 text-center text-sm font-semibold "+(group===activeGroup?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground")}>
+          {group.label}</Link>)}
+      </div>
+      <p className="text-sm text-muted-foreground">{activeGroup.hint}</p>
+      <div className="flex flex-wrap gap-2">{activeGroup.views.map(([key,name])=><Link key={key} href={path+"?view="+key}
           onClick={()=>{setSelected(undefined);setMessage("");begin(undefined);filter("");}} aria-current={key===section?"page":undefined}
-          className={key===section?"rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground":"rounded-md border px-3 py-2 text-sm hover:bg-muted"}>{name}</Link>)}</div></div>)}
+          className={key===section?"rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground":"rounded-md border px-3 py-2 text-sm hover:bg-muted"}>{name}</Link>)}</div>
     </nav>
     {!!available.length&&readiness.data?.financeWrites!==true&&
       <p className="rounded-lg border p-4 text-sm">Preparing and reviewing records is unavailable. Check Finance access in Admin settings.</p>}
