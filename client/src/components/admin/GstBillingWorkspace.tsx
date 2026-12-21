@@ -30,6 +30,19 @@ export function GstBillPreview(){
   })).data});
   function submit(event:FormEvent){event.preventDefault();if(!preview.isPending) preview.mutate();}
   return <section className="grid gap-5 lg:grid-cols-2">
+    {!kitchen && window.location.origin==="https://rotihai-qa-frontend.onrender.com" &&
+      <aside aria-label="Sample bill" className="min-w-0 space-y-3 rounded-xl border border-dashed bg-muted/30 p-4 lg:order-last">
+        <h2 className="font-semibold">QA sample · 5% food GST</h2>
+        <p className="text-sm">₹200 food + ₹10 GST = ₹210. Open GST &amp; Other Charges below for the breakdown.</p>
+        <CustomerBillCard rows={[{label:"Item Total",paise:20000},{label:"Delivery Fee",paise:0}]} total={21000}
+          tax={{version:1,supplyDay:"",gstPaise:1000,includedPaise:0,additionalPaise:1000,lines:[{
+            id:"sample",description:"Sample meal",quantity:1,charge:"food",code:"",rateBps:500,inclusive:false,
+            treatment:"taxable",ruleId:"sample",ruleVersion:1,placeOfSupply:"",liablePartyId:"",section95:false,
+            sourceUrl:"",grossPaise:20000,discountPaise:0,taxablePaise:20000,cgstPaise:500,sgstPaise:500,
+            utgstPaise:0,igstPaise:0,gstPaise:1000,totalPaise:21000,issuer:{name:"Sample",address:"",gstin:""},irnRequired:false
+          }]}}/>
+        <p className="text-sm text-muted-foreground">Example only. No kitchen or order is affected. Select a kitchen to replace this example with its own checkout preview.</p>
+      </aside>}
     <form className="min-w-0 space-y-4 rounded-xl border bg-card p-5" onSubmit={submit}>
       <div><h2 className="text-lg font-semibold">Bill preview</h2>
         <p className="mt-1 text-sm text-muted-foreground">Use a serviceable address and its confirmed map coordinates. Preview uses the current checkout rules and creates no order or payment.</p></div>
