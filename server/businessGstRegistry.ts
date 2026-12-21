@@ -248,8 +248,17 @@ export function registerBusinessGstRoutes(app:Express) {
   }));
   app.post(base+"/:id/approve",operator,financeHandler(async(req,res)=>{
     const id=z.string().uuid().safeParse(req.params.id);
-    const input=z.object({reference:description}).strict().safeParse(req.body);
-    if(!id.success||!input.success) throw new FinanceError(400,"Enter an approved tax decision reference.");
+    const input=z.union([
+      z.object({remarks:z.string().trim().max(180).optional(),qaSelfTest:z.boolean().optional()}).strict(),
+      z.object({reference:description}).strict()
+    ]).safeParse(req.body);
+    if(!id.success||!input.success) throw new FinanceError(400,"Check the GST rule and limit reviewer remarks to 180 characters.");
+    // One immutable approval per rule version. Retrying the same request returns the same reference.
+    const legacy="reference" in input.data?input.data.reference:undefined;
+    const selfTest=legacy?.startsWith("QA SELF TEST: ")||("qaSelfTest" in input.data&&input.data.qaSelfTest);
+    const remarks="remarks" in input.data?input.data.remarks:undefined;
+    const number="GST-"+id.data.toUpperCase();
+    const decision=legacy??((selfTest?"QA SELF TEST: ":"")+number+(remarks?" | "+remarks:""));
     const actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     let permitted=false;
     await db.transaction(async tx=>{
@@ -258,7 +267,7 @@ export function registerBusinessGstRoutes(app:Express) {
       const rule=await tx.execute(sql`SELECT prepared_by,facts,valid_from::text,valid_until::text FROM public.business_gst_rules WHERE id=${id.data} FOR UPDATE`);
       if(!rule.rows.length) throw new FinanceError(404,"GST rule not found.");
       if(rule.rows[0].prepared_by===actor){
-        if((req as AuthenticatedAdminRequest).admin!.role!=="super_admin" || !input.data.reference.startsWith("QA SELF TEST: ") ||
+        if((req as AuthenticatedAdminRequest).admin!.role!=="super_admin" || !selfTest ||
           !(await import("./hostedQaPolicy")).hostedFeatures())
           throw new FinanceError(403,"A different Finance reviewer must approve this rule.");
         const allowed=await tx.execute(sql`SELECT 1 FROM public.business_gst_rules r JOIN public.business_onboarding_cases c
@@ -269,7 +278,7 @@ export function registerBusinessGstRoutes(app:Express) {
       }
       const prior=await tx.execute(sql`SELECT approved_by,approval_reference FROM public.business_gst_approvals WHERE rule_id=${id.data}`);
       if(prior.rows.length){
-        if(prior.rows[0].approved_by===actor&&prior.rows[0].approval_reference===input.data.reference) return;
+        if(prior.rows[0].approved_by===actor&&prior.rows[0].approval_reference===decision) return;
         throw new FinanceError(409,"The approved rule already has a recorded decision.");
       }
       const current=rule.rows[0];
@@ -288,7 +297,7 @@ export function registerBusinessGstRoutes(app:Express) {
         if(conflicts.rows.length)throw new FinanceError(409,"An approved rule already covers this Partner, charge, delivery PIN and period.");
       }
       await tx.execute(sql`INSERT INTO public.business_gst_approvals(rule_id,approved_by,approval_reference)
-        VALUES(${id.data},${actor},${input.data.reference})`);
+        VALUES(${id.data},${actor},${decision})`);
     }).catch(async(failure:unknown)=>{
       const code=(failure as {cause?:{code?:string};code?:string})?.cause?.code ?? (failure as {code?:string})?.code;
       if(permitted && (code==="23514" || code==="23505")){
@@ -298,6 +307,6 @@ export function registerBusinessGstRoutes(app:Express) {
       }
       throw failure;
     });
-    return res.json({approved:true});
+    return res.json({approved:true,approvalReference:legacy??number});
   }));
 }

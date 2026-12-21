@@ -26,7 +26,11 @@ function setup(){
    if(text.includes("to_regclass"))return {rows:[{absent:false}]};
    if(text.includes("WITH approved")||text.startsWith("SELECT prepared_by"))return {rows:[{...row,id:ruleId,facts:candidate,supply_key:"local"}]};
    if(text.includes("r.version="))return {rows:[{...row,id:shared,facts:{...facts,policy},supply_key:"global"}]};
-   if(text.includes("INSERT INTO public.business_gst_approvals"))state.approvals++;
+   if(text.includes("SELECT approved_by,approval_reference"))return {rows:state.decision?[state.decision]:[]};
+   if(text.includes("INSERT INTO public.business_gst_approvals")){
+    const [,approved_by,approval_reference]=dialect.sqlToQuery(q).params;
+    state.decision={approved_by,approval_reference};state.approvals++;
+   }
    if(text.includes("daterange")&&state.overlap)return {rows:[{}]};
    return {rows:[]};
  },transaction:fn=>fn(adapter)};
@@ -96,4 +100,19 @@ test("solo GST approval requires hosted QA, explicit test reference, Super Admin
  state.rh140=true;
  await approve();
  assert.equal(state.approvals,1);
+});
+
+test("approval references are generated once and remarks are optional",async()=>{
+ for(const body of [{},{remarks:"  reviewed  "}]){
+  const {state,invoke}=setup();
+  const approve=(payload,actor)=>invoke("/:id/approve",payload,actor);
+  await assert.rejects(approve(body,"maker"),/different Finance/);
+  await assert.rejects(approve({remarks:"x".repeat(181)}),/180/);
+  const result=await approve(body);
+  assert.equal(result.approvalReference,"GST-"+ruleId);
+  assert.equal(state.decision.approval_reference,result.approvalReference+(body.remarks?" | reviewed":""));
+  assert.deepEqual(await approve(body),result);
+  await assert.rejects(approve({remarks:"different"}),/already has/);
+  assert.equal(state.approvals,1);
+ }
 });

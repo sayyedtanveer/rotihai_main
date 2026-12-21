@@ -76,7 +76,7 @@ export function GstBillPreview(){
     </form>
     {preview.data&&<div className="min-w-0 space-y-3">
       <CustomerBillCard rows={billChargeRows(preview.data.bill)} tax={preview.data.tax} total={preview.data.bill.payablePaise}/>
-      {!preview.data.taxPilotEnabled&&<p role="status" className="rounded-lg border p-3 text-sm">No approved checkout GST rules for this kitchen. Prepare rules for its products and fees in Tax Rules and request independent approval.</p>}
+      {!preview.data.taxPilotEnabled&&<p role="status" className="rounded-lg border p-3 text-sm">No GST applied. An active shared policy alone does not change this bill. Verify the Partner profile, then apply and approve checkout coverage for this kitchen, menu, fees and PIN. <a className="underline" href="/admin/business-finance?view=tax">Check Partner eligibility</a></p>}
       {preview.data.tax&&<details className="rounded-xl border bg-card p-4 text-sm">
         <summary className="cursor-pointer font-semibold">Pricing and approved rules</summary>
         <p className="break-all pt-2">Quote revision {preview.data.pricingVersion}</p>

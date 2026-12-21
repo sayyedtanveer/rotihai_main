@@ -143,9 +143,10 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
   if(action==="issue")add("Issue document",f("series","Approved series","1–5 uppercase letters or digits from the authorized issuer series."));
   else if(action==="credit")add("Refund",f("refundId","Confirmed refund ID","Use the confirmed refund belonging to this invoice."));
   else if(["review","cancel"].includes(action))add("Review decision",...(action==="review"?[f("decision","Decision","Reject to close this version or record that review has begun.",{reviewing:"Start review",rejected:"Reject this version"})]:[]),f("reason","Reason","Explain the decision and any correction needed."));
+  else if(action==="approveTax")add("Approval",notes("remarks","Reviewer remarks","Optional. Add comments or an external reference, up to 180 characters.",true));
   else add("Decision",...(["statement","replace"].includes(action)?[f("expectedRevision","Current revision","Use the latest revision in the statement history.")]:[]),
     ...(action==="statement"?[f("action","Decision","Confirm paid only after matching the recorded settlement.",{...(approve?{approve:"Approve",hold:"Put on hold",fail:"Mark failed"}:{}),...(execute?{reconcile_paid:"Reconcile as paid"}:{})})]:[]),
-    f("reference",action==="approveTax"?"Legal approval reference":"Decision reference","Include reviewer comments and a traceable decision number."));
+    f("reference","Decision reference","Include reviewer comments and a traceable decision number."));
  }
  return groups;
 }
@@ -166,6 +167,7 @@ export function validate(groups:Group[],v:Values){
   }
   if(["until","to"].includes(key)&&x<=v.from)errors[key]="End date must be later than the start.";
   if(key==="sourceDate"&&x>v.from)errors[key]="Source must already apply on the start date.";
+  if(key==="remarks"&&x.length>180)errors[key]="Limit reviewer remarks to 180 characters.";
   if(key==="rate"&&(+x>100||(+x>0)!==(v.treatment==="taxable")))errors[key]="Check the rate against the selected treatment (0–100%).";
   if(key==="amount"&&+x<=0)errors[key]="Enter a positive amount.";
   if(key==="reference"&&v.statementIds!==undefined&&!/^[A-Za-z0-9:_-]{6,100}$/.test(x))errors[key]=field.help;
@@ -198,6 +200,7 @@ export function payload(action:string,v:Values){
  if(action==="runs")return {reference,statementIds:split(v.statementIds)};
  if(action==="statement"||action==="replace")return {reference,expectedRevision:+v.expectedRevision,...(action==="statement"?{action:v.action}:{})};
  if(action==="review"||action==="cancel")return {decision:action==="cancel"?"cancelled":v.decision,reason:v.reason};
+ if(action==="approveTax")return {remarks:v.remarks?.trim()||undefined,...(v.qaSelfTest==="yes"?{qaSelfTest:true}:{})};
  if(action==="credit")return {refundId:v.refundId};
  if(action==="issue")return {series:v.series};
  return {reference};
