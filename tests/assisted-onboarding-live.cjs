@@ -15,8 +15,8 @@ const admin = "/api/admin/business-operations/onboarding";
 const application = "/api/business-operations/application";
 const password = process.env.ROTIHAI_OPS_HTTP_TEST_PASSWORD;
 const screenshots = process.env.ROTIHAI_WEB_TEST_SCREENSHOTS;
-const evidenceBytes = Buffer.from("%PDF-1.4\nAssisted intake test only\n%%EOF");
-const evidence = { mediaType: "application/pdf", content: evidenceBytes.toString("base64") };
+const evidenceBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+const evidence = { mediaType: "image/png", content: evidenceBytes.toString("base64") };
 const referenceDigest = createHash("sha256").update(evidenceBytes).digest("hex");
 const address = { building: "1", street: "Fixture Street", area: "Fixture Area", city: "Mumbai", pincode: "400001" };
 const bank = { beneficiary: "Fixture Applicant", account: "1234567890", ifsc: "ABCD0123456" };
@@ -68,15 +68,15 @@ async function prepare(maker, viewer, browser, kind) {
   const operator = await contextFor(browser, rider ? 390 : 1280);
   await operator.addInitScript(value => localStorage.setItem("adminToken", value), maker);
   const page = await operator.newPage();
-  await page.goto(new URL("/admin/onboarding-drafts?view=" + (rider ? "riders" : "partners") + "&case=" + id, origin).href);
+  await page.goto(new URL("/admin/onboarding-drafts?view=" + (rider ? "riders" : "partners") + "&case=" + id + "&step=" + (rider ? 1 : 2), origin).href);
   const intake = page.getByRole("region", { name: "Assisted intake" });
   await intake.getByLabel("Application section").selectOption("legal_identity");
   await intake.getByLabel(/^legal name$/i).fill("Fixture Applicant");
-  await intake.locator('input[type="file"]').setInputFiles({ name: "synthetic-intake.pdf", mimeType: "application/pdf", buffer: evidenceBytes });
+  await intake.locator('input[type="file"]').setInputFiles({ name: "synthetic-intake.png", mimeType: "image/png", buffer: evidenceBytes });
   await capture(page, kind + "-admin-intake", intake);
   await intake.getByRole("checkbox", { name: /applicant authorized/ }).check();
-  await intake.getByRole("button", { name: "Save section" }).click();
-  await intake.getByText(/document is quarantined/).waitFor();
+
+  await intake.getByText(/Awaiting scan clearance/).waitFor();
   const identity = (await call(maker, "GET", base + "/readiness", 200)).steps.find(step => step.requirement === "legal_identity");
   assert.equal(identity.evidenceState, "quarantined");
   await call(maker, "PUT", base + "/assisted/steps/legal_identity", 409, legal);
@@ -127,7 +127,12 @@ async function finish(maker, reviewer, checker, browser, db, item, other) {
   const { kind, rider, id, base, token, otp } = item;
   const context = await contextFor(browser, 390);
   const page = await context.newPage();
-  await page.goto(new URL("/business-application#" + token, origin).href);
+  const link = new URL("/business-application#" + token, origin).href;
+  if (rider) {
+    await page.goto(new URL("/business-application?intent=invite", origin).href);
+    await page.getByPlaceholder(/paste link or code/i).fill(link);
+    await page.getByRole("button",{name:"Open application",exact:true}).click();
+  } else await page.goto(link);
   await page.getByRole("heading", { name: "Verify your mobile number" }).waitFor();
   await capture(page, kind + "-applicant-otp");
   const send = page.waitForResponse(response => response.url().includes("/assisted/otp/send") && response.ok());
@@ -159,10 +164,29 @@ async function finish(maker, reviewer, checker, browser, db, item, other) {
   await call(reviewer, "POST", base + "/actions", 200, { action: "start_review", revision: submitted.revision, operationId: randomUUID() });
   for (const step of submitted.steps.filter(item => item.status === "submitted")) {
     if (step.evidenceId) await call(reviewer, "POST", base + "/evidence/" + step.evidenceId + "/decision", 200, { state: "clean", scanReferenceDigest: referenceDigest });
-    await call(reviewer, "POST", base + "/review", 200, { requirement: step.requirement, revision: step.revision,
-      outcome: "verified", referenceDigest, provenance: step.requirement === "bank_beneficiary" ? "bank_statement" :
+    const ref = step.evidenceId ? referenceDigest :
+      (await call(maker,"GET",base + "/steps/" + step.requirement,200)).submissionDigest;
+    const body = { requirement: step.requirement, revision: step.revision,
+      outcome: "verified", automatic:true, referenceDigest:ref, provenance: step.requirement === "bank_beneficiary" ? "bank_statement" :
         official.has(step.requirement) ? "official_record" : "operational_review",
-      ...(step.requirement === "bank_beneficiary" ? { bankMatch: bank } : {}) });
+      ...(step.requirement === "bank_beneficiary" ? { bankMatch: bank } : {}) };
+    await call(maker,"POST",base+"/review",409,{...body,referenceDigest:"0".repeat(64)});
+    if (step.requirement==="legal_identity") {
+      const adminContext = await contextFor(browser, rider ? 390 : 1280);
+      await adminContext.addInitScript(value=>localStorage.setItem("adminToken",value),maker);
+      const review = await adminContext.newPage();
+      await review.goto(new URL("/admin/onboarding-drafts?view="+(rider?"riders":"partners")+"&case="+id+"&step="+(rider?1:2),origin).href);
+      await review.getByRole("button",{name:/Legal Identity Submitted/i}).click();
+      await review.getByRole("button",{name:"Preview document"}).click();
+      await review.getByText(/Document fingerprint ready/).waitFor();
+      await review.getByRole("button",{name:"Close preview"}).click();
+      const result=review.waitForResponse(r=>r.url().endsWith("/review"));
+      await review.getByRole("button",{name:"Verify",exact:true}).click();
+      assert.equal((await result).status(),200);
+      await adminContext.close();
+    } else await call(maker,"POST",base+"/review",200,body);
+    const stored=await db.query("SELECT reference_digest FROM business_onboarding_reviews WHERE case_id=$1 AND requirement=$2 AND revision=$3",[id,step.requirement,step.revision]);
+    assert.equal(stored.rows[0].reference_digest,ref);
   }
   const makerView = await call(maker, "GET", base + "/readiness", 200);
   assert.equal(makerView.approvalJourney.canApprove, false);
@@ -170,8 +194,26 @@ async function finish(maker, reviewer, checker, browser, db, item, other) {
   await call(maker, "POST", base + "/activation", 409, { action: "approve", referenceDigest });
   await call(checker, "POST", base + "/activation", 409, { action: "activate", referenceDigest });
   assert.equal((await call(checker, "GET", base + "/readiness", 200)).approvalJourney.canApprove, true);
-  await call(checker, "POST", base + "/activation", 200, { action: "approve", referenceDigest });
-  await call(checker, "POST", base + "/activation", 200, { action: "activate", referenceDigest });
+  const approvedRef=makerView.decisionFingerprint;
+  assert.match(approvedRef,/^[a-f0-9]{64}$/);
+  await call(checker,"POST",base+"/activation",409,{action:"approve",automatic:true,referenceDigest:"0".repeat(64)});
+  const decisionContext = await contextFor(browser, rider ? 390 : 1280);
+  await decisionContext.addInitScript(value=>localStorage.setItem("adminToken",value),checker);
+  const decisionPage = await decisionContext.newPage();
+  await decisionPage.goto(new URL("/admin/onboarding-drafts?view="+(rider?"riders":"partners")+"&case="+id+"&step="+(rider?8:9),origin).href);
+  await decisionPage.getByRole("button",{name:"Approve application",exact:true}).click();
+  const dialog=decisionPage.getByRole("dialog");
+  await dialog.getByText(/linked to this decision automatically/).waitFor();
+  assert.equal(await dialog.locator('input[type="file"]').count(),0);
+  const approval=decisionPage.waitForResponse(r=>r.url().endsWith("/activation"));
+  await dialog.getByRole("button",{name:"Confirm decision"}).click();
+  const approvalResponse=await approval;
+  assert.equal(approvalResponse.status(),200);
+  assert.equal((await approvalResponse.json()).reference,approvedRef);
+  await decisionContext.close();
+  await call(checker,"POST",base+"/activation",409,{action:"activate",automatic:true,referenceDigest:approvedRef});
+  const activeRef=(await call(checker,"GET",base+"/readiness",200)).decisionFingerprint;
+  await call(checker,"POST",base+"/activation",200,{action:"activate",automatic:true,referenceDigest:activeRef});
   const saved = (await db.query(`SELECT c.approved_by,c.approval_state,s.submitted_by,d.content_digest,d.sealed_data,
     a.agreement_id,a.identity_revision FROM business_onboarding_cases c
     JOIN business_onboarding_submissions s ON s.case_id=c.id AND s.requirement='legal_identity'

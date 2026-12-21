@@ -15,7 +15,7 @@ type Step = {
   requirement: string; status: string; revision: number | null;
   evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
 };
-type Readiness = { qaOtpUntil?: number; needsTestPhone?: boolean; guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
+type Readiness = { decisionFingerprint?: string; qaOtpUntil?: number; needsTestPhone?: boolean; guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
   assistedIntake?: { active: boolean; canEdit: boolean };
   revision?: number; approvalJourney?: ApprovalJourneyData;
   agreement?: {terms:string; version: number; content_digest: string}; acceptedAt?: string | null;
@@ -81,6 +81,8 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const [decision, setDecision] = useState("verified");
   const [provenance, setProvenance] = useState("official_record");
   const [digest, setDigest] = useState("");
+  const [reviewRef,setReviewRef] = useState<{key:string; hash:string; url?:string}>();
+  const [rendered,setRendered] = useState<string>();
   const [hashing, setHashing] = useState(false);
   const [bank, setBank] = useState({ beneficiary: "", account: "", ifsc: "" });
   const [token, setToken] = useState("");
@@ -117,13 +119,18 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     },
   });
   const selectedStep = view.data?.steps.find(step => step.requirement === selected);
+  const referenceKey = JSON.stringify([id,selected,selectedStep?.revision,selectedStep?.evidenceId,selectedStep?.evidenceState]);
+  const automatic = allowed("read_evidence") && (selectedStep?.evidenceState === "clean" || !selectedStep?.evidenceId);
+  const readyHash = reviewRef?.key === referenceKey && (!selectedStep?.evidenceId || (rendered && rendered===reviewRef.url)) ? reviewRef.hash : undefined;
   const validDigest = /^[0-9a-f]{64}$/.test(digest);
   const evidenceExtension = evidenceExtensions[selectedStep?.evidenceMedia ?? ""];
   const completed = view.data?.steps.filter(step => step.status === "verified").length ?? 0;
 
-  const evidence = async (showPreview = false, step = selectedStep) => {
+  const evidence = async (showPreview = false, step = selectedStep, bind = false) => {
     if (!step?.evidenceId) return;
-    const requestedView = sectionView.current;
+    const requestedView = showPreview ? ++sectionView.current : sectionView.current;
+    if (showPreview) { setReviewRef(undefined); setRendered(undefined); setPreview(undefined); setMessage(""); }
+    if (bind) setHashing(true);
     try {
       const response = await fetch(getApiUrl(route + "/evidence/" + step.evidenceId + (showPreview ? "?preview=1" : "")), {
         cache: "no-store", headers: { Authorization: "Bearer " + localStorage.getItem("adminToken") },
@@ -132,8 +139,11 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       const blob = await response.blob();
       if (requestedView !== sectionView.current) return;
       if (showPreview && !["image/png", "image/jpeg","application/pdf"].includes(blob.type)) throw new Error("Choose a cleared PDF, JPG or PNG for preview.");
+      const hash = bind ? await crypto.subtle.digest("SHA-256",await blob.arrayBuffer()) : undefined;
+      if (requestedView !== sectionView.current) return;
       const url = URL.createObjectURL(blob);
-      if (showPreview) { requestAnimationFrame(()=>document.getElementById("approved-preview")?.scrollIntoView());setPdf(blob.type==="application/pdf");setPreview(url); return; }
+      if (hash) setReviewRef({key:referenceKey,url,hash:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")});
+      if (showPreview) { requestAnimationFrame(()=>document.getElementById("approved-preview")?.scrollIntoView({block:"center"}));setPdf(blob.type==="application/pdf");setPreview(url); return; }
       const download = document.createElement("a");
       download.href = url;
       download.download = step.requirement.replaceAll("_", "-") + "-r" + step.revision + "." +
@@ -142,7 +152,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       if (requestedView === sectionView.current) setMessage(error instanceof Error ? error.message : "Evidence unavailable.");
-    }
+    } finally { if (bind) setHashing(false); }
   };
 
   const unsaved = dirty || !!note.trim() || !!bank.account;
@@ -165,7 +175,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   if (view.isError) return <p role="alert">Readiness is unavailable. <button onClick={()=>void view.refetch()}>Retry</button></p>;
   const passport = view.data;
   const approvalJourney = <OnboardingApprovalJourney
-    journey={passport.approvalJourney} state={passport.state} approvalState={passport.approvalState} revision={passport.revision}
+    fingerprint={passport.decisionFingerprint} journey={passport.approvalJourney} state={passport.state} approvalState={passport.approvalState} revision={passport.revision}
     qa={passport.localQa} canSuspend={allowed("approve") && ["active", "approved"].includes(passport.approvalState)}
     canManageAccess={canManageAccess} pending={command.isPending} submit={command.mutateAsync} />;
   if (passport.localQa) {
@@ -197,7 +207,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     if(!saved && index===position && !exit && !selected && !documentKey) return;
     if(!saved && (saving || hashing || command.isPending || (unsaved && !confirm("Discard unsaved changes?")))) return;
     sectionView.current++;
-    setDirty(false);setSelected("");setNote("");setDigest("");setSnapshot(undefined);setPreview(undefined);setMessage("");
+    setDirty(false);setSelected("");setNote("");setDigest("");setReviewRef(undefined);setSnapshot(undefined);setPreview(undefined);setMessage("");
     setBank({beneficiary:"",account:"",ifsc:""});
     if(documentKey){setFormVisit(v=>v+1);params.set("document",documentKey);setShowDocuments(false);}else params.delete("document");
     params.delete("invite");params.set("step",String(index+1));
@@ -212,13 +222,16 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const bankMatch = selected === "bank_beneficiary" && decision === "verified";
   const exceptions = passport.steps.filter(step => ["mismatch","rejected","correction_required"].includes(step.status)).length;
   const reviewOpen = passport.state === "under_review" && passport.approvalState === "pending";
+  const autoReview = automatic && decision === "verified";
+  const reference = autoReview ? readyHash : digest;
   const reviewBlocker = viewedRevision!==undefined && viewedRevision!==selectedStep?.revision ? "Open the latest submission before reviewing." : command.isPending || hashing ? "Wait for the current action to finish."
     : decision === "verified" && protectedProof.has(selected) && selectedStep?.evidenceState !== "clean"
       ? "Clear the supporting evidence before marking this step Verified."
-    : !validDigest ? "Choose the reference file you reviewed, or enter its SHA-256 fingerprint."
+    : autoReview && !readyHash ? selectedStep?.evidenceId ? "Preview the latest document before verifying." : "Review the latest details before verifying."
+    : !autoReview && !validDigest ? "Choose the reference file you reviewed."
     : bankMatch && (!bank.beneficiary.trim() || !/^\d{6,24}$/.test(bank.account) || !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bank.ifsc.trim().toUpperCase()))
       ? "Enter the account holder name, account number and IFSC from the bank record."
-    : supportsReviewNotes && !note.trim() ? "Write a short note about what you checked and what you found."
+    : supportsReviewNotes && !autoReview && !note.trim() ? "Write a short note about what you checked and what you found."
     : "";
   const inviteStage = ["draft", "needs_correction"].includes(passport.state);
   const applicant = passport.steps.some(s=>s.requirement==="business_profile") ? "Partner" : "Rider";
@@ -261,10 +274,13 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const nextPending = visible.find(step => step.status === "submitted" && step.requirement !== selected);
   async function readSubmittedDetails(revision?: number) {
     const requestedView = ++sectionView.current;
-    setViewedRevision(0);setSnapshot(undefined);
+    setViewedRevision(0);setSnapshot(undefined);setReviewRef(undefined);setPreview(undefined);
     try {
-      const response = await api.get<{ revision:number; data: Record<string, unknown> }>(route + "/steps/" + selected + (revision ? "?revision="+revision : ""));
-      if (requestedView === sectionView.current) {setViewedRevision(response.data.revision); setSnapshot(response.data.data);}
+      const response = await api.get<{ revision:number; submissionDigest?: string; data: Record<string, unknown> }>(route + "/steps/" + selected + (revision ? "?revision="+revision : ""));
+      if (requestedView === sectionView.current) {setViewedRevision(response.data.revision); setSnapshot(response.data.data);
+        if (!selectedStep?.evidenceId && response.data.revision===selectedStep?.revision && response.data.submissionDigest)
+          setReviewRef({key:referenceKey, hash:response.data.submissionDigest});
+      }
     } catch (error) {
       if (requestedView === sectionView.current) setMessage(hybridPolicyError(error, "Submitted details are unavailable."));
     }
@@ -273,9 +289,9 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     if (hashing || command.isPending || selected === step.requirement) return;
     if (note.trim() && !window.confirm("Leave this section and discard the unsaved review note?")) return;
     sectionView.current += 1;
-    setViewedRevision(undefined);setSelected(step.requirement); setSnapshot(undefined); setPreview(undefined); setDigest(""); setMessage(""); setNote("");
+    setViewedRevision(undefined);setSelected(step.requirement); setSnapshot(undefined); setPreview(undefined); setReviewRef(undefined); setDigest(""); setMessage(""); setNote("");
     setDecision("verified");
-    setProvenance(step.requirement === "bank_beneficiary" ? "bank_statement" : "official_record");
+    setProvenance(step.requirement === "bank_beneficiary" ? "bank_statement" : ["legal_identity","fssai_standing","age_eligibility","driving_licence","vehicle_registration","vehicle_insurance"].includes(step.requirement) ? "official_record" : "operational_review");
     setBank({ beneficiary: "", account: "", ifsc: "" });
     requestAnimationFrame(() => document.getElementById("readiness-section")?.focus());
   }
@@ -415,6 +431,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     {selectedStep && !selectedStep.revision && <p className="text-sm text-muted-foreground">
       {selectedStep.status === "verified" ? "This section is already verified." : "This section has no submitted details to review."}
     </p>}
+    {preview && <div id="approved-preview" className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button>{pdf?<Suspense fallback={<p>Loading PDF…</p>}><ClearedPdf key={preview} url={preview} onReady={setRendered}/></Suspense>:<img onLoad={()=>setRendered(preview)} onError={()=>setMessage("Preview unavailable. Please retry.")} className="max-h-[65vh] rounded border object-contain" src={preview} alt="Cleared onboarding evidence" />}</div>}
     {writable && selectedStep?.revision && <div className="space-y-3 rounded-md border p-3">
       <h3 className="font-medium capitalize">{label(selectedStep.requirement)} · revision {selectedStep.revision}</h3>
       <p className="text-sm text-muted-foreground">{selectedStep.evidenceState ? "Evidence " + label(selectedStep.evidenceState) : "No document attached"}{evidenceExtension && " · " + evidenceExtension.toUpperCase()}
@@ -424,7 +441,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         {selectedStep.evidenceId && (selectedStep.evidenceState === "clean" && allowed("read_evidence") || selectedStep.evidenceState === "quarantined" && allowed("scan")) &&
           <Button variant="outline" size="sm" onClick={() => void evidence()}>Download uploaded document</Button>}
         {allowed("read_evidence") && selectedStep.evidenceState === "clean" && ["image/png","image/jpeg","application/pdf"].includes(selectedStep.evidenceMedia ?? "") &&
-          <Button variant="outline" size="sm" onClick={() => void evidence(true)}>Preview cleared document</Button>}
+          <Button variant="outline" size="sm" disabled={hashing} onClick={() => void evidence(true,selectedStep,true)}>{hashing?"Opening…":"Preview document"}</Button>}
       </div>
       {allowed("read_evidence") && selectedStep.revision>1 && <label className="block text-sm">View previous submission <select className={field} value={snapshot?viewedRevision:""} onChange={e=>{if(e.target.value)void readSubmittedDetails(Number(e.target.value));}}><option value="">Choose revision</option>{Array.from({length:selectedStep.revision},(_,i)=><option key={i} value={i+1}>Revision {i+1}</option>)}</select></label>}
       {snapshot && <p role="status">Showing revision {viewedRevision} of {selectedStep.revision}</p>}
@@ -435,7 +452,10 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         <h4 className="font-medium">Recorded review note</h4>
         <p className="whitespace-pre-wrap break-words">{passport.reviewNotes[selected]}</p>
       </div>}
-      {canReference && referencePicker}
+      {canReference && (selectedStep.evidenceState==="quarantined" || (reviewOpen && selectedStep.status==="submitted" && !autoReview)) && referencePicker}
+      {automatic && readyHash && <p className="rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-900" role="status">
+        {selectedStep.evidenceId ? "Document fingerprint ready" : "Submission fingerprint ready"} · Revision {selectedStep.revision}
+      </p>}
       {selectedStep.evidenceState === "quarantined" && <div className="space-y-2 rounded-lg border p-3">
         <p className="text-sm">This upload is quarantined. Download it for authorized scanning, then use the scan report to record its fingerprint and the scan result.</p>
         {allowed("scan") && ["clean", "rejected"].map(state => <Button variant="outline" disabled={command.isPending || hashing || !validDigest}
@@ -453,7 +473,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
           <option value="signed_record">Signed record</option><option value="operational_review">Operational review</option>
         </select></label>
         {bankMatch && Object.entries(bank).map(([key, value]) => <label className="grid gap-1 text-sm" key={key}>Confirmed {key}
-          <input className={field} type={key === "account" ? "password" : "text"} autoComplete="off" value={value}
+          <input className={field} type={key === "account" ? "password" : "text"} autoComplete={key==="account"?"new-password":"off"} value={value}
             onChange={e => setBank(prev => ({ ...prev, [key]: e.target.value }))} />
         </label>)}
         {supportsReviewNotes && snapshot && viewedRevision===selectedStep.revision && <label className="grid gap-1 text-sm sm:col-span-2">Comment on a field
@@ -462,7 +482,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
             {Object.keys(snapshot).map(key=><option key={key} value={key}>{label(key)}</option>)}
           </select>
         </label>}
-        {supportsReviewNotes && <label className="grid min-w-0 gap-1 text-sm sm:col-span-2">Internal review note
+        {supportsReviewNotes && <label className="grid min-w-0 gap-1 text-sm sm:col-span-2">Internal review note{autoReview?" (optional)":""}
           <textarea className={field + " w-full min-w-0"} rows={3} maxLength={1000} value={note}
             placeholder="What did you check, and what did you find?"
             onChange={event => setNote(event.target.value)} />
@@ -471,13 +491,12 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
         {!supportsReviewNotes && <p className="text-sm text-muted-foreground sm:col-span-2">Notes become available after this pilot loads the updated backend.</p>}
         {reviewBlocker && <p className="text-sm text-muted-foreground sm:col-span-2" role="status">{reviewBlocker}</p>}
         <Button disabled={Boolean(reviewBlocker)} onClick={() => command.mutate({ suffix: "/review", body: {
-          requirement: selected, revision: selectedStep.revision, outcome: decision, provenance, referenceDigest: digest,
-          ...(supportsReviewNotes ? { note: note.trim() } : {}),
+          requirement: selected, revision: selectedStep.revision, outcome: decision, provenance, referenceDigest: reference, ...(autoReview ? {automatic:true} : {}),
+          ...(supportsReviewNotes && note.trim() ? { note: note.trim() } : {}),
           ...(bankMatch ? { bankMatch: { ...bank, ifsc: bank.ifsc.trim().toUpperCase() } } : {}),
-        } })}>Record review</Button>
+        } })}>{autoReview && readyHash ? "Verify" : "Record review"}</Button>
       </div>}
     </div>}
-    {preview && <div id="approved-preview" className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button>{pdf?<Suspense fallback={<p>Loading PDF…</p>}><ClearedPdf key={preview} url={preview}/></Suspense>:<img className="max-h-80 rounded border object-contain" src={preview} alt="Cleared onboarding evidence" />}</div>}
     {command.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(command.error, "Could not record this action.")}</p>}
     {retention && allowed("retention") && passport.state === "rejected" && <details className="rounded-md border p-3">
       <summary className="cursor-pointer font-medium">Retention actions</summary>

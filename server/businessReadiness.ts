@@ -47,6 +47,7 @@ const reviewSchema = z.object({
   outcome: z.enum(["verified", "correction_required", "mismatch", "rejected"]),
   provenance: z.enum(["official_record", "bank_statement", "signed_record", "operational_review"]),
   referenceDigest: checksum,
+  automatic: z.literal(true).optional(),
   note: z.string().trim().min(1).max(1000).optional(),
   bankMatch: z.object({ account: z.string().regex(/^\d{6,24}$/), ifsc: ifscCode,
     beneficiary: z.string().trim().min(1).max(160) }).strict().optional(),
@@ -248,6 +249,19 @@ async function pickupArea(tx: Tx, pincode: string) {
     WHERE is_active AND EXISTS (SELECT 1 FROM unnest(pincodes) pincode WHERE btrim(pincode)=${pincode})
     LIMIT 1 FOR SHARE`);
   return Boolean(result.rows.length);
+}
+
+// Bind a decision to the exact submitted revisions, document bytes, reviews and accepted terms.
+// Only the combined fingerprint leaves this query. No decrypted fields or R2 reads are needed.
+async function decisionFingerprint(tx: Tx, record: Case, readiness: Readiness) {
+  const { rows } = await tx.execute(sql`SELECT DISTINCT ON (s.requirement)
+    s.requirement, s.revision, d.id, d.content_digest, d.state, r.outcome, r.reviewer_id, r.reference_digest
+    FROM public.business_onboarding_submissions s
+    LEFT JOIN public.business_onboarding_evidence d USING(case_id,requirement,revision)
+    LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
+    WHERE s.case_id=${record.id} ORDER BY s.requirement, s.revision DESC`);
+  return digest(JSON.stringify(["onboarding-v1",record.id,record.revision,record.approval_state,
+    readiness.agreement?.content_digest,readiness.acceptedAt,rows]));
 }
 
 export async function passport(tx: Tx, record: Case) {
@@ -556,6 +570,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         WHERE e.case_id=${record.id} AND e.action IN ('application_approved','application_active','application_suspended')
         ORDER BY e.id DESC LIMIT 25`)).rows;
       return { state: record.state, revision: record.revision, approvalState: record.approval_state, ...readiness,
+        decisionFingerprint: readiness.ready ? await decisionFingerprint(tx, record, readiness) : undefined,
         guide: guide(Boolean(record.rider_id),readiness.steps,record.state,record.approval_state),
         ...(hasIntake && record.chef_id && intakeAccess && req.admin?.role === "super_admin" && !req.admin.managed && qaOtpAvailable()
           ? { qaOtpUntil: qaOtpExpiry(record.id), needsTestPhone: !await contactPhone(tx, record) } : {}),
@@ -1014,7 +1029,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         if (typeof data[key] === "string") data[key] = "••••" + data[key].slice(-4);
       }
       await logEvent(tx, id, "step_read", actor, requirement + ":" + source.revision);
-      return { data, revision: source.revision };
+      return { data, revision: source.revision, submissionDigest: digest(JSON.stringify(source.sealed_data)) };
     });
     return res.json(result);
   }));
@@ -1132,6 +1147,16 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const step = steps.find(row => row.requirement === input.requirement);
       if (record.state !== "under_review" || record.approval_state !== "pending" ||
           !step || step.revision !== input.revision) throw new OnboardingError(409, "Review the current submitted version.");
+      if (input.automatic) {
+        await permit(tx, actor, "read_evidence");
+        const source = (await tx.execute(sql`SELECT s.sealed_data, d.content_digest, d.state
+          FROM public.business_onboarding_submissions s
+          LEFT JOIN public.business_onboarding_evidence d USING(case_id,requirement,revision)
+          WHERE s.case_id=${id} AND s.requirement=${input.requirement} AND s.revision=${input.revision}`)).rows[0];
+        if (!source || (step.evidenceId ? source.state !== "clean" || input.referenceDigest !== source.content_digest
+          : input.referenceDigest !== digest(JSON.stringify(source.sealed_data))))
+          throw new OnboardingError(409, "The reference changed. Preview the latest submission again.");
+      }
       if(input.outcome!=="verified" && !input.note?.trim())throw new OnboardingError(400,"Include a reason for the correction or rejection.");
       if (input.outcome === "verified" && protectedProof.has(input.requirement) && step.evidenceState !== "clean") {
         throw new OnboardingError(409, "Evidence must clear quarantine before verification.");
@@ -1179,7 +1204,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
   app.post(admin + "/:id/activation", manager, endpoint(async (req, res) => {
     const id = parse(uuid, req.params.id);
     const input = parse(z.object({
-      action: z.enum(["approve", "activate", "suspend"]), referenceDigest: checksum,
+      action: z.enum(["approve", "activate", "suspend"]), referenceDigest: checksum, automatic: z.literal(true).optional(),
     }).strict(), req.body);
     const actor = req.admin!.adminId;
     const record = await db.transaction(async tx => {
@@ -1187,7 +1212,10 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const current = await getCase(tx, id, true);
       if (await localQaState(tx, id)) throw new OnboardingError(409, "This case can complete local QA only. Operational activation is prohibited.");
       await lockAgreementSchedule(tx, current.chef_id ? "partner" : "rider", true);
-      const { steps, ready, assisted } = await passport(tx, current);
+      const readiness = await passport(tx, current);
+      const { steps, ready, assisted } = readiness;
+      if (input.automatic && (input.action === "suspend" || input.referenceDigest !== await decisionFingerprint(tx, current, readiness)))
+        throw new OnboardingError(409, "The application changed. Refresh and review the latest version.");
       if (input.action === "approve" && (current.state !== "under_review" || current.approval_state !== "pending" ||
           !ready || steps.some(step => step.reviewer === actor) || (assisted && (await assistedPreparers(tx, id)).includes(actor)))) {
         throw new OnboardingError(409, "A different authorized Admin must independently approve a fully verified application.");
