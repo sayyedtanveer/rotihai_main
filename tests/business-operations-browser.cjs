@@ -2,7 +2,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs");
 const http=require("node:http");
 const path=require("node:path");
-const {chromium}=require("../../rotihai-user/node_modules/@playwright/test");
+const {chromium}=require(process.env.ROTIHAI_OPS_PLAYWRIGHT_MODULE||"../../rotihai-user/node_modules/@playwright/test");
 
 const root=path.resolve(process.env.ROTIHAI_WEB_TEST_BUILD||"");
 assert.ok(process.env.ROTIHAI_WEB_TEST_BUILD&&fs.existsSync(path.join(root,"index.html")),"Supply the isolated web build.");
@@ -51,6 +51,7 @@ const server=http.createServer((req,res)=>{
       }
       const operations="/api/admin/business-operations";
       if(name===operations+"/status")return route.fulfill({json:{queue:ready,readiness:ready,draftWrites:ready,reviewWrites:ready,financeWrites:ready,invoiceIssue:false}});
+      if(name==="/api/admin/business-finance/settlements")return route.fulfill({json:{rows:[]}});
       if(name==="/api/admin/business-finance/invoices")return route.fulfill({json:{rows:[]}});
       if(name==="/api/admin/business-finance/payout-runs"){
         if(request.method()==="POST"){
@@ -76,8 +77,11 @@ const server=http.createServer((req,res)=>{
       if(name===operations+"/onboarding/"+caseId)return route.fulfill({json:{case:{id:caseId,state:"draft",revision:1,requirements:["agreement"]},history:[],availableActions:["submit"]}});
       if(name.endsWith("/readiness"))return route.fulfill({json:{state:"draft",approvalState:"pending",ready:false,steps:[],
         agreement:{version:4},acceptedAt:null,timeline:[]}});
-      return route.fulfill({json:{}});
+      if(name.includes("/drafts/"))return route.fulfill({json:{revision:0}});
+      return route.fulfill({status:404,json:{}});
     });
+    const financeOnly=process.argv.includes("--finance-only");
+    if(!financeOnly){
     await page.goto(origin+"/admin/onboarding-drafts");
     await page.getByRole("heading",{name:"Overview",exact:true}).waitFor();
     await page.getByText(/Apply the reviewed Business Operations schema/).waitFor();
@@ -105,21 +109,26 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual([...seen].filter(value=>value.startsWith("readiness")).sort(),["readiness:partner","readiness:rider"]);
     assert.ok(seen.has("pending:rider")&&seen.has("compliance:null"));
     assert.equal(attempts,1);
+    }else ready=true;
+    page.on("pageerror",e=>console.log(e.stack));
     await page.goto(origin+"/admin/business-finance?view=commission");
     const finance=page.getByRole("navigation",{name:"Finance",exact:true});
     await page.getByRole("heading",{name:"Partner Commission Invoices",exact:true}).waitFor();
-    await page.getByText("Issue document",{exact:true}).first().click();
+    page.setDefaultTimeout(7000);
+    await page.locator("summary").filter({hasText:"Issue document"}).click().catch(async err=>{console.log((await page.locator("body").innerText()).slice(-850));throw err});
     await page.getByText("Invoice issuance is disabled.",{exact:true}).waitFor();
-    assert.equal(await page.getByRole("button",{name:"Issue document",exact:true}).isEnabled(),false);
+    assert.equal(await page.getByRole("button",{name:"Preview",exact:true}).isEnabled(),false);
     await finance.getByRole("link",{name:"Payout Runs",exact:true}).click();
     await page.getByRole("heading",{name:"Payout Runs",exact:true}).waitFor();
-    await page.getByText("Create payout run",{exact:true}).first().click();
+    await page.locator("summary").filter({hasText:"Create payout run"}).click();
     await page.getByLabel("Run reference").fill("fixture-run-001");
     await page.getByLabel("Statement IDs").fill(caseId);
+    await page.getByRole("button",{name:"Preview",exact:true}).click();
     await page.getByRole("button",{name:"Create payout run",exact:true}).click();
-    await page.getByRole("cell",{name:"fixture-run-001",exact:true}).waitFor();
+    await page.getByRole("heading",{name:"fixture-run-001",exact:true}).waitFor();
     assert.equal(payoutAttempts,1);
     console.log("PASS Finance at 390px: disabled commission issuance and payout run form with API refresh.");
+    if(financeOnly)return;
     console.log("PASS Admin operations at 390px with intercepted API: missing schema, Operations navigation, counters and inactive Rider creation.");
     await page.addInitScript(() => {
       localStorage.setItem("partnerToken",btoa("{}")+"."+btoa(JSON.stringify({partnerId:"fixture-partner",chefId:"fixture-hotel"}))+".fixture");

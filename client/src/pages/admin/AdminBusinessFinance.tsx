@@ -1,8 +1,10 @@
 import { GstBillPreview, GstOfficialSources } from "@/components/admin/GstBillingWorkspace";
 import { routeCapability } from "@shared/adminCapabilities";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
-import { useState, type FormEvent } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { FinanceForm, operations, actions } from "@/components/admin/FinanceForm";
+import type { Values } from "@/lib/financeTemplates";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "wouter";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Button } from "@/components/ui/button";
@@ -25,9 +27,9 @@ const groups=[
   ]},
 ] as const;
 type Row=Record<string,unknown>;
-const columnLabels:Record<string,string>={total_paise:"Amount (INR)",payee_id:"Payee ID",actor_id:"Decision by",
+const columnLabels:Record<string,string>={supply_key:"Rule name",rate_bps:"GST",rateBps:"GST",valid_until:"End (exclusive)",valid_from:"Starts",id:"Record ID",total_paise:"Amount (INR)",payee_id:"Payee ID",actor_id:"Decision by",
   period_start:"Period start",period_end:"Period end",issuer_gstin:"Issuer GSTIN",order_id:"Order ID"};
-const label=(key:string)=>columnLabels[key]??key.replaceAll("_"," ").replace(/^./,value=>value.toUpperCase());
+const label=(key:string)=>columnLabels[key]??key.replace(/([a-z])([A-Z])/g,"$1 $2").replaceAll("_"," ").replace(/^./,value=>value.toUpperCase());
 const cell=(key:string,value:unknown)=>{
   if(value==null)return "—";
   if(key==="checkout" && typeof value==="object") {
@@ -36,92 +38,50 @@ const cell=(key:string,value:unknown)=>{
       checkout.pincodes?.length ? checkout.pincodes.length+" delivery PIN codes" : undefined,
       checkout.placeOfSupply ? "place of supply "+checkout.placeOfSupply : undefined].filter(Boolean).join(" · ");
   }
-  if(key==="rate_bps")return Number(value)/100+"%";
+  if(key==="rate_bps"||key==="rateBps")return Number(value)/100+"%";
   if(key==="inclusive")return String(value)==="true"?"Included":"Added";
+  if(key==="charge"||key==="category"||key==="jurisdiction"||key==="state"||key==="discountTreatment")return String(value).replaceAll("_"," ");
   if(key.endsWith("_paise"))return (Number(value)/100).toLocaleString("en-IN",{style:"currency",currency:"INR"});
   if(key.endsWith("_at") && typeof value==="string" && Number.isFinite(Date.parse(value))) {
     return new Date(value).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"});
   }
   return String(value);
 };
-type Operation={ label:string; route:string; fields:string; simple?: {key:string; label:string; list?:boolean; number?:boolean; choices?: readonly string[]}[]; };
-const issueDocument:Operation={label:"Issue document",route:"/invoices/:id/issue",fields:"Select the approved series for this draft.",
-  simple:[{key:"series",label:"Approved series"}]};
-const revisionField={key:"expectedRevision", label:"Current revision", number:true};
-const referenceField={key:"reference", label:"Decision reference"};
-const reviewStatement:Operation={
-  label:"Review or reconcile statement",route:"/settlements/:id/actions",fields:"Use the latest revision from the approval history.",
-  simple:[revisionField,{key:"action",label:"Decision",choices:["approve","hold","fail","reconcile_paid"]},referenceField],
+const purpose:Record<string,string>={
+ "gst-overview":"Check rule coverage, review effective dates and preview a customer bill.",
+ tax:"Choose a supply, attach its authority and submit it to another reviewer. Approved versions stay read-only.",
+ "bill-preview":"Compare a basket with approved pricing before taking an order.",
+ "official-updates":"Check official publications and review changes before amending a rule.",
+ customer:"Prepare a document from the saved order. A second operator issues the numbered invoice.",
+ commission:"Use Partner contracts to prepare separate commission invoices.",
+ notes:"Link a refund or additional charge to an existing customer invoice.",
+ "invoice-errors":"Check the original invoice, payment receipt and approved issuer series before retrying.",
+ "gst-errors":"Compare flagged rule dates and source changes with the official notification.",
+ partner:"Freeze eligible Partner balances, verify adjustments and reconcile confirmed payments.",
+ rider:"Review delivery earnings and adjustments for each Rider before payment.",
+ runs:"Group independently approved statements and review payment progress.",
+ reconciliation:"Compare the recorded liability with payment evidence. Correct the source before replacing a frozen statement.",
+ history:"Open a paid statement to inspect its original balance and approval history."
 };
-const replaceStatement:Operation={
-  label:"Replace a frozen statement",route:"/settlements/:id/supersede",fields:"Use the latest revision and an approved source adjustment reference.",
-  simple:[revisionField,referenceField],
-};
-const forms:Partial<Record<string,Operation[]>>={
-  tax:[
-    {label:"Prepare GST rule",route:"/tax-rules",fields:"Supply key, version, effective dates and approved supply/issuer facts"},
-    {label:"Record independent GST approval",route:"/tax-rules/:id/approve",fields:"Record the legal decision for this rule version.",
-      simple:[{key:"reference",label:"Legal approval reference"}]},
-  ],
-  customer:[
-    {label:"Prepare customer invoice",route:"/invoices",fields:"Saved order ID, supply date, place of supply, jurisdiction and classification keys"},
-    issueDocument,
-  ],
-  commission:[{label:"Prepare commission invoice",route:"/invoices/commercial-adjustment",fields:"Order, approved commission rule, partner GST record and contract evidence"},issueDocument],
-  notes:[
-    {label:"Prepare credit note",route:"/invoices/:id/credit-note",fields:"Link the issued invoice to the recorded refund.",
-      simple:[{key:"refundId",label:"Confirmed refund ID"}]},
-    {label:"Prepare debit note",route:"/invoices/commercial-adjustment",fields:"Original invoice, approved adjustment rule and evidence"},
-    {...issueDocument,label:"Issue note"},
-  ],
-  partner:[{label:"Freeze Partner statement",route:"/settlements",fields:"Payee, period, and existing Partner liability references"},reviewStatement,replaceStatement],
-  rider:[{label:"Freeze Rider statement",route:"/settlements",fields:"Payee, period, and existing Rider liability references"},reviewStatement,replaceStatement],
-  runs:[{label:"Create payout run",route:"/payout-runs",fields:"Enter the IDs of independently approved statements, one per line.",
-      simple:[{key:"reference",label:"Run reference"},{key:"statementIds",label:"Statement IDs",list:true}]},
-    {label:"Approve payout run",route:"/payout-runs/:id/approve",fields:"Review the independently approved member statements.",
-      simple:[referenceField]},reviewStatement],
-};
-
-function CommandForm({operation,disabled,onSave}: {operation:Operation;disabled:boolean;onSave:()=>void}) {
-  const [identifier,setIdentifier]=useState(""),[body,setBody]=useState(""),[issue,setIssue]=useState("");
-  const [values,setValues]=useState<Record<string,string>>({});
-  const command=useMutation({mutationFn:async (input:{id:string;body:unknown})=>(
-    await api.post(base+operation.route.replace(":id",encodeURIComponent(input.id)),input.body)).data,
-    onSuccess:()=>{setBody("");setValues({});onSave();}});
-  function submit(event:FormEvent){
-    event.preventDefault();
-    try{
-      const input=operation.simple ? Object.fromEntries(operation.simple.map(field=>{
-        const value=values[field.key]?.trim()??"";
-        return [field.key,field.list ? value.split(/\s+/).filter(Boolean) : field.number ? Number(value) : value];
-      })) : JSON.parse(body);
-      if(input===null || typeof input!=="object" || Array.isArray(input)) throw Error();
-      setIssue("");command.mutate({id:identifier.trim(),body:input});
-    }catch{setIssue("Enter the reviewed Finance request as a JSON object.");}
-  }
-  return <details className="rounded-lg border bg-card p-4"><summary className="cursor-pointer font-medium">{operation.label}</summary>
-    <form className="mt-3 grid gap-3" onSubmit={submit}>
-      <p className="text-sm text-muted-foreground">{operation.fields}</p>
-      {operation.route.includes(":id")&&<label className="grid gap-1 text-sm">Record ID<input required value={identifier}
-        className="rounded-md border bg-background p-2" onChange={event=>setIdentifier(event.target.value)} /></label>}
-      {operation.simple ? operation.simple.map(field=><label key={field.key} className="grid gap-1 text-sm">{field.label}
-        {field.list ? <textarea required rows={4} value={values[field.key]??""} className="rounded-md border bg-background p-2"
-          onChange={event=>setValues({...values,[field.key]:event.target.value})} /> :
-          field.choices ? <select required value={values[field.key]??""} className="rounded-md border bg-background p-2"
-            onChange={event=>setValues({...values,[field.key]:event.target.value})}>
-            <option value="">Select a decision</option>{field.choices.map(choice=><option key={choice} value={choice}>{label(choice)}</option>)}
-          </select> : <input required type={field.number?"number":"text"} min={field.number?1:undefined}
-            value={values[field.key]??""} className="rounded-md border bg-background p-2"
-            onChange={event=>setValues({...values,[field.key]:event.target.value})} />}
-      </label>) : <label className="grid gap-1 text-sm">Reviewed request<textarea required value={body} rows={5}
-        className="rounded-md border bg-background p-2 font-mono" onChange={event=>setBody(event.target.value)} /></label>}
-      <Button className="justify-self-start" disabled={disabled||command.isPending}>{operation.label}</Button>
-      {(issue||command.isError)&&<p role="alert" className="text-sm text-destructive">{issue||command.error?.message}</p>}
-      {command.isSuccess&&<p role="status" className="text-sm">Recorded {String(command.data?.number??command.data?.id??command.data?.state??"")}</p>}
-    </form>
-  </details>;
+function status(row:Row){
+ if(row.supply_key){
+  const decision=(row.reviews as Row[]|undefined)?.at(-1)?.decision;
+  if(!row.approved_at)return ({reviewing:"Under review",cancelled:"Withdrawn",rejected:"Rejected"} as Values)[String(decision)]||"Submitted for review";
+  const now=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(new Date());
+  return row.valid_until&&String(row.valid_until)<=now?"Expired":String(row.valid_from)>now?"Published · scheduled":"Active";
+ }
+ return row.state?String(row.state).replaceAll("_"," "):row.order_id?row.issued_at?"Issued":"Prepared":"Needs review";
 }
-
+function amend(row:Row):Values{
+ const f=row.facts as any,d=f.documentation||{},c=f.checkout||{};
+ const raw={...f,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
+ return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
+}
+function factsView(row:Row){
+ return <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row).filter(([,v])=>v!=null).map(([k,v])=>
+  <div className="min-w-0 break-words rounded-lg bg-muted/50 p-2" key={k}><dt className="text-xs font-semibold text-muted-foreground">{label(k)}</dt>
+  <dd>{typeof v==="object"?Array.isArray(v)?v.map((a,i)=><div key={i}>{typeof a==="object"?factsView(a):String(a)}</div>):factsView(v as Row):typeof v==="boolean"?v?"Yes":"No":cell(k,v)}</dd></div>)}</dl>
+}
 export default function AdminBusinessFinance(){
   const { data: session } = useVerifiedAdminSession();
   const requestedView=new URLSearchParams(useSearch()).get("view");
@@ -134,29 +94,32 @@ export default function AdminBusinessFinance(){
     await api.get<{rows:Row[]}>(base+"/"+endpoint)).data.rows});
   const detail=useQuery({queryKey:[base,"statement",selected],enabled:!!selected&&endpoint.startsWith("settlements"),
     queryFn:async()=> (await api.get<{statement:Row;history:Row[]}>(base+"/settlements/"+selected)).data});
-  const columns=table.data?.length?Object.keys(table.data[0]).filter(key=>key!=="id"):[];
-  async function download(id:string){
+  const [search,filter]=useState("");
+  const [start,begin]=useState<{section:string;action:string;values:Values;serial:number}>();
+  const can=(name:string)=>!!session&&(!session.managed||!!session.permissions?.includes(name));
+  const available=(actions[section]||[]).filter(key=>key==="statement"?can("finance.execute")||can("finance.approve"):can(routeCapability("POST",base+operations[key][1])||""));
+  async function download(id:string,evidence=false){
     try{
-      const file=await api.get<Blob>(base+"/invoices/"+id+"/pdf",{responseType:"blob"});
+      const file=await api.get<Blob>(base+(evidence?"/evidence/"+id:"/invoices/"+id+"/pdf"),{responseType:"blob"});
       const url=URL.createObjectURL(file.data);
-      const a=document.createElement("a");a.href=url;a.download="rotihai-invoice.pdf";a.click();
+      const a=document.createElement("a");a.href=url;a.download=evidence?"finance-evidence.pdf":"rotihai-invoice.pdf";a.click();
       window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-    }catch{setMessage("The issued PDF could not be downloaded.");}
+    }catch{setMessage("The requested PDF could not be downloaded.");}
   }
   return <AdminLayout><div className="mx-auto w-full max-w-screen-2xl space-y-5 p-4 sm:p-6">
     <header className="rounded-2xl border bg-gradient-to-br from-orange-100 to-card p-5 dark:from-orange-950 sm:p-7">
       <p className="mb-2 text-sm font-semibold text-orange-900 dark:text-orange-200">Finance</p>
-      <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
+      <h1 className="text-3xl font-bold tracking-tight">{title}</h1><p className="mt-2 max-w-3xl text-sm leading-6">{purpose[section]}</p>
     </header>
     <nav className="space-y-3" aria-label="Finance">
       {groups.map(group=><div key={group.label} className="space-y-2"><h2 className="text-sm font-medium">{group.label}</h2>
         <div className="flex flex-wrap gap-2">{group.views.map(([key,name])=><Link key={key} href={path+"?view="+key}
-          onClick={()=>{setSelected(undefined);setMessage("");}} aria-current={key===section?"page":undefined}
+          onClick={()=>{setSelected(undefined);setMessage("");begin(undefined);filter("");}} aria-current={key===section?"page":undefined}
           className={key===section?"rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground":"rounded-md border px-3 py-2 text-sm hover:bg-muted"}>{name}</Link>)}</div></div>)}
     </nav>
-    {!!forms[section]?.length&&readiness.data?.financeWrites!==true&&
-      <p className="rounded-lg border p-4 text-sm">Finance writes require the approved development or test configuration and a named permission.</p>}
-    {forms[section]?.some(operation=>operation.route.endsWith("/issue"))&&readiness.data?.financeWrites===true&&
+    {!!available.length&&readiness.data?.financeWrites!==true&&
+      <p className="rounded-lg border p-4 text-sm">Preparing and reviewing records is unavailable. Check Finance access in Admin settings.</p>}
+    {available.includes("issue")&&readiness.data?.financeWrites===true&&
       readiness.data.invoiceIssue!==true&&<p className="rounded-lg border p-4 text-sm">Invoice issuance is disabled.</p>}
     {section==="runs"&&<p className="text-sm text-muted-foreground">Runs group independently approved statements. Payment status comes from reconciliation in the existing payout paths.</p>}
     {section==="bill-preview"&&<GstBillPreview/>}
@@ -174,16 +137,43 @@ export default function AdminBusinessFinance(){
     {table.isError&&<div className="flex items-center gap-3 rounded-lg border p-4"><p role="alert">Finance records are unavailable. Check the required migration and permissions.</p>
       <Button variant="outline" onClick={()=>void table.refetch()}>Retry</Button></div>}
     {table.data?.length===0&&<div className="rounded-lg border bg-card p-4 text-sm"><p className="font-medium">There are no records in this view.</p>
-      <p className="mt-1 text-muted-foreground">{forms[section]?.length ? "Use the actions below when a reviewed source record is ready." : "Return here after a transaction produces a record or an exception."}</p></div>}
-    {!!table.data?.length&&<div className="max-w-full overflow-x-auto rounded-lg border bg-card" tabIndex={0} role="region" aria-label={title+" table"}><table className="min-w-full text-left text-sm">
-      <caption className="sr-only">{title}</caption>
-      <thead className="border-b"><tr>{columns.map(key=><th key={key} scope="col" className="whitespace-nowrap p-3">{label(key)}</th>)}<th scope="col" className="p-3">Action</th></tr></thead>
-      <tbody>{table.data.map((row,index)=><tr className="border-b last:border-0" key={String(row.id??row.source_key)+":"+index}>
-        {columns.map(key=><td className="p-3" key={key}>{cell(key,row[key])}</td>)}
-        <td className="p-3">{row.issued_at&&row.id!=null?<Button variant="outline" size="sm" onClick={()=>void download(String(row.id))}>PDF</Button>:
-          endpoint.startsWith("settlements")?<Button variant="outline" size="sm" onClick={()=>setSelected(String(row.id))}>Open</Button>:
-          row.id!=null?<code className="text-xs">{String(row.id)}</code>:"—"}</td>
-      </tr>)}</tbody></table></div>}
+      <p className="mt-1 text-muted-foreground">{available.length ? "Start with “"+operations[available[0]][0]+"” below." : "Return here after a transaction produces a record or an exception."}</p></div>}
+    {!specialized&&<section className="space-y-3" key={section}>
+     {available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
+     {available.map(action=><FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
+       seed={start?.action===action&&start.section===section?start.values:undefined}
+       disabled={!session||readiness.data?.financeWrites!==true||(action==="issue"&&readiness.data?.invoiceIssue!==true)}
+       execute={can("finance.execute")} approve={can("finance.approve")} onSave={()=>{void table.refetch();if(selected&&endpoint.startsWith("settlements"))void detail.refetch();}}/>)}
+     {!!actions[section]&&!available.length&&session&&<p className="text-sm">View only. Ask your Finance administrator for the role required to prepare or review records.</p>}
+     {!!table.data?.length&&<div className="flex flex-wrap items-center justify-between gap-2 pt-3"><h2 className="font-semibold">Recent records · {table.data.length}</h2>
+       <input className="rounded-lg border bg-background p-2 text-sm" aria-label="Search recent records" placeholder="Search by name, ID or status" value={search} onChange={e=>filter(e.target.value)}/></div>}
+     {table.data?.filter(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase())).map((row,i)=>{
+      const id=String(row.id||""),state=status(row),own=[row.prepared_by,row.created_by,row.maker_id].includes(session?.id);
+      const button=(key:string,title:string,values:Values={id})=>available.includes(key)&&<Button size="sm" variant="outline" onClick={()=>begin({section,action:key,values,serial:Date.now()})}>{title}</Button>;
+      return <article className="space-y-3 rounded-xl border bg-card p-4" key={id||i}>
+       <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="break-all font-semibold">{String(row.supply_key||row.invoice_number||row.run_reference||row.payee_id||row.order_id||row.code||row.source_key||title)}{row.version!=null?" · v"+row.version:""}</h3>
+        <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize">{state}</span></div>
+       <div className="flex flex-wrap gap-x-5 gap-y-2 break-all text-sm">{["issuer_name","rate_bps","valid_from","valid_until","kind","period_start","period_end","total_paise","statements","revision","code"].filter(k=>row[k]!=null).map(k=><span key={k}><span className="text-muted-foreground">{label(k)} </span>{cell(k,row[k])}</span>)}</div>
+       {own&&["Submitted for review","Under review","Prepared","awaiting approval","frozen"].includes(state)&&<p className="text-sm text-muted-foreground">A different Finance operator must review this record.</p>}
+       <details><summary className="cursor-pointer text-sm font-semibold text-primary">View details and history</summary>
+        <div className="my-3">{factsView(row)}</div>
+        <div className="flex flex-wrap gap-2">
+         {row.evidence!=null&&<Button variant="outline" onClick={()=>void download(String(row.evidence),true)}>Download evidence</Button>}
+         {section==="tax"&&row.facts!=null&&<>
+          {button("tax","Create new version",amend(row))}
+          {["Submitted for review","Under review"].includes(state)&&(own?button("cancel","Withdraw submission"):<>{button("review","Review decision")}{button("approveTax","Approve rule")}</>)}
+         </>}
+         {row.issued_at!=null?<Button onClick={()=>void download(id)}>Download PDF</Button>:!own&&button("issue","Review and issue")}
+         {endpoint.startsWith("settlements")&&<><Button variant="outline" onClick={()=>setSelected(id)}>Open statement</Button>
+          {!own&&button("statement","Review statement",{id,expectedRevision:String(row.revision)})}
+          {button("replace","Replace statement",{id,expectedRevision:String(row.revision)})}</>}
+         {section==="runs"&&!own&&state==="awaiting approval"&&button("approveRun","Review payout run")}
+        </div>
+       </details>
+      </article>
+     })}
+    </section>}
     {detail.data&&<section className="rounded-lg border bg-card p-4"><h2 className="font-semibold">Frozen statement</h2>
       <p className="font-mono text-xs">{selected}</p>
       <dl className="space-y-2 text-sm">{(detail.data.statement.snapshot as Row[]).map(line=><div key={String(line.kind)+":"+String(line.id)}><dt>{String(line.kind)} · {String(line.id)}</dt>
@@ -191,15 +181,8 @@ export default function AdminBusinessFinance(){
           ["Posted",line.paidPaise],["Outstanding",line.amountPaise]] as const).map(([name,amount])=>
             <span key={name}><span className="text-muted-foreground">{name}</span> {cell("amount_paise",amount)}</span>)}</dd></div>)}</dl>
       <h3 className="mt-3 font-medium">Approval history</h3><ul className="text-sm">{detail.data.history.map(event=><li key={String(event.revision)}>
-        {String(event.revision)} · {String(event.state)} · {String(event.reference)}</li>)}</ul></section>}
+        {String(event.revision)} · {String(event.state)} · {String(event.actor_id)} · {cell("created_at",event.created_at)} · {String(event.reference)}</li>)}</ul></section>}
     {detail.isError&&<p role="alert">The statement detail could not be loaded.</p>}
     {message&&<p role="alert">{message}</p>}
-    {forms[section]?.filter(operation => {
-      if (!session?.managed) return true;
-      if (operation.route.endsWith("/actions")) return session.permissions?.some(key => key === "finance.approve" || key === "finance.execute");
-      const capability=routeCapability("POST",base+operation.route);
-      return capability && session.permissions?.includes(capability);
-    }).map(operation=><CommandForm key={section+operation.label} operation={operation}
-      disabled={readiness.data?.financeWrites!==true||(operation.route.endsWith("/issue")&&readiness.data?.invoiceIssue!==true)} onSave={()=>void table.refetch()} />)}
   </div></AdminLayout>;
 }

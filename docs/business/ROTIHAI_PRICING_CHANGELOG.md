@@ -121,3 +121,7 @@ Owner selected ₹5 per completed order plus Meta cost for QA simulation. The Ad
 ## Direct India QA billing
 
 Added opt-in default for new Direct connections and hotel-specific closed-month Meta cost reconciliation in QA. Existing terms and settlement amounts remain unchanged.
+
+## 2026-12-21 · Finance workflow RH-136
+
+Base QA c5ad26c. Replaced manual JSON requests with business forms, previews and private drafts. Tax preparation now accepts documented templates and requires a source for new invoice classifications. Added review events and optional scanned PDF evidence, ordered SQL 26 and 27 without backfill. Existing invoice, GST calculation, refund, statement and reconciliation paths remain authoritative. See FINANCE_WORKSPACE.md for test scope and release conditions.

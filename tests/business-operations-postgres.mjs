@@ -565,6 +565,10 @@ try {
         await combined.query(await readFile("migrations/"+migration,"utf8"));
       }
       await combined.query(await readFile(dir+"22_GST_OFFICIAL_SOURCE_CHECKS.sql","utf8"));
+      await combined.query(await readFile(dir+"26_FINANCE_WORKSPACE.sql","utf8"));
+      const check=await combined.query(await readFile(dir+"27_VERIFY_FINANCE_WORKSPACE.sql","utf8"));
+      assert.deepEqual(check.rows[0],{protected_tables:"3",enabled_triggers:"4",conflicts:"0"});
+      console.log("PASS Finance workspace migration");
       const loginPassword=randomBytes(24).toString("base64url");
       await liveBrowser(port,"rotihai_ops_combined",await bcrypt.hash(loginPassword,10),loginPassword,true,combined);
     } else if (agreementLifecycle) {

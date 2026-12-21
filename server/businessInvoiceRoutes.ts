@@ -1,3 +1,4 @@
+import { attachProof, workspaceReady } from "./financeWorkspace";
 import { businessOn } from "./businessSwitchState";
 import { hostedFeatures } from "./hostedQaPolicy";
 import { createHash, randomUUID } from "node:crypto";
@@ -179,7 +180,9 @@ export function registerBusinessInvoiceRoutes(app:Express) {
     const kind=z.enum(["customer","commission","credit","debit","notes"]).optional().safeParse(req.query.kind);
     if(!kind.success) throw new FinanceError(400,"Choose an invoice type.");
     const value=kind.data ?? "";
-    const rows=await db.execute(sql`SELECT id,order_id,kind,invoice_number,issued_at,issuer_gstin,created_at,
+    const extra=await workspaceReady()?sql`(SELECT id FROM public.business_finance_evidence WHERE invoice_id=business_invoices.id) AS evidence,`:sql``;
+    const rows=await db.execute(sql`SELECT id,order_id,kind,invoice_number,issued_at,issuer_gstin,created_at,${extra}
+      (SELECT sum((line->>'totalPaise')::bigint) FROM jsonb_array_elements(snapshot->'lines') line) AS total_paise,
       prepared_by,snapshot->>'irnRequired' AS irn_required FROM public.business_invoices
       WHERE ${value}='' OR kind=${value} OR (${value}='notes' AND kind IN ('credit','debit'))
       ORDER BY created_at DESC,id DESC LIMIT 100`);
@@ -224,13 +227,14 @@ export function registerBusinessInvoiceRoutes(app:Express) {
     return res.status(201).json({id:documents[0].id,documents});
   }));
   app.post(base+"/commercial-adjustment",operator,financeHandler(async(req,res)=>{
+    const {attachment,...values}=req.body??{};
     const input=z.object({kind:z.enum(["commission","debit"]),orderId:z.string().trim().min(1).max(160),
       originalId:idSchema.optional(),supplyDay:z.string().date(), placeOfSupply:z.string().regex(/^\d{2}$/),
       jurisdiction:z.enum(["igst","cgst_sgst","cgst_utgst"]),supplyKey:z.string().trim().min(1).max(100),
       sourceReference:z.string().trim().regex(/^[A-Za-z0-9:_-]{8,120}$/),evidenceDigest:z.string().regex(/^[0-9a-f]{64}$/),
       description:z.string().trim().min(3).max(160),amountPaise:z.number().int().positive().safe(),
       partner:z.object({name:z.string().min(1).max(150),address:z.string().min(1).max(250),gstin}).strict().optional(),
-    }).strict().safeParse(req.body);
+    }).strict().safeParse(values);
     if(!input.success) throw new FinanceError(400,"Enter the source order, approved supply and verifiable commercial evidence.");
     const data=input.data,actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     const id=await db.transaction(async tx=>{
@@ -278,6 +282,7 @@ export function registerBusinessInvoiceRoutes(app:Express) {
       const id=randomUUID();
       await tx.execute(sql`INSERT INTO public.business_invoices(id,order_id,kind,source_key,original_id,issuer_gstin,snapshot,prepared_by)
         VALUES(${id},${order.id},${data.kind},${sourceKey},${data.originalId ?? null},${rule.issuer.gstin},${JSON.stringify(snapshot)}::jsonb,${actor})`);
+      await attachProof(tx,actor,"invoice",id,attachment,data.evidenceDigest);
       return id;
     });
     return res.status(201).json({id});

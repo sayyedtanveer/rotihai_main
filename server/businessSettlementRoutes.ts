@@ -89,8 +89,8 @@ export function registerBusinessSettlementRoutes(app:Express){
     const view=z.enum(["open","runs","history"]).optional().safeParse(req.query.view);
     if(!kind.success||!view.success) throw new FinanceError(400,"Choose a settlement view.");
     const result=await db.execute(sql`SELECT s.id,s.kind,s.payee_id,s.period_start,s.period_end,s.total_paise,
-      s.created_by,s.created_at,last.state,last.actor_id,last.reference FROM public.business_settlement_statements s
-      JOIN LATERAL (SELECT state,actor_id,reference FROM public.business_settlement_events
+      s.created_by,s.created_at,last.revision,last.state,last.actor_id,last.reference FROM public.business_settlement_statements s
+      JOIN LATERAL (SELECT revision,state,actor_id,reference FROM public.business_settlement_events
         WHERE statement_id=s.id ORDER BY revision DESC LIMIT 1) last ON true
       WHERE (${kind.data ?? ""}='' OR kind=${kind.data ?? ""}) AND
         ((${view.data ?? "open"}='open' AND last.state NOT IN ('paid','superseded')) OR
