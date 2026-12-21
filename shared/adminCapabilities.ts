@@ -25,7 +25,7 @@ const modules: ModuleDefinition[] = [
   { id:"analytics", name:"Visitor and search analytics", screens:["visitor-analytics","craving-analytics"], routes:["craving-analytics","analytics"] },
   { id:"onboarding", name:"Partner and Rider onboarding", screens:["onboarding-drafts"], routes:["business-operations"], writes:["create","review","invite","scan","read_evidence","approve","retention","moderate"], risk:"sensitive" },
   { id:"agreements", name:"Onboarding agreements", screens:[], routes:["business-operations/agreements","business-operations/onboarding/agreements"], writes:["prepare","approve","publish"], risk:"sensitive" },
-  { id:"finance", name:"Invoices, GST and settlements", screens:["business-finance"], routes:["business-finance","payouts","delivery-partner-payouts"], writes:["prepare","approve","execute"], risk:"sensitive" },
+  { id:"finance", name:"Invoices, GST and settlements", screens:["business-finance"], routes:["business-finance","payouts","delivery-partner-payouts"], writes:["prepare","apply_policy","approve","execute"], risk:"sensitive" },
   { id:"access", name:"Admin access management", screens:["settings/access-management"], routes:["access","admins"], writes:["manage","audit"], risk:"sensitive" },
 ];
 
@@ -44,6 +44,7 @@ const actions: Record<string, [string, string]> = {
   approve:["Approve","Record decisions subject to independent approval and evidence checks."],
   retention:["Apply retention","Apply the configured retention policy to eligible records."],
   moderate:["Moderate menu","Review proposed Partner menu items."],
+  apply_policy:["Apply approved food GST","Submit verified kitchens for independent review using an approved food policy. Cannot author or approve rules."],
   prepare:["Prepare","Prepare Finance documents, rules or reconciliation records."],
   execute:["Issue or reconcile","Post eligible Finance records using the existing evidence controls."],
 };
@@ -105,6 +106,7 @@ export function routeCapability(method: string, path: string) {
   }
   if (path.startsWith("/api/admin/business-finance/") || path.startsWith("/api/admin/payouts") ||
       path.startsWith("/api/admin/delivery-partner-payouts")) {
+    if (path.replace(/\/$/,"").endsWith("/tax-applications") && !read) return "finance.apply_policy";
     if (path.endsWith("/checkout-preview")) return "finance.view";
     if (read) return "finance.view";
     if (path.endsWith("/actions")) return "finance.view";
