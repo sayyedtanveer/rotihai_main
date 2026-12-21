@@ -48,6 +48,9 @@ import { CartItem } from "@/types/cartItem";
 import { CheckoutDialogProps } from "@/types/checkoutdialogprops";
 import { useCart } from "@/hooks/use-cart";
 import { useCustomerNotifications } from "@/hooks/useCustomerNotifications";
+import { CheckoutTaxSection } from "@/components/CustomerBillCard";
+import { savedMoney as estimateMoney } from "@/lib/orderPresentation";
+import type { CheckoutTaxes as EstimateTax } from "@shared/checkoutTaxContract";
 import OrderSummaryCard from "@/components/OrderSummaryCard";
 import { savedBillingDistance, savedCheckoutMatchesQuote, savedMoney, savedPaise } from "@/lib/orderPresentation";
 import { rememberGatewayProof } from "@/components/OrderGatewayCheckout";
@@ -1104,8 +1107,11 @@ export default function CheckoutDialog({
   }>(null);
 
   const [billingQuote, setBillingQuote] = useState<any>(null);
+  const [estimateAttempt,retryEstimate]=useState(0);
+  const [estimated,setEstimated]=useState<{key:string;subtotalPaise:number;discountPaise:number;deliveryFeePaise:number;platformFeePaise:number;foodTax:EstimateTax}>();
   const [billingError, setBillingError] = useState("");
   const quoteInput=JSON.stringify({chefId:cart?.chefId||cart?.items?.[0]?.chefId,items:cart?.items?.map(i=>({id:i.id,variantId:i.variantId,quantity:i.quantity,specialInstructions:i.specialInstructions})),customerLatitude,customerLongitude,addressPincode,address,couponCode:appliedCoupon?.code,useWallet:useWalletBalance,useBonus:false});
+  const partial=estimated?.key===quoteInput ? estimated : undefined;
   const currentQuote = billingQuote?.key === quoteInput ? billingQuote : null;
   const legacyFreeDeliveryRemaining = currentQuote?.delivery?.pricingVersion === 2 ? 0
     : (currentQuote?.delivery?.amountForFreeDeliveryPaise ?? 0) / 100;
@@ -1134,11 +1140,13 @@ export default function CheckoutDialog({
     setDeliveryDistance(quote.distance.billingDistanceKm);
   };
   useEffect(()=>{
-    let active=true;setBillingQuote(null);setBillingError('');
+    let active=true;setEstimated(undefined);setBillingQuote(null);setBillingError('');
     if((userToken&&isUserLoading)||!cart?.items?.length||customerLatitude==null||customerLongitude==null||!addressPincode)return;
-    const timer=setTimeout(()=>{api.post('/api/checkout/quote',JSON.parse(quoteInput)).then(r=>{if(active)acceptQuote(r.data);}).catch(e=>{if(active)setBillingError(e.response?.data?.message || e.message || 'Could not load your bill. Please retry.');});},250);
+    const timer=setTimeout(()=>{api.post('/api/checkout/quote',JSON.parse(quoteInput)).then(r=>{if(active)acceptQuote(r.data);}).catch(e=>{if(active && e.response?.data?.code==='GST_CONFIGURATION_REQUIRED' && e.response.data.estimate)
+      setEstimated({...e.response.data.estimate,key:quoteInput});
+    if(active)setBillingError(e.response?.data?.message || e.message || 'Could not load your bill. Please retry.');});},250);
     return()=>{active=false;clearTimeout(timer);};
-  },[quoteInput,user?.id,userToken,isUserLoading]);
+  },[quoteInput,user?.id,userToken,isUserLoading,estimateAttempt]);
   const profileInitializedRef = useRef(false);
 
   useEffect(() => {
@@ -3407,7 +3415,7 @@ export default function CheckoutDialog({
                 {/* Order Summary Card - ONLY SHOW AFTER ADDRESS CONFIRMED */}
                 {addressConfirmed && (
                   <div className="mt-4 pt-4 border-t">
-                    {billingError&&<p role="alert" className="text-red-600 p-3">{billingError}</p>}
+                    {billingError&&!partial&&<p role="alert" className="text-red-600 p-3">{billingError}</p>}
                     {billingQuote?.promotionPolicy?.couponMessage && <p className="px-3 text-sm">{billingQuote.promotionPolicy.couponMessage}</p>}
                     {billingQuote?.promotionPolicy?.bonusMessage && <p className="px-3 text-sm">{billingQuote.promotionPolicy.bonusMessage}</p>}
                     {billingQuote?.key === quoteInput?<OrderSummaryCard
@@ -3440,7 +3448,16 @@ export default function CheckoutDialog({
 
                       total={total}
 
-                      defaultExpanded={addressConfirmed}/>:<p className="p-3 text-sm">{billingError?'Bill unavailable':'Calculating bill…'}</p>}
+                      defaultExpanded={addressConfirmed}/>:partial?<section className="space-y-2 rounded-xl border p-4 text-sm">
+                        <strong>Bill estimate</strong>
+                        <p>Item total · {estimateMoney(partial.subtotalPaise)}</p>
+                        {partial.discountPaise>0 && <p>Discount · −{estimateMoney(partial.discountPaise)}</p>}
+                        <CheckoutTaxSection tax={partial.foodTax}/>
+                        <p>Delivery · {estimateMoney(partial.deliveryFeePaise)}</p>
+                        {partial.platformFeePaise>0 && <p>Platform fee · {estimateMoney(partial.platformFeePaise)}</p>}
+                        <p role="status">Fee tax is pending. We’ll show the final total before you pay.</p>
+                        <button type="button" className="font-medium underline" onClick={()=>retryEstimate(n=>n+1)}>Refresh bill</button>
+                      </section>:<p className="p-3 text-sm">{billingError?'Bill unavailable':'Calculating bill…'}</p>}
                   </div>
                 )}
               </div>
@@ -3565,7 +3582,7 @@ export default function CheckoutDialog({
                   ) : addressZoneValidated && !addressInDeliveryZone ? (
                     `🚫 ${address.split(",")[0].trim()} - ${addressZoneDistance.toFixed(1)}km away`
                   ) : (
-                    billingQuote?.key===quoteInput?`Pay & Confirm ₹${(billingQuote.bill.payablePaise/100).toFixed(2)}`:billingError?'Bill unavailable':'Calculating bill…'
+                    billingQuote?.key===quoteInput?`Pay & Confirm ₹${(billingQuote.bill.payablePaise/100).toFixed(2)}`:partial?'Waiting for final total':billingError?'Bill unavailable':'Calculating bill…'
                   )}
                 </Button>
               )}

@@ -284,7 +284,7 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
  } : undefined;
  const bonus=0;
  const tax=await (async () => {
-  const { calculateCheckoutTax, CheckoutTaxUnavailable, indiaGstDay }=await import('./businessCheckoutTax');
+  const { calculateCheckoutTax, CheckoutTaxUnavailable, PendingFeeTax, indiaGstDay }=await import('./businessCheckoutTax');
   const now=new Date();
   const requestedDay=typeof body.deliveryDate==='string' ? body.deliveryDate.slice(0,10) : '';
   try {
@@ -295,6 +295,10 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
     promoWithCoupon:hasPromotion && discount>0,
    },now);
   } catch(error) {
+   if(error instanceof PendingFeeTax) {
+    const failure=new BillingError(409,'GST_CONFIGURATION_REQUIRED',error.message);
+    throw Object.assign(failure,{feeEstimate:error.estimate});
+   }
    throw new BillingError(409,'GST_CONFIGURATION_REQUIRED',error instanceof CheckoutTaxUnavailable ? error.message :
     'The authorized GST configuration could not be verified. Please retry or contact support.');
   }
@@ -587,6 +591,9 @@ export async function billingFailure(res: any, error: any, request?: any) {
 export function registerBillingQuoteRoute(app:any){
  app.post('/api/checkout/quote',async(req:any,res:any)=>{
   try{res.setHeader('Cache-Control','no-store');res.json(await issueQuote(req.body,billingOwner(req)));}
-  catch(e){billingFailure(res,e);}
+  catch(e){
+   if(e instanceof BillingError && 'feeEstimate' in e) return res.status(409).json({code:e.code,message:e.message,estimate:e.feeEstimate,billingValidationVersion:2});
+   billingFailure(res,e);
+  }
  });
 }

@@ -93,3 +93,7 @@ Direct uses a server-only preview scope and omits the guest payment token and ha
 ## Direct P3 non-live integration
 
 The authenticated checkout binds a UUID reference to one existing order. Reuse OrderGatewayCheckout, startGatewaySession, reconcileGatewayOrder, signed webhooks, payment_receipts and refund reservations. Only a server-verified receipt can settle payment. A Direct pending order cannot be manually promoted via the normal admin payment control. See [reconciliation](../rotihai-direct/P3_PAYMENT_RECONCILIATION.md). COD blocked by owner. The port 5432 restriction remains in effect and no sandbox or production request was sent. Direct-specific tests used controlled dependencies. End-to-end verification is outstanding.
+
+### RH-152 · Incomplete fee tax coverage
+
+A checkout quote conflict (HTTP 409, GST_CONFIGURATION_REQUIRED) may include an estimate. It cannot initiate a Cashfree order. Retry the quote after Finance corrects coverage.

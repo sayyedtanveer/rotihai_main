@@ -46,7 +46,7 @@ function setup(){
  m.exports.registerBusinessGstRoutes({get(){},post(path,auth,fn){routes[path]=fn}});
  const invokeApplication=body=>routes["/api/admin/business-finance/tax-applications"]({body,admin:{adminId:"maker"}},{json:x=>x,status(){return this}});
  const invoke=(suffix,body,adminId="checker",role="manager")=>routes["/api/admin/business-finance/tax-rules"+suffix]({body,admin:{adminId,role},params:{id:ruleId}},{json:x=>x,status(){return this}});
- return {schema:m.exports.companyTax,state,invoke,apply:body=>invokeApplication(body),quote:()=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee:0,platformFee:0},new Date("2026-03-01"))};
+ return {schema:m.exports.companyTax,state,invoke,apply:body=>invokeApplication(body),quote:(deliveryFee=0,platformFee=0)=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee,platformFee},new Date("2026-03-01"))};
 }
 test("shared policy cannot change rate during adoption, maker cannot publish, conflicting scope refused",async()=>{
  const {invoke,state}=setup();
@@ -115,4 +115,19 @@ test("approval references are generated once and remarks are optional",async()=>
   await assert.rejects(approve({remarks:"different"}),/already has/);
   assert.equal(state.approvals,1);
  }
+});
+
+test("missing delivery or platform tax returns food estimate only and never authorizes payment",async()=>{
+ const {quote,state}=setup();
+ for(const [delivery,platform] of [[3000,0],[0,500],[3000,500]]) {
+  await assert.rejects(quote(delivery,platform),err=>{
+   assert.equal(err.estimate.foodTax.gstPaise,1000);
+   assert.equal(err.estimate.deliveryFeePaise,delivery);
+   assert.equal(err.estimate.platformFeePaise,platform);
+   assert.equal(err.estimate.payablePaise,undefined);
+   return true;
+  });
+ }
+ state.profile="b".repeat(64);
+ await assert.rejects(quote(3000),/changed or expired/);
 });

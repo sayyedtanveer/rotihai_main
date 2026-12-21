@@ -162,3 +162,7 @@ Restaurant service drafts without a price treatment default to tax added to pric
 ### RH-149 · Approval records
 
 The Finance approval form requests optional reviewer remarks. On approval the server assigns GST- followed by the immutable rule version UUID. The approval record stores this identifier with any remarks, reviewer and time. Existing approvals and legacy clients keep their references. An active shared policy alone does not change checkout. Verify the Partner and approve coverage for all applicable products, PINs and fees. No impact on pricing or settlements.
+
+### RH-152 · Incomplete fee tax coverage
+
+Only validated food tax appears in the estimate. Fee amounts exclude pending tax. A fresh quote with exactly one applicable classification per charged fee is required before payment.
