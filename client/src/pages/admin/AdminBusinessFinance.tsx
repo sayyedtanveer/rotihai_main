@@ -165,6 +165,7 @@ export default function AdminBusinessFinance(){
        saved={()=>void table.refetch()}/>}
      {available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
      {available.map(action=><FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
+       policies={action==="tax"?table.data?.filter(row=>row.facts&&(row.facts as Row).policy&&status(row)==="Active"&&row.approved_by&&row.prepared_by&&row.approved_by!==row.prepared_by).map(amend):undefined}
        seed={start?.action===action&&start.section===section?start.values:undefined}
        disabled={!session||readiness.data?.financeWrites!==true||(action==="issue"&&readiness.data?.invoiceIssue!==true)}
        execute={can("finance.execute")} approve={can("finance.approve")} onSave={()=>{void table.refetch();if(selected&&endpoint.startsWith("settlements"))void detail.refetch();}}/>)}

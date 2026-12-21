@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {fields,payload,templates,validate,type Values} from "../client/src/lib/financeTemplates";
+import {updateTax,fields,payload,templates,validate,type Values} from "../client/src/lib/financeTemplates";
 
 for(const template of Object.keys(templates))test(template+" has reviewed source fields and no presumed rate",()=>{
  const g=fields("tax",{template}),errors=validate(g,{template});
@@ -39,4 +39,25 @@ test("payee isolation and settlement roles",()=>{
 });
 test("all preparation actions give required field feedback",()=>{
  for(const a of ["customer","commission","debit","credit","issue","review","cancel","approveTax","approveRun","replace","statement","runs","partner","rider"])assert.ok(Object.keys(validate(fields(a,{}),{})).length,a);
+});
+
+test("suggest only one matching code and clear stale decisions",()=>{
+ const food={template:"food",category:"restaurant_service",classificationCode:"123456"};
+ const choose=(policies:Values[])=>updateTax({template:"food",rate:"5",attachment:"old"},"category","restaurant_service",policies);
+ assert.equal(choose([food,food]).classificationCode,"123456");
+ assert.equal(choose([food,{...food,classificationCode:"456789"}]).classificationCode,"");
+ assert.equal(choose([]).classificationCode,"996331");
+ assert.equal(choose([]).rate,undefined);
+ assert.equal(choose([]).attachment,undefined);
+ assert.equal(updateTax(food,"category","packaged_goods",[food]).classificationCode,"");
+});
+test("derive only explicit decisions and keep settlement validation separate",()=>{
+ const yes=updateTax({issuerId:"issuer"},"section95","yes",[]);
+ assert.equal(yes.liablePartyId,"issuer");
+ assert.equal(updateTax(yes,"section95","no",[]).liablePartyId,"");
+ assert.equal(updateTax({},"treatment","exempt",[]).rate,"0");
+ assert.equal(updateTax({rate:"0"},"treatment","taxable",[]).rate,"");
+ const data={template:"food",category:"restaurant_service",scope:"global",payeeId:"company"};
+ assert.equal(validate(fields("tax",data),data).payeeId,undefined);
+ assert.ok(validate(fields("partner",data),data).payeeId);
 });
