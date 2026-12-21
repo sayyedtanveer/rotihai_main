@@ -18,12 +18,12 @@ export async function financePermission(tx: FinanceTransaction, actor: string, p
   if (permission !== "invoice_read" && !(pilotRuntime() && businessOn("finance",financePilot()))) throw new FinanceError(409, "Finance writes require the authorized QA, development or test pilot.");
   const capabilities: Record<string, string> = {
     invoice_read:"finance.view", invoice_prepare:"finance.prepare", invoice_issue:"finance.execute",
-    tax_prepare:"finance.prepare", tax_approve:"finance.approve", settlement_prepare:"finance.prepare",
+    tax_apply:"finance.apply_policy", tax_prepare:"finance.prepare", tax_approve:"finance.approve", settlement_prepare:"finance.prepare",
     settlement_approve:"finance.approve", settlement_execute:"finance.execute", payout_run_approve:"finance.approve",
   };
   const access = await currentNamedAccess(tx, actor, capabilities[permission]);
   if (access === true) return;
-  if (access === false) throw new FinanceError(403, "Your assigned roles do not grant this Finance action.");
+  if (access === false || permission === "tax_apply") throw new FinanceError(403, "Your assigned roles do not grant this Finance action.");
   const grant = await tx.execute(sql`SELECT 1 FROM public.business_finance_permissions
     WHERE admin_id=${actor} AND permission=${permission === "settlement_execute" ? "settlement_approve" : permission} FOR SHARE`);
   if (!grant.rows.length) throw new FinanceError(403, "The current account lacks the required Finance permission.");

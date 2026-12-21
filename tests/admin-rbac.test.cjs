@@ -142,3 +142,12 @@ test("Admin payment evidence queries only saved receipt and refund fields", asyn
   assert.ok(queries.every(query => /^SELECT /i.test(query.text)));
   assert.doesNotMatch(queries.map(query => query.text).join(" "), /payment_session_id|raw_body|secret/i);
 });
+
+test("policy application does not grant tax authoring or approval",()=>{
+ const path="/api/admin/business-finance/tax-";
+ assert.equal(routeCapability("POST",path+"applications"),"finance.apply_policy");
+ assert.equal(routeCapability("POST",path+"rules"),"finance.prepare");
+ assert.equal(routeCapability("POST",path+"rules/id/approve"),"finance.approve");
+ assert.deepEqual(capabilityByKey("finance.apply_policy").dependencies,["finance.view"]);
+ assert.ok(!predefinedRoles.some(role=>role.permissions.includes("finance.apply_policy")));
+});

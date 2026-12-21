@@ -149,6 +149,42 @@ export function registerBusinessGstRoutes(app:Express) {
       LEFT JOIN public.business_gst_approvals a ON r.id=a.rule_id ORDER BY r.created_at DESC LIMIT 100`);
     return res.json({rows:result.rows});
   }));
+  // Business Admin submits coverage only. No client-supplied issuer, tax terms or approval.
+  app.post("/api/admin/business-finance/tax-applications",operator,financeHandler(async(req,res)=>{
+    const input=z.object({
+      binding:adoption, chefId:identity, reportingCategory:description,
+      productIds:z.array(identity).min(1).max(400), pincodes:checkoutFacts.shape.pincodes,
+    }).strict().safeParse(req.body);
+    if(!input.success)throw new FinanceError(400,"Select a current policy, kitchen, menu items and delivery PINs.");
+    const {binding,chefId,reportingCategory,productIds,pincodes}=input.data;
+    if(new Set(productIds).size!==productIds.length||new Set(pincodes).size!==pincodes.length)
+      throw new FinanceError(400,"Remove duplicate items or PINs.");
+    const actor=(req as AuthenticatedAdminRequest).admin!.adminId;
+    const id=randomUUID();
+    await db.transaction(async tx=>{
+      await financePermission(tx,actor,"tax_apply");
+      const row=(await tx.execute(sql`SELECT r.id,r.version,r.supply_key,r.facts,r.valid_from::text,r.valid_until::text,
+        a.approval_reference,(now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today
+        FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON a.rule_id=r.id
+        WHERE r.id=${binding.policyId} AND r.version=${binding.policyVersion}`)).rows[0];
+      if(!row)throw new FinanceError(409,"Select an approved policy.");
+      const {id:parentId,supplyKey,version,from,until,status,approvalReference,policy,...terms}=parseApprovedGstRule(row);
+      const day=String(row.today),meta=terms.documentation;
+      if(!policy||policy.issuerRole==="partner"||meta?.template!=="food"||from>day||until&&until<=day)
+        throw new FinanceError(409,"Select an active shared food policy with a common issuer.");
+      const items=await tx.execute(sql`SELECT id FROM public.products WHERE chef_id=${chefId}
+        AND id::text IN (SELECT jsonb_array_elements_text(${JSON.stringify(productIds)}::jsonb)) FOR SHARE`);
+      if(items.rows.length!==productIds.length)throw new FinanceError(409,"Review menu ownership and try again.");
+      const result=facts.safeParse({...terms,binding,supplierId:chefId,
+        checkout:{charge:"food",chefId,productIds,pincodes,reportingCategory,placeOfSupply:meta.placeOfSupply,
+          jurisdiction:meta.jurisdiction,treatment:meta.treatment,sourceUrl:meta.sourceUrl,sourceEffectiveDate:meta.sourceDate}});
+      if(!result.success)throw new FinanceError(409,"Finance must review the source policy.");
+      await verifyBinding(tx,result.data,day,until);
+      await tx.execute(sql`INSERT INTO public.business_gst_rules(id,supply_key,version,valid_from,valid_until,facts,prepared_by)
+        VALUES(${id},${"Food "+id},1,${day}::date,${until??null}::date,${JSON.stringify(result.data)}::jsonb,${actor})`);
+    });
+    return res.status(201).json({id});
+  }));
   app.post(base, operator, financeHandler(async (req,res)=>{
     const {attachment,...values}=req.body??{};
     const input=versionSchema.safeParse(values);

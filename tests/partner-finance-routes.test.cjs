@@ -19,6 +19,9 @@ function setup(){
  const state={profile:binding.profileVersion,overlap:false,approvals:0};
  const adapter={execute:async q=>{
    const text=dialect.sqlToQuery(q).sql;
+   if(text.includes("AS today"))return {rows:[{...row,today:"2026-04-01",id:shared,facts:{...facts,policy},supply_key:"global"}]};
+   if(text.includes("FROM public.products"))return {rows:state.foreign?[]:[{id:"p"}]};
+   if(text.includes("INSERT INTO public.business_gst_rules"))state.saved=dialect.sqlToQuery(q).params;
    if(text.includes("to_regclass"))return {rows:[{absent:false}]};
    if(text.includes("WITH approved")||text.startsWith("SELECT prepared_by"))return {rows:[{...row,id:ruleId,facts:candidate,supply_key:"local"}]};
    if(text.includes("r.version="))return {rows:[{...row,id:shared,facts:{...facts,policy},supply_key:"global"}]};
@@ -36,8 +39,9 @@ function setup(){
  new Function("module","exports","require",js)(m,m.exports,name=>mods[name]||require(name));
  const routes={};
  m.exports.registerBusinessGstRoutes({get(){},post(path,auth,fn){routes[path]=fn}});
+ const invokeApplication=body=>routes["/api/admin/business-finance/tax-applications"]({body,admin:{adminId:"maker"}},{json:x=>x,status(){return this}});
  const invoke=(suffix,body,adminId="checker")=>routes["/api/admin/business-finance/tax-rules"+suffix]({body,admin:{adminId},params:{id:ruleId}},{json:x=>x,status(){return this}});
- return {state,invoke,quote:()=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee:0,platformFee:0},new Date("2026-03-01"))};
+ return {state,invoke,apply:body=>invokeApplication(body),quote:()=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee:0,platformFee:0},new Date("2026-03-01"))};
 }
 test("shared policy cannot change rate during adoption, maker cannot publish, conflicting scope refused",async()=>{
  const {invoke,state}=setup();
@@ -60,4 +64,15 @@ test("real quote calculator freezes profile, shared policy and line amounts, rej
  state.profile="b".repeat(64);
  await assert.rejects(quote(),/changed or expired/);
  assert.equal(tax.lines[0].policy.profileVersion,binding.profileVersion);
+});
+
+test("limited food applications reject overrides and foreign menu items and retain approved terms",async()=>{
+ const {state,apply}=setup();
+ const input={binding,chefId:"qa",reportingCategory:"QA",pincodes:["400070"],productIds:["p"]};
+ await assert.rejects(apply({...input,rateBps:0}),/Select a current/);
+ state.foreign=true;await assert.rejects(apply(input),/ownership/);
+ state.foreign=false;await apply(input);
+ const saved=JSON.parse(state.saved.find(x=>typeof x==="string"&&x.startsWith("{")));
+ assert.equal(saved.rateBps,500);assert.equal(saved.issuerId,"operator");assert.equal(state.approvals,0);
+ state.profile="b".repeat(64);await assert.rejects(apply(input),/profile revision/);
 });
