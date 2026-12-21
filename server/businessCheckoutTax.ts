@@ -2,11 +2,9 @@ import { db, sql } from "@shared/db";
 import type { CheckoutTaxes, CheckoutTaxLine } from "@shared/checkoutTaxContract";
 import { calculateInvoiceLines } from "./businessInvoiceModel";
 import { parseApprovedGstRule } from "./businessGstRegistry";
-import { financePilot } from "./businessFinanceAccess";
 
 const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 export const indiaGstDay = (time: Date) => calendar.format(time);
-export const checkoutGstEnabled = () => financePilot() && process.env.ROTIHAI_CHECKOUT_GST_ENABLED === "true";
 export class CheckoutTaxUnavailable extends Error {}
 
 type QuoteLine = { id: string; variantId?: string; name: string; quantity: number; lineTotalPaise: number };
@@ -15,16 +13,28 @@ type TaxInput = {
   discount: number; deferred: boolean; needsHybridFinanceReview: boolean; promoWithCoupon: boolean;
 };
 
-export async function calculateCheckoutTax(connection: Pick<typeof db, "execute">, input: TaxInput, now = new Date()): Promise<CheckoutTaxes> {
+export async function calculateCheckoutTax(connection: Pick<typeof db, "execute">, input: TaxInput, now = new Date()): Promise<CheckoutTaxes | undefined> {
+  // Legacy installations may predate both tables. A partial install or read failure must block quoting.
+  const schema = (await connection.execute(sql`SELECT to_regclass('public.business_gst_rules') IS NULL AND
+    to_regclass('public.business_gst_approvals') IS NULL AS absent`)).rows[0];
+  if (schema?.absent === true) return undefined;
+  const supplyDay = indiaGstDay(now);
+  // Resolve kitchen participation and current coverage in one snapshot. An expired or
+  // incomplete policy must never turn a participating kitchen back into legacy pricing.
+  const { rows } = await connection.execute(sql`WITH approved AS (
+    SELECT r.id,r.supply_key,r.version,r.valid_from,r.valid_until,r.facts,a.approval_reference
+    FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON r.id=a.rule_id
+    WHERE r.facts->'checkout'->>'chefId'=${input.chefId}
+  ) SELECT r.id,r.supply_key,r.version,r.valid_from::text,r.valid_until::text,r.facts,r.approval_reference
+    FROM (SELECT 1 WHERE EXISTS (SELECT 1 FROM approved)) configured LEFT JOIN approved r
+    ON r.facts->'checkout'->'pincodes' ? ${input.pincode}
+      AND r.valid_from<=${supplyDay}::date AND (r.valid_until IS NULL OR r.valid_until>${supplyDay}::date)
+    ORDER BY r.supply_key,r.version`);
+  if (!rows.length) return undefined;
+  if (!rows[0].id) throw new CheckoutTaxUnavailable("No approved GST coverage for this delivery address and date.");
   if (input.deferred || input.needsHybridFinanceReview || input.promoWithCoupon) {
     throw new CheckoutTaxUnavailable("An independently verified tax policy is required for this scheduled order, delivery arrangement or promotion.");
   }
-  const supplyDay = indiaGstDay(now);
-  const { rows } = await connection.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from::text,r.valid_until::text,
-    r.facts,a.approval_reference FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON r.id=a.rule_id
-    WHERE r.facts->'checkout'->>'chefId'=${input.chefId} AND r.facts->'checkout'->'pincodes' ? ${input.pincode}
-      AND r.valid_from<=${supplyDay}::date AND (r.valid_until IS NULL OR r.valid_until>${supplyDay}::date)
-    ORDER BY r.supply_key,r.version`);
   const rules = rows.map(parseApprovedGstRule);
   function assigned(charge: CheckoutTaxLine["charge"], itemId?: string) {
     const matches = rules.filter(rule => rule.checkout?.charge === charge && (!itemId || rule.checkout.productIds.includes(itemId)));

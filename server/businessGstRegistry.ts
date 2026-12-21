@@ -85,10 +85,9 @@ export function registerBusinessGstRoutes(app:Express) {
   app.post("/api/admin/business-finance/checkout-preview",operator,financeHandler(async(req,res)=>{
     await db.transaction(tx=>financePermission(tx,(req as AuthenticatedAdminRequest).admin!.adminId,"invoice_read"));
     const {calculateQuote,BillingError}=await import("./billing");
-    const {checkoutGstEnabled}=await import("./businessCheckoutTax");
     try {
       const {bill,tax,items,delivery,pricingVersion}=await calculateQuote(req.body,"guest");
-      return res.json({bill,tax,items,delivery,pricingVersion,taxPilotEnabled:checkoutGstEnabled()});
+      return res.json({bill,tax,items,delivery,pricingVersion,taxPilotEnabled:Boolean(tax)});
     } catch (error) {
       if(error instanceof BillingError) return res.status(error.status).json({code:error.code,message:error.message});
       throw error;

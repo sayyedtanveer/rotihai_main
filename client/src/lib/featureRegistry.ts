@@ -41,7 +41,6 @@ export const registry: readonly Spec[] = [
   {name:"Admin hybrid delivery flag",key:"ROTIHAI_ADMIN_HYBRID_DELIVERY_ENABLED",candidate:true},
   {name:"Hybrid queue drain",key:"ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED",gate:"drain",needs:["ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED"],uncertainty:"Worker activity is unverified. Only literal false turns the drain flag off."},
   {name:"Rider agreement enrollment",key:"ROTIHAI_SUBSCRIPTION_RIDER_AGREEMENTS_ENABLED",gate:"pilot",uncertainty:"Enrollment also requires permission and installed schema."},
-  {name:"Checkout GST flag",key:"ROTIHAI_CHECKOUT_GST_ENABLED"},
   {name:"Global delivery pricing flag",key:"ROTIHAI_GLOBAL_DELIVERY_PRICING_ENABLED"},
   {name:"Ordinary delivery V2 flag",key:"ROTIHAI_ORDINARY_DELIVERY_FEE_V2_ENABLED"},
   {name:"Hybrid runtime flag",key:"ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED"},

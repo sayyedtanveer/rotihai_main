@@ -41,7 +41,7 @@ let cleanup = true;
 function run(name, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PG")));
   const executable = path.join(bin, name + (process.platform === "win32" ? ".exe" : ""));
-  const result = spawnSync(executable, args, { env, encoding: "utf8", timeout: gstBilling ? 240000 : 90000, windowsHide: true });
+  const result = spawnSync(executable, args, { env, stdio: name==="pg_ctl" && process.platform==="win32" ? "ignore" : "pipe", encoding: "utf8", timeout: gstBilling ? 240000 : 90000, windowsHide: true });
   assert.equal(result.status, 0, [name + " failed", result.error?.message, result.stderr, result.stdout].filter(Boolean).join("\n"));
 }
 
@@ -179,7 +179,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       ROTIHAI_BUSINESS_FINANCE_ENABLED: "true", ROTIHAI_BUSINESS_INVOICE_ISSUE_ENABLED: "true",
       ROTIHAI_ONBOARDING_RETENTION_DAYS: "30", ROTIHAI_ONBOARDING_RETENTION_POLICY_REFERENCE: "Fixture-Policy-Only",
       ROTIHAI_SUBSCRIPTION_RIDER_AGREEMENTS_ENABLED: "true",
-      ...(gstBilling ? { ROTIHAI_CHECKOUT_GST_ENABLED: "true",
+      ...(gstBilling ? {
         ...(gstPhone ? { ROTIHAI_GST_FIXTURE_USB: "true", ROTIHAI_GST_DEVICE_PORT: String(gstPhonePort), ROTIHAI_DEV_STATIC_OTP_ENABLED: "true",
           ROTIHAI_DEV_STATIC_OTP_CODE: "246810", ROTIHAI_DEV_STATIC_OTP_ALLOWLIST: "9000000001" } : {}),
         ...(gstBuiltInPdf ? {} : { ROTIHAI_INVOICE_CHROMIUM:

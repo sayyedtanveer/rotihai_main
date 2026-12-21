@@ -43,11 +43,7 @@ ROTIHAI_QA_GPAY_SIMULATOR_ENABLED=true
 
 ### Commercial workflows
 
-Confirm the QA database contains reviewed migrations, active rules and permissions. Readiness checks only verify the catalog. Enable checkout GST after approving rules for the product, delivery and platform charges for the test PIN. Missing rules can stop checkout.
-
-```dotenv
-ROTIHAI_CHECKOUT_GST_ENABLED=true
-```
+Confirm the QA database contains reviewed migrations, active rules and permissions. Readiness checks only verify the catalog. Checkout applies approved rules automatically. Prepare full product, PIN, delivery and platform coverage before any approval. A partial rollout can stop checkout for that kitchen. See [control inventory](environment-inventory.md).
 
 For hybrid tests verify pricing V2, policy revisions, triggers, service areas, payout coverage and test riders first. Enable these together only after verification. Global pricing cutover is independent. Leave it unchanged unless testing a reviewed global pricing revision. Run GST and hybrid scenarios separately where the existing engine rejects their combination.
 
