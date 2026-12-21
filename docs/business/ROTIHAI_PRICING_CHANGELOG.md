@@ -125,3 +125,7 @@ Added opt-in default for new Direct connections and hotel-specific closed-month 
 ## 2026-12-21 · Finance workflow RH-136
 
 Base QA c5ad26c. Replaced manual JSON requests with business forms, previews and private drafts. Tax preparation now accepts documented templates and requires a source for new invoice classifications. Added review events and optional scanned PDF evidence, ordered SQL 26 and 27 without backfill. Existing invoice, GST calculation, refund, statement and reconciliation paths remain authoritative. See FINANCE_WORKSPACE.md for test scope and release conditions.
+
+## 2026-12-21 · Partner Finance · local candidate from QA 3a173c2
+
+Previously only individual checkout classifications were linked to a kitchen. Finance now offers opt-in reusable policy authoring and explicit Partner application through tax-rules, checks overlapping checkout scope, and derives PartnerTaxProfile from existing reviewed submissions. The new partner-overview read endpoint supports dashboard filters. Onboarding signals missing business facts. Checkout preserves policy and profile references and quote calculation metadata for linked supplies. No conversion of legacy bills, rate or payment changes. Existing statements retain their frozen allocation. Optional 28 index and 29 verification only. No SQL executed or deployment performed. TypeScript, full build, 112 automated checks and isolated browser controls passed. [Source audit](../business-operations/PARTNER_FINANCE_AUDIT.md) and [remaining acceptance work](../business-operations/PARTNER_FINANCE_ACCEPTANCE.md).

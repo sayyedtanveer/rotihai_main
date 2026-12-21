@@ -52,12 +52,20 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
   if (input.platformFee) sources.push({ id: "platform", description: "Platform fee", quantity: 1,
     grossPaise: input.platformFee, rule: assigned("platform"), couponEligible: false });
   const byRule = new Map(sources.map(source => [source.rule.id, source.rule]));
+  const linked=sources.filter(s=>s.rule.binding);
+  if(linked.length){
+    const {profiles}=await import("./partnerFinance");
+    const [profile]=await profiles(connection,supplyDay,input.chefId);
+    if(!profile?.view.version||linked.some(s=>s.rule.binding!.profileVersion!==profile.view.version)){
+      throw new CheckoutTaxUnavailable("The Partner tax profile changed or expired. Finance review is required.");
+    }
+  }
   let lines: CheckoutTaxLine[];
   try {
     lines = calculateInvoiceLines(sources, input.discount, rule => byRule.get(rule.id)!.checkout.jurisdiction, supplyDay)
       .map(line => {
         const rule = byRule.get(line.ruleId)!;
-        return { ...line, charge: rule.checkout.charge, inclusive: rule.inclusive, treatment: rule.checkout.treatment,
+        return { ...line, ...(rule.binding?{policy:rule.binding,issuerId:rule.issuerId,supplierId:rule.supplierId}:{}), charge: rule.checkout.charge, inclusive: rule.inclusive, treatment: rule.checkout.treatment,
           sourceUrl: rule.checkout.sourceUrl, liablePartyId: rule.liablePartyId, section95: rule.section95,
           ruleVersion: rule.version, placeOfSupply: rule.checkout.placeOfSupply, issuer: rule.issuer,
           irnRequired: rule.irnRequired, gstPaise: line.cgstPaise + line.sgstPaise + line.utgstPaise + line.igstPaise };

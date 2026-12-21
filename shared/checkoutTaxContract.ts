@@ -7,6 +7,9 @@ export type CheckoutTaxLine = {
   rateBps: number;
   inclusive: boolean;
   treatment: "taxable" | "exempt" | "nil_rated" | "zero_rated" | "out_of_scope";
+  policy?: {policyId:string;policyVersion:number;profileVersion:string};
+  issuerId?:string;
+  supplierId?:string;
   ruleId: string;
   ruleVersion: number;
   placeOfSupply: string;

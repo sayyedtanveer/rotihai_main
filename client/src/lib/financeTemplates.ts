@@ -28,9 +28,18 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
    date("from","Effective from","First day covered in India."),date("until","End date (exclusive)","First day no longer covered. An open period prevents overlapping versions.",true),
    f("category","Supply classification","Choose only the classification confirmed by Finance.",Object.fromEntries(allowed[v.template].map(k=>[k,categories[k]]))),
    f("classificationCode","HSN or SAC","Enter 4 to 8 digits from the official classification."));
-  if(v.category&&charge(v.category)&&v.template!=="adjustment")add("Where this rule applies",f("scope","Use at checkout","Only existing product, delivery and platform charges are supported. Approving the first checkout rule requires complete coverage.",{billing:"Invoice classification only",checkout:"Customer checkout and invoices"}));
+  if(v.category&&charge(v.category)&&v.template!=="adjustment")add("Where this rule applies",f("scope","Rule purpose","Only existing product, delivery and platform charges are supported. Approving the first checkout rule requires complete coverage.",{billing:"Invoice classification only",global:"Shared policy for eligible Partners",checkout:"Individual checkout rule"}));
+  if(v.scope==="global")add("Which Partners and responsibilities are covered?",
+   f("partnerType","Eligible Partner type","Choose both only if the professional decision explicitly covers both.",{HOME_CHEF:"Home Chef",RESTAURANT:"Restaurant / Hotel",both:"Both explicitly covered"}),
+   f("constitution","Legal constitution","Match the exact constitution in the verified legal identity."),
+   f("stateCode","Business state code","Two digits from the business registration."),
+   f("registration","Registration class","Match the verified declaration. Unregistered does not imply exemption.",{regular:"Regular",composition:"Composition",other:"Other reviewed registration",unregistered:"Unregistered"}),
+   f("issuerRole","Invoice issuer","Use the reviewed responsibility decision. For Partner issuance enter a reference issuer below and verify each actual issuer separately.",{partner:"Partner",platform:"RotiHai",operator:"E-commerce operator",other:"Other approved issuer"}),
+   f("reporterId","Reporting entity","Entity reference from the signed assessment."),
+   f("payeeId","Payment recipient","Use the contract reference, never bank details."),
+   f("tcs","TCS decision","Where TCS needs further treatment, checkout application is blocked.",{not_applicable:"Reviewed as not applicable",review_required:"Requires separate review"}));
   if(v.scope==="checkout"){
-   add("Kitchen coverage",f("chefId","Kitchen","Select the kitchen that sells these items.",{}),
+   add("Kitchen coverage",f("chefId","Partner kitchen","Select the Home Chef or restaurant supplying the basket.",{}),
     notes("pincodes","Delivery PIN codes","Use six digits per PIN, separated by commas or new lines."),
     ...(charge(v.category)==="food"?[f("productIds","Menu items","Select every item covered by this classification.",{},false,"products")]:[]),
     f("reportingCategory","Reporting category","Copy the category from the approved tax register."));
@@ -108,7 +117,10 @@ export function payload(action:string,v:Values){
  if(action==="tax"){
   const {template,sourceUrl,sourceDate,treatment,category,chefId,reportingCategory,legalBasis,classificationCode,issuerId,liablePartyId,name,address,gstin,fssai,discountTreatment}=v;
   const checkout=v.scope==="checkout"?{charge:charge(category),chefId,productIds:charge(category)==="food"?split(v.productIds):[],pincodes:split(v.pincodes),placeOfSupply,jurisdiction,treatment,sourceUrl,sourceEffectiveDate:sourceDate,reportingCategory}:undefined;
-  return {supplyKey,version:Number(v.version),from,until:until||undefined,attachment,facts:{category,legalBasis,classificationCode,supplierId:checkout?.charge==="food"?chefId:v.supplierId,issuerId,liablePartyId,
+  return {supplyKey,version:Number(v.version),from,until:until||undefined,attachment,facts:{
+   ...(v.scope==="global"?{policy:{partnerType:v.partnerType,constitution:v.constitution,stateCode:v.stateCode,registration:v.registration,issuerRole:v.issuerRole,reporterId:v.reporterId,payeeId:v.payeeId,tcs:v.tcs}}:{}),
+   ...(checkout&&v.policyId?{binding:{policyId:v.policyId,policyVersion:Number(v.policyVersion),profileVersion:v.profileVersion}}:{}),
+   category,legalBasis,classificationCode,supplierId:checkout?.charge==="food"?chefId:v.supplierId,issuerId,liablePartyId,
    issuer:{name,address,gstin,fssai:fssai||undefined},rateBps:Math.round(Number(v.rate)*100),inclusive:v.inclusive==="yes",section95:v.section95==="yes",itcRestricted:v.itcRestricted==="yes",irnRequired:v.irnRequired==="yes",discountTreatment,checkout,
    documentation:{template,revision:1,sourceUrl,sourceDate,reference,treatment,placeOfSupply,jurisdiction}}};
  }

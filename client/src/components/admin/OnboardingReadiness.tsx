@@ -15,7 +15,7 @@ type Step = {
   requirement: string; status: string; revision: number | null;
   evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
 };
-type Readiness = { decisionFingerprint?: string; qaOtpUntil?: number; needsTestPhone?: boolean; guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
+type Readiness = { billingProfile?:string; decisionFingerprint?: string; qaOtpUntil?: number; needsTestPhone?: boolean; guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
   assistedIntake?: { active: boolean; canEdit: boolean };
   revision?: number; approvalJourney?: ApprovalJourneyData;
   agreement?: {terms:string; version: number; content_digest: string}; acceptedAt?: string | null;
@@ -382,7 +382,12 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="font-semibold">Verification status</h2>
+      {applicant==="Partner" && (stage.keys.includes("tax_profile")||position===last) && <aside className="rounded-lg border p-3 text-sm">
+          <strong>Partner billing · {passport.billingProfile || "Check Finance"}</strong>
+          <p>Verify the legal constitution, signatory, business state and food licence. For GST registration check the certificate, type and dates. An unregistered Partner can declare that status without a GSTIN.</p>
+          <a className="underline" href="/admin/business-finance?view=gst-overview">Check billing coverage in Finance</a>
+        </aside>}
+        <div><h2 className="font-semibold">Verification status</h2>
         <p className="text-sm capitalize">{label(passport.approvalState)} · {completed} / {passport.steps.length} verified</p>
         {exceptions > 0 && <p className="text-sm text-destructive">{exceptions} steps require attention.</p>}
       </div>

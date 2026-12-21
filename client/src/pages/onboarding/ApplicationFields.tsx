@@ -36,6 +36,9 @@ export const titles: Record<string, string> = {
   tax_and_benefits_review: "Tax and benefits", agreement: "Review and accept agreement",
 };
 const fieldNames: Record<string, string> = {
+  constitution:"Business constitution as shown on your documents", authorizedName:"Authorized signatory’s full name",
+  stateCode:"Business state or UT code (2 digits, needed for billing)", gstRegistered:"Registered for GST?",
+  registrationType:"GST registration type", registeredFrom:"Registration effective from", registrationUntil:"First day no longer registered",
   residentialAddress: "Rider home address (private)", expiryDate: "Expiry date on document", description: "Kitchen description",
   beneficiary: "Bank account holder name", account: "Bank account number",
   ifsc: "IFSC code", building: "Building or house number", street: "Street or colony", area: "Locality or area", pincode: "PIN code",
@@ -56,10 +59,14 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
   fieldClass?: string;
 }) {
   return <div className="grid gap-4 sm:grid-cols-2">
-    {Object.entries(schema.shape).filter(([key]) => !hidden.includes(key)).map(([key, original]) => {
+    {Object.entries(schema.shape).filter(([key]) => !hidden.includes(key) && (!["registeredFrom","registrationUntil","registrationType","gstin"].includes(key)||value.gstRegistered!==false)).map(([key, original]) => {
       const optional = original instanceof z.ZodOptional;
       const field = optional ? original.unwrap() : original;
-      const changed = (next: unknown) => update({ ...value, [key]: next });
+      const changed = (next: unknown) => {
+        const copy={...value,[key]:next};
+        if(key==="gstRegistered"&&next===false) for(const name of ["registeredFrom","registrationUntil","registrationType","gstin"])delete copy[name];
+        update(copy);
+      };
       if (field instanceof z.ZodObject) {
         return <fieldset key={key} className="min-w-0 space-y-3 rounded-xl border border-[#eedbd1] p-3 sm:col-span-2">
           <legend className="px-1 font-medium">{fieldNames[key] ?? label(key)}</legend>
@@ -79,7 +86,7 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
       const helpId = "field-" + prefix + key + "-help";
       const describedBy = [guide && helpId, error && errorId].filter(Boolean).join(" ") || undefined;
       return <label key={key} className="grid gap-1 text-sm">
-        {guide?.label ?? fieldNames[key] ?? label(key)}{optional && <span className="text-muted-foreground">Optional</span>}
+        {guide?.label ?? fieldNames[key] ?? label(key)}{optional && <span className="text-muted-foreground">{["registeredFrom","registrationType"].includes(key)?"Needed for registered Partner billing":key==="stateCode"?"Needed for Partner billing":"Optional"}</span>}
         {field instanceof z.ZodEnum || field instanceof z.ZodBoolean ?
           <select className={fieldClass} value={value[key] === undefined ? "" : String(value[key])}
             aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
@@ -92,7 +99,7 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
           <input className={fieldClass} autoComplete="off" autoCapitalize={key === "ifsc" ? "characters" : undefined} placeholder={masked?.[key] ?? (key === "reference" ? referencePlaceholder : undefined) ?? applicationPlaceholders[key]}
             inputMode={["account", "mobile", "pincode", "number"].includes(key) ? "numeric" : undefined}
             aria-invalid={!!error} aria-label={guide?.label} aria-describedby={describedBy}
-            type={key==="account" ? "password" : field instanceof z.ZodNumber ? "number" : ["dateOfBirth","expiryDate"].includes(key) ? "date" : key === "nextDayPreorderOpensAt" ? "time" : "text"}
+            type={key==="account" ? "password" : field instanceof z.ZodNumber ? "number" : ["dateOfBirth","expiryDate","registeredFrom","registrationUntil"].includes(key) ? "date" : key === "nextDayPreorderOpensAt" ? "time" : "text"}
             step={field instanceof z.ZodNumber ? "any" : undefined}
             value={String(value[key] ?? "")}
             onChange={event => changed(event.target.value === "" ? undefined :

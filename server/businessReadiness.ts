@@ -549,6 +549,12 @@ export function registerBusinessReadinessRoutes(app: Express) {
         FROM public.business_onboarding_security_events e LEFT JOIN public.admin_users a ON a.id=e.actor_id
         WHERE e.case_id=${record.id} AND e.action <> 'review_note' ORDER BY e.id DESC LIMIT 50`);
       const readiness = await passport(tx, record);
+      let billingProfile:string|undefined;
+      if(record.chef_id&&record.state!=="rejected"){
+        const {profiles}=await import("./partnerFinance");
+        const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+        billingProfile=(await profiles(tx,day,String(record.chef_id)))[0]?.view.status;
+      }
       const hasIntake = readiness.assisted;
       const intakeAccess = (await currentNamedAccess(tx, req.admin!.adminId, "onboarding.create")) ??
         (await tx.execute(sql`SELECT 1 FROM public.business_operations_permissions
@@ -585,6 +591,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         WHERE e.case_id=${record.id} AND e.action IN ('application_approved','application_active','application_suspended')
         ORDER BY e.id DESC LIMIT 25`)).rows;
       return { state: record.state, revision: record.revision, approvalState: record.approval_state, ...readiness,
+        billingProfile,
         decisionFingerprint: readiness.ready ? await decisionFingerprint(tx, record, readiness) : undefined,
         guide: guide(Boolean(record.rider_id),readiness.steps,record.state,record.approval_state),
         ...(hasIntake && record.chef_id && intakeAccess && req.admin?.role === "super_admin" && !req.admin.managed && qaOtpAvailable()
