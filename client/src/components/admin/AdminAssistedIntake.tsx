@@ -4,7 +4,7 @@ import { formats as evidenceTypes,validateSelection } from "@shared/evidenceLimi
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { protectedProof, stepData } from "@shared/onboardingFields";
+import { intakeRules, needsGstProof, protectedProof, stepData } from "@shared/onboardingFields";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/apiClient";
 import { hybridPolicyError } from "@/lib/adminHybridDelivery";
@@ -146,13 +146,13 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
     setFailure(""); setNotice(""); setErrors({});
     if(Object.keys(masked).some(key=>!(key==="gstin"&&step.requirement==="tax_profile"&&values.gstRegistered===false)&&!values[key])){setFailure("Re-enter the masked fields before saving.");return;}
     if(bank && values.account!==confirmAccount){setFailure("Account numbers must match.");return;}
-    const valid = rules.safeParse(formData(shape, kitchen ? addressValues(values,sameAddress) : values));
+    const valid = intakeRules(step.requirement, !rider).safeParse(formData(shape, kitchen ? addressValues(values,sameAddress) : values));
     if (!valid.success) {
       setErrors(Object.fromEntries(valid.error.issues.map(issue => [issue.path.join("."), issue.message])));
       setFailure("Check the highlighted fields and try again.");
       return;
     }
-    if ((protectedProof.has(step.requirement) || replace || step.evidenceState) && !file && (!keep || replace)) {
+    if ((protectedProof.has(step.requirement) || needsGstProof(step.requirement,values) || replace || step.evidenceState) && !file && (!keep || replace)) {
       setFailure("Choose the supporting document to save this section.");
       return;
     }
@@ -219,7 +219,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
     }} />}
     <Fields schema={shape} value={values} update={next=>setValues(kitchen && next.kitchenAddress!==values.kitchenAddress
       ? {...next, confirmed:false, locationSource:undefined} : next)} errors={errors} masked={masked} fieldClass={fieldClass}
-      hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country", ...(sameAddress ? ["businessAddress"] : [])] : riderArea ? ["pincodes"] : []} />
+      hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country", ...(sameAddress ? ["businessAddress"] : [])] : riderArea ? ["pincodes"] : rider && step.requirement === "legal_identity" ? ["constitution","authorizedName"] : []} />
     {bank && <label className="grid gap-1 text-sm">Confirm account number (required)<input className={fieldClass} type="password" inputMode="numeric" autoComplete="new-password" value={confirmAccount} onChange={e=>setConfirmAccount(e.target.value)}/></label>}
     {kitchen && <div className="rh-setup"><KitchenLocation assisted values={values}
       patch={patch => {
@@ -246,7 +246,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
     {documentStatus}
     {keep && !replace && <p className="text-sm">Your saved document will be used for this revision.</p>}
     {(!keep || replace) && <label className="grid gap-1 text-sm font-medium">
-      <UploadGuide section={step.requirement} rider={rider} replace={!!step.evidenceState} />
+      <UploadGuide gstProof={needsGstProof(step.requirement,values)} section={step.requirement} rider={rider} replace={!!step.evidenceState} />
       <input key={fileVersion} className={fieldClass} type="file" accept={evidenceTypes.join(",")}
         onChange={event => setFile(event.target.files?.[0])} aria-describedby="assisted-file-help" />
       <span id="assisted-file-help" className="font-normal text-muted-foreground">

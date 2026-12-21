@@ -58,7 +58,7 @@ async function prepare(maker, viewer, browser, kind) {
     ...(rider ? { mode: "motor_vehicle", initialPassword: "Fixture test password" } : { categoryId: "fixture-category", businessType: "home" }) });
   const base = admin + "/" + id;
   const save = (requirement, data, doc) => ({ authorized: true, expectedRevision: 0, data, ...(doc ? { evidence: doc } : {}) });
-  const legal = save("legal_identity", { legalName: "Fixture Applicant" }, evidence);
+  const legal = save("legal_identity", { legalName: "Fixture Applicant", ...(rider ? {} : {constitution:"Sole proprietorship", authorizedName:"Fixture Applicant"}) }, evidence);
   await call(null, "PUT", base + "/assisted/steps/legal_identity", 401, legal);
   await call(viewer, "PUT", base + "/assisted/steps/legal_identity", 403, legal);
   await call(maker, "PUT", base + "/assisted/steps/verified_mobile", 403, save("verified_mobile", { mobile: phone }, evidence));
@@ -119,7 +119,7 @@ async function prepare(maker, viewer, browser, kind) {
     business_profile: [{ publicName: "Fixture Kitchen", email: "synthetic@example.test", language: "en", cuisines: ["Indian"], signatureDishes: ["Roti"], foodClassification: "veg" }],
     confirmed_kitchen: [{ businessAddress: address, kitchenAddress: address, confirmed: true, latitude: 19.07, longitude: 72.88, locationSource: "map_pin" }],
     fssai_standing: [{ kind: "registration", number: "11111111111111", officialReference: "Synthetic test", declaredStanding: "Fixture" }, evidence],
-    tax_profile: [{ gstRegistered: false }], permissions_review: [declaration, evidence], food_safety: [declaration],
+    tax_profile: [{ gstRegistered: false, stateCode: "27" }], permissions_review: [declaration, evidence], food_safety: [declaration],
     menu_readiness: [{ hours: "Lunch", preparationMinutes: 20, dailyCapacity: 20, allergens: "", packagingReady: true }],
     delivery_configuration: [{ foodPayoutBasis: "Fixture basis", settlementCycle: "Fixture cycle", cancellationAndRefundTerms: "Fixture only" }],
   };

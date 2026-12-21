@@ -127,9 +127,9 @@ async function onboarding(maker, checker, riderId, hotelId, newRiderId) {
   const bank={account:"00000000",beneficiary:"Fixture Person",ifsc:"TEST0000000"};
   const safety={hygiene:true,foodHandling:true,tamperProtection:true,pickupAndProof:true,roadSafety:true,privacy:true,incidentReporting:true};
   const fields={
-    legal_identity:{legalName:"Fixture Person"}, verified_mobile:{mobile:"9999999999"}, bank_beneficiary:bank,
+    legal_identity:{legalName:"Fixture Person",constitution:"Sole proprietorship",authorizedName:"Fixture Person"}, verified_mobile:{mobile:"9999999999"}, bank_beneficiary:bank,
     business_profile:{publicName:"Fixture Chef",email:"chef@example.test",language:"en",cuisines:[],signatureDishes:[],foodClassification:"veg"},
-    tax_profile:{gstRegistered:false}, confirmed_kitchen:{businessAddress:address,kitchenAddress:address,latitude:19.07,longitude:72.88,confirmed:true},
+    tax_profile:{gstRegistered: false, stateCode: "27"}, confirmed_kitchen:{businessAddress:address,kitchenAddress:address,latitude:19.07,longitude:72.88,confirmed:true},
     fssai_standing:{kind:"registration",number:"11111111111111",officialReference:"Fixture FSSAI",declaredStanding:"Fixture record"},
     permissions_review:attest,food_safety:attest,menu_readiness:{hours:"09:00-18:00",preparationMinutes:20,dailyCapacity:10,allergens:"",packagingReady:true},
     delivery_configuration:{foodPayoutBasis:"Fixture basis",settlementCycle:"Fixture cycle",cancellationAndRefundTerms:"Fixture terms"},

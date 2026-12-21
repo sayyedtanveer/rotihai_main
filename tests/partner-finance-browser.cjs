@@ -10,6 +10,7 @@ const esbuild=require("esbuild");
     import {PartnerFinanceOverview} from "./client/src/components/admin/PartnerFinanceOverview";
     import {FinanceForm} from "./client/src/components/admin/FinanceForm";
     import {Fields} from "./client/src/pages/onboarding/ApplicationFields";
+    import {UploadGuide} from "./client/src/components/UploadGuide";
     import {stepData} from "./shared/onboardingFields";
     import {useState} from "react";
     function App(){
@@ -17,6 +18,7 @@ const esbuild=require("esbuild");
       return <QueryClientProvider client={new QueryClient()}>
        <PartnerFinanceOverview/>
        <FinanceForm action="tax" disabled={false} execute approve onSave={()=>{}}/>
+       <UploadGuide section="tax_profile" rider={false} replace={false} gstProof={value.gstRegistered===true}/>
        <Fields schema={stepData.tax_profile.innerType()} value={value} update={set}/>
       </QueryClientProvider>
     }
@@ -50,10 +52,19 @@ const esbuild=require("esbuild");
    await page.locator("#tax-scope").selectOption("global");
    await page.locator("#tax-partnerType").selectOption("HOME_CHEF");
    assert.equal(await page.locator("#tax-chefId").count(),0);
+   assert.equal(await page.getByLabel(/GST registration type/).count(),0);
+   await page.getByLabel(/Business state or UT code/).fill("27");
    await page.getByLabel(/Registered for GST/).selectOption("false");
    assert.equal(await page.getByLabel(/GST registration type/).count(),0);
    await page.getByLabel(/Registered for GST/).selectOption("true");
    await page.getByLabel(/GST registration type/).selectOption("regular");
+   await page.getByText(/Upload the GST registration certificate/).waitFor();
+   await page.getByLabel(/^GSTIN/).last().fill("27abcde1234f1z5");
+   assert.equal(await page.getByLabel(/^GSTIN/).last().inputValue(),"27ABCDE1234F1Z5");
+   await page.getByLabel(/Registered for GST/).selectOption("false");
+   assert.equal(await page.getByText(/Upload the GST registration certificate/).count(),0);
+   await page.getByLabel(/Registered for GST/).selectOption("true");
+   assert.equal(await page.getByLabel(/^GSTIN/).last().inputValue(),"");
    console.log("PASS Partner overview, filtering, preview scope, global template and registration controls");
  }finally{await browser.close()}
 })().catch(error=>{console.error(error.message);process.exitCode=1});

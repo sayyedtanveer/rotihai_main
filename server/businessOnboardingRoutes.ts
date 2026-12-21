@@ -50,7 +50,7 @@ async function approvalQueueItem(tx: Tx, record: QueueCase, options: {
     label = "Readiness checks are unavailable";
   } else {
     const readiness = await load();
-    const activationBlockers = record.approval_state === "approved" ? await onboardingActivationBlockers(tx, record, readiness) : [];
+    const activationBlockers = (record.approval_state === "approved" || (record.chef_id && readiness.ready)) ? await onboardingActivationBlockers(tx, record, readiness) : [];
     eligible = readiness.ready && !activationBlockers.length && !readiness.localQa;
     const decision = await onboardingDecisionContext(tx, record, readiness, { ...options, activationBlockers });
     if (options.roster && decision.permission) {

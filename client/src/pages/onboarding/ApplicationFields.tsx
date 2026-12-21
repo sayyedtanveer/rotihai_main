@@ -36,8 +36,8 @@ export const titles: Record<string, string> = {
   tax_and_benefits_review: "Tax and benefits", agreement: "Review and accept agreement",
 };
 const fieldNames: Record<string, string> = {
-  constitution:"Business constitution as shown on your documents", authorizedName:"Authorized signatory’s full name",
-  stateCode:"Business state or UT code (2 digits, needed for billing)", gstRegistered:"Registered for GST?",
+  constitution:"Legal constitution (business structure)", authorizedName:"Authorized signatory’s full name",
+  gstin:"GSTIN", pan:"PAN", stateCode:"Business state or UT code", gstRegistered:"Registered for GST?",
   registrationType:"GST registration type", registeredFrom:"Registration effective from", registrationUntil:"First day no longer registered",
   residentialAddress: "Rider home address (private)", expiryDate: "Expiry date on document", description: "Kitchen description",
   beneficiary: "Bank account holder name", account: "Bank account number",
@@ -59,12 +59,15 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
   fieldClass?: string;
 }) {
   return <div className="grid gap-4 sm:grid-cols-2">
-    {Object.entries(schema.shape).filter(([key]) => !hidden.includes(key) && (!["registeredFrom","registrationUntil","registrationType","gstin"].includes(key)||value.gstRegistered!==false)).map(([key, original]) => {
+    {Object.entries(schema.shape).sort(([a],[b]) => {
+      const order = ["gstRegistered","stateCode","pan","gstin","registrationType","registeredFrom","registrationUntil"];
+      return order.indexOf(a) - order.indexOf(b);
+    }).filter(([key]) => !hidden.includes(key) && (!["registeredFrom","registrationUntil","registrationType","gstin"].includes(key)||value.gstRegistered===true)).map(([key, original]) => {
       const optional = original instanceof z.ZodOptional;
       const field = optional ? original.unwrap() : original;
       const changed = (next: unknown) => {
         const copy={...value,[key]:next};
-        if(key==="gstRegistered"&&next===false) for(const name of ["registeredFrom","registrationUntil","registrationType","gstin"])delete copy[name];
+        if(key==="gstRegistered"&&next!==true) for(const name of ["registeredFrom","registrationUntil","registrationType","gstin"])delete copy[name];
         update(copy);
       };
       if (field instanceof z.ZodObject) {
@@ -83,10 +86,16 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
       const error = errors?.[prefix + key];
       const errorId = "field-" + prefix + key + "-error";
       const guide = key === "reference" ? referenceGuide : undefined;
+      const requiredForBilling = ["constitution","authorizedName","stateCode","gstin","registrationType","registeredFrom"].includes(key);
+      const hint = key === "constitution" ? "Use the legal structure on the documents, e.g. sole proprietorship or partnership."
+        : key === "authorizedName" ? "For a sole proprietor signing personally, enter the owner's full name."
+        : key === "stateCode" ? "Use two digits, e.g. 27 for Maharashtra."
+        : key === "gstRegistered" ? "Choose No if unregistered. This does not set a GST rate."
+        : undefined;
       const helpId = "field-" + prefix + key + "-help";
-      const describedBy = [guide && helpId, error && errorId].filter(Boolean).join(" ") || undefined;
+      const describedBy = [(guide || hint) && helpId, error && errorId].filter(Boolean).join(" ") || undefined;
       return <label key={key} className="grid gap-1 text-sm">
-        {guide?.label ?? fieldNames[key] ?? label(key)}{optional && <span className="text-muted-foreground">{["registeredFrom","registrationType"].includes(key)?"Needed for registered Partner billing":key==="stateCode"?"Needed for Partner billing":"Optional"}</span>}
+        {guide?.label ?? fieldNames[key] ?? label(key)}{optional && <span className="text-muted-foreground">{requiredForBilling ? "Required" : "Optional"}</span>}
         {field instanceof z.ZodEnum || field instanceof z.ZodBoolean ?
           <select className={fieldClass} value={value[key] === undefined ? "" : String(value[key])}
             aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
@@ -96,15 +105,19 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
             {field instanceof z.ZodBoolean ? <><option value="true">Yes</option><option value="false">No</option></> :
               field.options.map((option: string) => <option key={option} value={option}>{label(option)}</option>)}
           </select> :
-          <input className={fieldClass} autoComplete="off" autoCapitalize={key === "ifsc" ? "characters" : undefined} placeholder={masked?.[key] ?? (key === "reference" ? referencePlaceholder : undefined) ?? applicationPlaceholders[key]}
-            inputMode={["account", "mobile", "pincode", "number"].includes(key) ? "numeric" : undefined}
+          <input className={fieldClass} autoComplete="off" list={key==="constitution"?"partner-business-types":undefined} autoCapitalize={key === "ifsc" ? "characters" : undefined} placeholder={masked?.[key] ?? (key === "reference" ? referencePlaceholder : undefined) ?? applicationPlaceholders[key]}
+            inputMode={["account", "mobile", "pincode", "number", "stateCode"].includes(key) ? "numeric" : undefined}
             aria-invalid={!!error} aria-label={guide?.label} aria-describedby={describedBy}
             type={key==="account" ? "password" : field instanceof z.ZodNumber ? "number" : ["dateOfBirth","expiryDate","registeredFrom","registrationUntil"].includes(key) ? "date" : key === "nextDayPreorderOpensAt" ? "time" : "text"}
             step={field instanceof z.ZodNumber ? "any" : undefined}
             value={String(value[key] ?? "")}
             onChange={event => changed(event.target.value === "" ? undefined :
               field instanceof z.ZodNumber ? Number(event.target.value) :
-                key === "ifsc" ? event.target.value.toUpperCase() : event.target.value)} />}
+                ["ifsc","pan","gstin"].includes(key) ? event.target.value.toUpperCase() : event.target.value)} />}
+        {key === "constitution" && <datalist id="partner-business-types">
+          {["Sole proprietorship","Partnership","LLP","Private limited company","Public limited company","Individual"].map(name=><option key={name} value={name}/>)}
+        </datalist>}
+        {hint && <span id={helpId} className="text-xs text-muted-foreground">{hint}</span>}
         {guide && <span id={helpId} className="rh-muted text-xs leading-relaxed">{guide.help}</span>}
         {field instanceof z.ZodArray && <span className="text-muted-foreground">Separate entries with commas.</span>}
         {error && <span id={errorId} className="text-destructive">{error}</span>}

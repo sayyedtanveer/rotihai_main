@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { getApiUrl } from "@/lib/apiBase";
-import { protectedProof, stepData } from "@shared/onboardingFields";
+import { intakeRules, needsGstProof, protectedProof, stepData } from "@shared/onboardingFields";
 import { AddressChoice, addressesMatch, addressValues, Fields, fileContents, formData, label, titles, type Values } from "./onboarding/ApplicationFields";
 import { ApplicantStart } from "./onboarding/ApplicantStart";
 import { KitchenLocation } from "./onboarding/KitchenLocation";
@@ -244,6 +244,8 @@ export default function BusinessApplication() {
   });
   const activeStep = steps.find(step => step.requirement === active);
   const rules = stepData[active];
+  const validation = intakeRules(active, record?.kind === "partner");
+  const gstProof = needsGstProof(active, values);
   const shape = rules instanceof z.ZodEffects ? rules.innerType() : rules;
   const changeStep = (step: string) => {
     if (step === active && selected && !menuPanel) {
@@ -353,9 +355,9 @@ export default function BusinessApplication() {
       .finally(() => { if (alive) setHydrating(false); });
     return () => { alive = false; };
   }, [active, authenticatedRequest, editable, locale, record?.suggestedProfile, revision]);
-  const canAutosave = editable && online && !hydrating && consent && !file && !protectedProof.has(active) && shape instanceof z.ZodObject;
+  const canAutosave = editable && online && !hydrating && consent && !file && !protectedProof.has(active) && !gstProof && shape instanceof z.ZodObject;
   const formValues = active === "confirmed_kitchen" ? addressValues(values,sameAddress) : values;
-  const validatedDraft = canAutosave ? rules.safeParse(formData(shape as z.ZodObject<z.ZodRawShape>, formValues)) : undefined;
+  const validatedDraft = canAutosave ? validation.safeParse(formData(shape as z.ZodObject<z.ZodRawShape>, formValues)) : undefined;
   const autosaveKey = validatedDraft?.success ? JSON.stringify([active, validatedDraft.data]) : "";
   const currentValues = JSON.stringify(formValues);
   const dirty = editable && (Boolean(file) || (currentValues !== "{}" && currentValues !== savedValues));
@@ -568,7 +570,7 @@ export default function BusinessApplication() {
         <p className="my-2 text-sm">Upload PDF, JPG or PNG. Maximum size 2 MB. Kitchen photos can be up to 5 MB. Select a section to attach evidence.</p>
         <div className="grid gap-2 sm:grid-cols-2">{steps.filter(step=>step.requirement!=="agreement" && step.requirement!=="verified_mobile").map(step=>
           <button key={step.requirement} type="button" disabled={action.isPending} className="rounded-lg border p-3 text-left text-sm" onClick={()=>changeStep(step.requirement)}>
-            {label(step.requirement)} · {step.evidenceState?label(step.evidenceState):protectedProof.has(step.requirement)?"Required":"Optional"}
+            {label(step.requirement)} · {step.evidenceState?label(step.evidenceState):protectedProof.has(step.requirement)?"Required":step.requirement==="tax_profile"?"Required if GST registered":"Optional"}
           </button>)}</div>
       </details>}
       {editable && !menuPanel ? <section className="rh-card space-y-4 p-4 sm:p-6" aria-label="Current application step">
@@ -610,13 +612,13 @@ export default function BusinessApplication() {
         : !hydrating && shape instanceof z.ZodObject && <form key={active} className="rh-enter space-y-4" onSubmit={async event => {
           event.preventDefault();
           if (!consent || action.isPending || !online) return;
-          const parsed = rules.safeParse(formData(shape, formValues));
+          const parsed = validation.safeParse(formData(shape, formValues));
           if (!parsed.success) {
             setFieldErrors(Object.fromEntries(parsed.error.issues.map(issue => [issue.path.join("."), issue.message])));
             setErrors(parsed.error.issues.map(issue => (issue.path.length ? label(issue.path.join(" ")) + " · " : "") + issue.message));
             return;
           }
-          if (protectedProof.has(active) && !file) { setErrors(["Attach the supporting evidence for this step."]); return; }
+          if ((protectedProof.has(active) || gstProof) && !file) { setErrors(["Attach the supporting evidence for this step."]); return; }
           const attachment=file;
           setErrors([]); setFieldErrors({});
           hydrated.current = active;
@@ -699,7 +701,7 @@ export default function BusinessApplication() {
               patch={patch => { select(active); setValues(current => ({ ...current, ...patch })); }} />
           </>}
           {Object.hasOwn(stepData,active) && <label className="rh-soft-card grid gap-2 p-3.5 text-sm">
-            <UploadGuide section={active} rider={record.kind==="rider"} replace={!!activeStep?.evidenceState} />
+            <UploadGuide gstProof={gstProof} section={active} rider={record.kind==="rider"} replace={!!activeStep?.evidenceState} />
             <input className="min-h-12 min-w-0 rounded-xl border bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-[#ffede1] file:px-3 file:py-2 file:font-semibold" key={active + String(action.isSuccess)}
               type="file" accept="application/pdf,image/jpeg,image/png" onChange={event => { void chooseFile(event.target.files?.[0]); }} />
             <span className="rh-muted flex items-start gap-2 text-xs"><LockKeyhole className="shrink-0" size={14} aria-hidden="true" /> Only authorized reviewers can open this file. Cover unnecessary identifiers before uploading.</span>

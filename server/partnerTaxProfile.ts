@@ -66,3 +66,10 @@ export function checkProfile(profile:ReturnType<typeof partnerTaxProfile>,policy
     issuer.name===input.issuer.name&&(!input.issuer.fssai||issuer.fssai===input.issuer.fssai);
   return input.issuerId!==view.chefId;
 }
+
+/** Finance uses the same verified inputs before and after activation. */
+export function partnerBillingBlocker(approval: string, status: string) {
+  if (approval !== "pending" && approval !== "approved") return;
+  const expected = approval === "pending" ? "Activation pending" : "Approved";
+  if (status !== expected) return "Partner billing - " + status + ". Check the verified onboarding details.";
+}

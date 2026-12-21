@@ -11,10 +11,10 @@ const bank: Group = ["Bank & payouts", "Match the account holder to bank evidenc
 const agreement: Group = ["Agreement", "Preview the terms. Share a private invitation so the applicant can verify their phone, accept and submit. Only they can sign.", ["agreement"]];
 const partner: Group[] = [
   ["Partner type", "Check the business type chosen at intake. For a wrong category, ask a supervisor before collecting evidence.", []],
-  ["Owner & contact", "Use the legal owner’s name and representative as shown on the proof. The applicant verifies their own mobile.", ["legal_identity","verified_mobile"]],
+  ["Owner & contact", "Enter the legal name, business structure and authorized signatory from the proof. The applicant verifies their own mobile.", ["legal_identity","verified_mobile"]],
   ["Kitchen profile", "Use the public name customers should see, for example Sunshine Kitchen. Add cuisines and a contact email.", ["business_profile"]],
   ["Pickup location", "Confirm both addresses and the exact pickup pin with the kitchen. Keep a home address private.", ["confirmed_kitchen"]],
-  ["Documents & compliance", "Check the applicable tax registration, food licence and permissions. Replace only the evidence returned for correction.", ["tax_profile","fssai_standing","permissions_review","food_safety"]],
+  ["Documents & compliance", "Enter the business state code. If GST registered, include the GSTIN, type, effective date and certificate. Check the food licence and permissions. Replace only the evidence returned for correction.", ["tax_profile","fssai_standing","permissions_review","food_safety"]],
   bank,
   ["Menu & delivery", "Check product prices, hours, capacity, allergens and settlement terms. Home chefs use RotiHai riders. Check hotel eligibility separately from delivery fees and payouts.", ["menu_readiness","delivery_configuration"]],
   agreement,
