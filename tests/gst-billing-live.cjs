@@ -117,13 +117,19 @@ async function main(){
       if(await field(key).evaluate(x=>x.tagName)==="SELECT")await field(key).selectOption(value);
       else await field(key).fill(value);
     }
+    const sampleFile={name:"training.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic UI fixture")};
+    await field("attachment").setInputFiles(sampleFile);
+    await btn("Replace PDF").waitFor();
     await btn("Preview").click();
     await btn("Edit details").click();
+    await panel.getByText("training.pdf",{exact:true}).waitFor();
+    await btn("Remove PDF").click();
     assert.equal(await field("rate").inputValue(),"5");
     await field("legalBasis").fill("Updated training decision");
     await btn("Preview").click();
     await btn("Prepare GST rule").click();
     await panel.getByText(/Recorded · Prepare GST rule/).waitFor();
+    await btn("Start another").waitFor();
     const training=(await call("GET",finance+"/tax-rules",200,undefined,maker)).rows.find(r=>r.supply_key==="Training commission");
     assert.equal(training.facts.legalBasis,"Updated training decision");
     const reviewPath=finance+"/tax-rules/"+training.id;

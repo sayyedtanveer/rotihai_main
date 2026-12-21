@@ -77,10 +77,11 @@ function amend(row:Row):Values{
  const raw={...f,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
  return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
 }
+const term:Values={gstin:"GSTIN",fssai:"FSSAI licence",section95:"Section 9(5)",itcRestricted:"Input tax credit restricted",irnRequired:"IRN required",classificationCode:"HSN or SAC",documentation:"Official source",facts:"Supply and issuer",reviews:"Review history",sourceDate:"Notification effective date",sourceUrl:"Official document",legalBasis:"Business justification",prepared_by:"Prepared by",approved_by:"Approved by",supplierId:"Supplier reference",issuerId:"Issuer reference",liablePartyId:"Liable party",checkout:"Checkout coverage",template:"Template",rateBps:"GST rate",valid_until:"End date (exclusive)",inclusive:"Price treatment"};
 function factsView(row:Row){
- return <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row).filter(([,v])=>v!=null).map(([k,v])=>
-  <div className="min-w-0 break-words rounded-lg bg-muted/50 p-2" key={k}><dt className="text-xs font-semibold text-muted-foreground">{label(k)}</dt>
-  <dd>{typeof v==="object"?Array.isArray(v)?v.map((a,i)=><div key={i}>{typeof a==="object"?factsView(a):String(a)}</div>):factsView(v as Row):typeof v==="boolean"?v?"Yes":"No":cell(k,v)}</dd></div>)}</dl>
+ return <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row).filter(([k,v])=>v!=null&&k!=="evidence"&&!(row.facts&&["classification_code","category","checkout","legal_basis","issuer_name","rate_bps","inclusive","liable_party"].includes(k))).map(([k,v])=>
+  <div className="min-w-0 break-words rounded-lg bg-muted/50 p-2" key={k}><dt className="text-xs font-semibold text-muted-foreground">{term[k]||label(k)}</dt>
+  <dd>{typeof v==="object"?Array.isArray(v)?v.map((a,i)=><div key={i}>{typeof a==="object"?factsView(a):String(a)}</div>):factsView(v as Row):k==="inclusive"?cell(k,v):typeof v==="boolean"?v?"Yes":"No":cell(k,v)}</dd></div>)}</dl>
 }
 export default function AdminBusinessFinance(){
   const { data: session } = useVerifiedAdminSession();
@@ -147,6 +148,7 @@ export default function AdminBusinessFinance(){
      {!!actions[section]&&!available.length&&session&&<p className="text-sm">View only. Ask your Finance administrator for the role required to prepare or review records.</p>}
      {!!table.data?.length&&<div className="flex flex-wrap items-center justify-between gap-2 pt-3"><h2 className="font-semibold">Recent records · {table.data.length}</h2>
        <input className="rounded-lg border bg-background p-2 text-sm" aria-label="Search recent records" placeholder="Search by name, ID or status" value={search} onChange={e=>filter(e.target.value)}/></div>}
+     {search.trim()&&!!table.data?.length&&!table.data.some(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase()))&&<p role="status" className="text-sm">No matching records. <button className="underline" onClick={()=>filter("")}>Clear search</button></p>}
      {table.data?.filter(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase())).map((row,i)=>{
       const id=String(row.id||""),state=status(row),own=[row.prepared_by,row.created_by,row.maker_id].includes(session?.id);
       const button=(key:string,title:string,values:Values={id})=>available.includes(key)&&<Button size="sm" variant="outline" onClick={()=>begin({section,action:key,values,serial:Date.now()})}>{title}</Button>;

@@ -31,6 +31,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
  const draftable=["tax","commission","customer","partner","rider","runs","credit","debit"].includes(action);
  const [v,set]=useState<Values>(seed||{}),[problem,warn]=useState(""),[notice,inform]=useState(""),[errors,show]=useState<Values>({});
  const [preview,review]=useState(false),[busy,lock]=useState(false),[done,finish]=useState(false),[revision,rev]=useState(0);
+ const [expanded,expand]=useState(!!seed);
  const [saved,remember]=useState<Values>(),[ready,enable]=useState(false);
  const form=useRef<HTMLFormElement>(null);
  const draftUrl=base+"/drafts/"+action;
@@ -40,7 +41,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
   if(draftable&&!disabled)api.get(draftUrl).then(({data})=>{
    if(!alive)return;
    rev(data.revision);enable(true);
-   if(data.values&&Object.keys(data.values).length){remember(data.values);if(!seed)set(old=>Object.keys(old).length?old:data.values);}
+   if(data.values&&Object.keys(data.values).length){expand(true);remember(data.values);if(!seed)set(old=>Object.keys(old).length?old:data.values);}
   }).catch(()=>{if(alive)inform("Draft storage unavailable. You can still preview your entries.")});
   return ()=>{alive=false};
  },[action,disabled]);
@@ -64,8 +65,9 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
  }
  async function file(pdf?:File){
   const clean={...v};delete clean.attachment;delete clean.evidenceDigest;delete clean.filename;delete clean.reattach;
-  set(clean);warn("");
-  if(!pdf)return;
+  if(!pdf){set(clean);warn("");return}
+  warn("");
+
   lock(true);
   try{
    if(pdf.size>2097152||pdf.type!=="application/pdf")throw Error("Choose a PDF up to 2 MB. Export a smaller copy only if signatures remain intact.");
@@ -100,10 +102,10 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
    const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,clean));
    finish(true);onSave();
    inform("Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"An independent Finance reviewer can now open this version.":"Check the updated records below."));
-   if(saved&&ready&&!seed)try{await saveDraft({})}catch{warn("Recorded successfully. An older draft still exists. Do not submit it again.")}
+   if(saved&&ready&&(!seed||saved.supplyKey===clean.supplyKey&&saved.version===clean.version))try{await saveDraft({})}catch{warn("Recorded successfully. An older draft still exists. Do not submit it again.")}
   }catch(e){warn(message(e))}finally{lock(false)}
  }
- return <details open={!!seed||!!saved||undefined} className="group rounded-xl border bg-card shadow-sm">
+ return <details open={expanded} onToggle={event=>expand(event.currentTarget.open)} className="group rounded-xl border bg-card shadow-sm">
   <summary className="cursor-pointer p-4 text-sm font-semibold marker:text-primary">{title}</summary>
   <form ref={form} className="scroll-mt-24 space-y-4 border-t p-4 sm:p-6" noValidate onSubmit={event=>{event.preventDefault();void run()}}>
    <p className="text-sm text-muted-foreground">{hint}</p>
@@ -130,13 +132,17 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
      return <div key={key} className={"space-y-1.5 text-sm "+(type==="products"?"md:col-span-2":"")}>
       <label htmlFor={id} className="font-medium">{label} <span className="text-xs text-muted-foreground">{optional?"Optional":"Required"}</span></label>
       {type==="products"?<div className="max-h-52 overflow-auto rounded-lg border p-2">{products.length?products.map(p=><label key={p.id} className="flex gap-2 p-2"><input name={key} type="checkbox" checked={split(value).includes(p.id)} onChange={e=>change(key,(e.target.checked?[...split(value),p.id]:split(value).filter(x=>x!==p.id)).join(","))}/>{p.name}</label>):v.chefId?"No menu items loaded. Check the kitchen and retry.":"Choose a kitchen first."}</div>
-      :type==="file"?<><input id={id} name={key} type="file" accept="application/pdf" className={input} onChange={e=>void file(e.target.files?.[0])}/>{v.filename&&<p>{v.filename} · Ready for screening <button type="button" className="underline" onClick={()=>void file()}>Remove PDF</button></p>}</>
+      :type==="file"?<><input id={id} name={key} type="file" accept="application/pdf" className={v.filename?"sr-only":input} onChange={e=>{const pick=e.target.files?.[0];e.target.value="";if(pick)void file(pick)}}/>
+       {v.filename&&<div className="space-y-2 rounded-lg border p-3"><p className="break-all font-medium">{v.filename}</p><p className="text-xs">Attached · Scanned when you submit</p>
+        <div className="flex flex-wrap gap-3"><button type="button" className="font-medium underline" onClick={()=>document.getElementById(id)?.click()}>Replace PDF</button>
+        <button type="button" className="underline" onClick={()=>void file()}>Remove PDF</button></div></div>}</>
       :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} value={k}>{x}</option>)}</select>
       :type==="lines"?<textarea {...props} rows={3}/>:<input {...props} type={type||"text"}/>}
       <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
       {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}
      </div>
     })}</div></fieldset>)}
+   {v.reattach&&!v.attachment&&!done&&<p className="text-sm">This draft needs its supporting PDF. Attach the original file again before preview.</p>}
    {problem&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{problem}</p>}
    {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
    <div className="flex flex-wrap gap-2">{done?<Button type="button" onClick={()=>edit({})}>Start another</Button>:<>

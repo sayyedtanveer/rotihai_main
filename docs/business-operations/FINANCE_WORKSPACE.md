@@ -50,4 +50,14 @@ Run database/manual-migrations/business-operations/26_FINANCE_WORKSPACE.sql once
 
 ## Evidence and acceptance
 
-Disposable PostgreSQL and Chrome used synthetic records and mock payments. Tests cover template selection, required fields, stale drafts, preview and editing, independent review, rejected approvals, quote arithmetic, invoice issuance, credit notes, refund and settlement. The settlement fixture seeds delivery and the Partner liability. It does not exercise a bank. The operator reported the QA migration verified. Verify the hosted UI separately using a synthetic maker and independent checker, including successful scanned PDF upload, retrieval, source and period checks and payment reconciliation. No production acceptance is implied.
+Disposable PostgreSQL and Chrome used synthetic records and mock payments. Tests cover template selection, required fields, stale drafts, preview and editing, independent review, rejected approvals, quote arithmetic, invoice issuance, credit notes, refund and settlement. The settlement fixture seeds delivery and the Partner liability. It does not exercise a bank. The operator reported the QA migration verified. Hosted QA acceptance remains partial. No production acceptance is implied.
+
+### Hosted QA · 21 December 2026
+
+PR #136 merged into QA at c210578. Render QA returned 200 with the matching revision and the deployed page displayed the new transaction selector. Signed-in QA Admin opened all 14 views. This navigation check does not certify every write or list query.
+
+The test maker selected Platform commission GST and saved a private draft. Reload restored revision 1 and its rule name, rate and reason. The maker attached RH136-Finance-QA.pdf, previewed, edited the justification and submitted a synthetic invoice-only version. It appeared under Submitted for review. ClamAV 1.5.5 reported clean. The original and retrieved 631-byte document had the same SHA-256, aacc98ca0a8ade09202e2aee8d43e93d17bde5cb72f56725797625831ba26ec0. The maker withdrew the submission and the reason remained visible. No checkout rule or payment was activated.
+
+Follow-up RH-137 addresses a misleading empty browser file control after Edit details, preserves the open confirmation after draft completion and removes repeated classification fields. No further SQL is needed.
+
+Local coverage includes 86 passing billing, role and template checks, plus a focused 390px Finance test. The older full browser smoke stopped at the separate onboarding Overview heading. The focused test verifies disabled issuance and payout grouping against an intercepted API. Hosted checker approval, invoice issuance and paid settlement remain unverified. The dummy notification reference and rate are test data only.
