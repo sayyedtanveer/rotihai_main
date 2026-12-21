@@ -26,7 +26,7 @@ function verify(env) {
   assert.equal(count, rows.filter(r=>r.on!==null).length + 5);
   assert.deepEqual(mismatches, []);
   assert.deepEqual(rows, original);
-  assert.equal(evaluateFeatures(rows, 1).length, 35);
+  assert.equal(evaluateFeatures(rows, 1).length, 34);
 }
 test("all report flags and hosted gates preserve exact inherited defaults",()=>{
   for (const row of environmentReport(qa)) {

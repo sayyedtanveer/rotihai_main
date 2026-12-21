@@ -17,12 +17,15 @@ function harness(deliveryPricingVersion=1, additionalMocks={}){
  const db={query:{orders:{findFirst:async o=>orders.find(r=>match(r,o.where))},checkoutQuotes:{findFirst:async o=>quotes.find(r=>match(r,o.where))},paymentSettings:{findFirst:async()=>config},walletSettings:{findFirst:async()=>walletSettings}},
  insert:t=>({values:v=>{const insert=()=>{if(t.name==='orders'&&orders.some(o=>o.billingQuoteId===v.billingQuoteId||v.billingIdempotencyKey&&o.billingIdempotencyKey===v.billingIdempotencyKey)){const e=new Error('unique');e.code='23505';throw e;}records(t).push({...v});return [v];};return {then:(resolve,reject)=>Promise.resolve().then(insert).then(resolve,reject),returning:async()=>insert()};}}),
  select:()=>({from:t=>({where:filter=>({for:async()=>records(t).filter(r=>match(r,filter))})})}),
- execute:async statement=>({rows:[{reserved:statement.text.includes('bonusCreditPaise')?orders.reduce((n,o)=>n+Number(o.billingSnapshot?.bill.bonusCreditPaise||0),0):orders.filter(o=>o.paymentStatus!=='paid').reduce((n,o)=>n+Number(o.walletAmountUsed||0),0),count:orders.filter(o=>o.billingSnapshot?.bill.bonusCreditPaise>0).length}]}),
+ execute:async statement=>statement.text.includes("to_regclass")?{rows:[{absent:true}]}:({rows:[{reserved:statement.text.includes('bonusCreditPaise')?orders.reduce((n,o)=>n+Number(o.billingSnapshot?.bill.bonusCreditPaise||0),0):orders.filter(o=>o.paymentStatus!=='paid').reduce((n,o)=>n+Number(o.walletAmountUsed||0),0),count:orders.filter(o=>o.billingSnapshot?.bill.bonusCreditPaise>0).length}]}),
  transaction:fn=>{const result=queue.then(()=>fn(db));queue=result.catch(()=>{});return result;}};
  const promotions=new Map();
  const mocks={"./hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),'./services/offerService':{getActiveOffersForProducts:async()=>promotions,recordOfferUsage:async()=>{}},'@shared/db':{db},'@shared/schema':table,'drizzle-orm':{eq:(key,value)=>({key,value}),and:(...values)=>({kind:'and',values}),sql:(segments,...values)=>({text:segments.join('?'),values})},'./storage':{storage:{getChefById:async()=>kitchen,getProductById:async id=>products.find(current=>current.id===id),getVariantById:async id=>variants.find(variant=>variant.id===id),getDeliverySettings:async()=>slabs,getUser:async()=>user,applyReferralBonus:async(code,id,subtotal,options)=>attributions.push({code,id,subtotal,orderId:options.orderId}),verifyCoupon:async(code)=>{if(code!=='SAVE')throw new Error('Invalid coupon');return {discountAmount:10};}}},'./userAuth':{verifyToken:t=>t==='valid'?{userId:'u1',phoneVerified:true,referralSignup:true}:t==='phone-only'?{userId:'u1'}:null,hasVerifiedCustomerPhone:u=>u?.phoneVerified===true}};
+ mocks['@shared/db'].sql=mocks['drizzle-orm'].sql;
+ mocks['./businessInvoiceModel']={};
+ mocks['./businessGstRegistry']={};
  Object.assign(mocks, additionalMocks);
- const cache={};function load(name){if(name==="./businessSwitchState")return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);if(mocks[name])return mocks[name];if(!name.startsWith('@shared/'))return require(name);const file='shared/'+name.slice(8)+'.ts';return moduleFile(file);}
+ const cache={};function load(name){if(name==="./businessCheckoutTax")return moduleFile("server/businessCheckoutTax.ts");if(name==="./businessSwitchState")return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);if(mocks[name])return mocks[name];if(!name.startsWith('@shared/'))return require(name);const file='shared/'+name.slice(8)+'.ts';return moduleFile(file);}
  function moduleFile(file){if(cache[file])return cache[file].exports;const m={exports:{}};cache[file]=m;const code=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports','process',code)(load,m,m.exports,{env});return m.exports;}
  const api=moduleFile('server/billing.ts');
  const input={chefId:'c',items:[{id:'p',quantity:1}],customerLatitude:19.071,customerLongitude:72.881,address:'Flat 1, Road',addressPincode:'400070'};
@@ -577,4 +580,10 @@ test('Direct preview matches guest checkout for delivery versions, offers and va
   assert.equal(direct.paymentAccessToken,undefined);
   assert.equal(h.orders.length,0);
  }
+});
+
+test('GST registry failures cannot become an untaxed quote',async()=>{
+ const h=harness();
+ h.db.execute=async()=>{throw new Error('registry unavailable')};
+ await assert.rejects(h.api.calculateQuote(h.input,'u1'),/GST configuration could not be verified/);
 });

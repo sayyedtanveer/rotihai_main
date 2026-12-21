@@ -17,7 +17,7 @@ const onboarding = new Set([
 const pilots = new Set([
   "ROTIHAI_ADMIN_HYBRID_DELIVERY_ENABLED",
   "ROTIHAI_BUSINESS_FINANCE_ENABLED", "ROTIHAI_BUSINESS_INVOICE_ISSUE_ENABLED",
-  "ROTIHAI_CHECKOUT_GST_ENABLED", "ROTIHAI_GST_OFFICIAL_CHECKS_ENABLED",
+  "ROTIHAI_GST_OFFICIAL_CHECKS_ENABLED",
   "ROTIHAI_ONBOARDING_EMAIL_ENABLED", "ROTIHAI_SUBSCRIPTION_RIDER_AGREEMENTS_ENABLED",
   "ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED", "ROTIHAI_HYBRID_DELIVERY_DRAIN_ENABLED",
   "ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED",
@@ -87,7 +87,6 @@ export function renderChanges(rows: EnvironmentRow[], target: Target) {
       if (on !== qa || value === "Invalid" || value === "Empty") {
         if (qa && key.includes("PREREQUISITES_VERIFIED")) changes.set(row,"Verify hybrid tables, triggers and policies before setting "+key+"=true");
         else if (qa && key.includes("HYBRID_DELIVERY_RUNTIME") && (!enabled("ROTIHAI_HYBRID_DELIVERY_PREREQUISITES_VERIFIED") || !enabled("ROTIHAI_ORDINARY_DELIVERY_FEE_V2_ENABLED"))) changes.set(row,"After verifying prerequisites, set "+key+"=true");
-        else if (qa && key === "ROTIHAI_CHECKOUT_GST_ENABLED") changes.set(row,"Check approved tax rule coverage before setting "+key+"=true");
         else set(String(qa));
       }
     } else if (qa && (key === "CASHFREE_ENV" || key.startsWith("CASHFREE_SANDBOX_"))) {

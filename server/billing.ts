@@ -283,9 +283,8 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
   bonusMessage: null,
  } : undefined;
  const bonus=0;
- const tax=process.env.ROTIHAI_CHECKOUT_GST_ENABLED === 'true' ? await (async () => {
-  const { calculateCheckoutTax, checkoutGstEnabled, CheckoutTaxUnavailable, indiaGstDay }=await import('./businessCheckoutTax');
-  if (!checkoutGstEnabled()) return undefined;
+ const tax=await (async () => {
+  const { calculateCheckoutTax, CheckoutTaxUnavailable, indiaGstDay }=await import('./businessCheckoutTax');
   const now=new Date();
   const requestedDay=typeof body.deliveryDate==='string' ? body.deliveryDate.slice(0,10) : '';
   try {
@@ -299,7 +298,7 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
    throw new BillingError(409,'GST_CONFIGURATION_REQUIRED',error instanceof CheckoutTaxUnavailable ? error.message :
     'The authorized GST configuration could not be verified. Please retry or contact support.');
   }
- })() : undefined;
+ })();
  const before=Math.max(0,subtotal+deliveryFee+platform+(tax?.additionalPaise ?? 0)-discount);
  const walletEnabled = walletSettings?.isActive === true;
  const walletLimit = paise(walletSettings?.maxUsagePerOrder ?? 0);

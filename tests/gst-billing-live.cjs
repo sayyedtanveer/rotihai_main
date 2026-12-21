@@ -3,7 +3,7 @@ const { randomUUID, createHmac }=require("node:crypto");
 const { mkdir, readFile, writeFile }=require("node:fs/promises");
 const path=require("node:path");
 const { Client }=require("pg");
-const { chromium }=require("../../rotihai-user/node_modules/@playwright/test");
+const { chromium }=require(process.env.ROTIHAI_OPS_PLAYWRIGHT_MODULE || "../../rotihai-user/node_modules/@playwright/test");
 
 const origin=process.env.ROTIHAI_OPS_HTTP_TEST_ORIGIN;
 const database=new URL(process.env.ROTIHAI_OPS_HTTP_TEST_DB);
@@ -63,13 +63,16 @@ async function main(){
           ...(category==="restaurant_service"?{fssai:"11111111111111"}:{})},rateBps,inclusive,section95:false,itcRestricted:true,irnRequired:false,
         discountTreatment:"reduce_taxable_value",checkout:{charge,chefId:"gst-kitchen",productIds,pincodes:["400070"],placeOfSupply:"27",jurisdiction:"cgst_sgst",
           treatment:"taxable",sourceUrl:"https://egazette.gov.in/WriteReadData/2026/277456.pdf",sourceEffectiveDate:day,reportingCategory:"Synthetic fixture"}}});
-    await call("POST","/api/checkout/quote",409,quoteInput,customer);
+    const legacy=await call("POST","/api/checkout/quote",200,quoteInput,customer);
+    assert.equal(legacy.tax,undefined);
+    assert.equal(legacy.bill.payablePaise,17000);
     const food=spec("food","restaurant_service",["gst-food"],500,false,"9963");
     await call("POST",finance+"/tax-rules",403,food,viewer);
     for(const rule of [food,spec("food","packaged_goods",["gst-pack"],500,true,"1905"),spec("delivery","delivery_service",[],500,false,"9968")]){
       const {id}=await call("POST",finance+"/tax-rules",201,rule,maker);
       await call("POST",finance+"/tax-rules/"+id+"/approve",403,{reference:"Fixture only"},maker);
       await call("POST",finance+"/tax-rules/"+id+"/approve",200,{reference:"Fixture only"},checker);
+      if(rule===food) await call("POST","/api/checkout/quote",409,quoteInput,customer);
     }
     const quote=await call("POST","/api/checkout/quote",200,quoteInput,customer);
     assert.equal(quote.tax.lines.length,3);
@@ -301,6 +304,48 @@ async function main(){
     assert.equal(await documents.getByRole("button",{name:"Download credit note",exact:true}).count(),1);
     if (folder) await documents.screenshot({path:path.join(folder,"customer-web-invoice-full-refund.png")});
     console.log("PASS full refund from confirmed ledger entries; further credit note action stays hidden until issued");
+    // Reproduce the QA basket on loopback. Delivery and the pending Partner liability are fixtures.
+    await db.query("UPDATE products SET price=12 WHERE id='gst-food'");
+    await db.query("UPDATE delivery_settings SET price=30 WHERE name='GST fixture delivery'");
+    const basket={...quoteInput,items:[{id:"gst-food",quantity:1}]};
+    const priced=await call("POST","/api/checkout/quote",200,basket,customer);
+    assert.deepEqual(priced.tax.lines.map(l=>l.gstPaise),[60,150]);
+    assert.equal(priced.bill.payablePaise,4410);
+    const sample=await call("POST","/api/orders",201,{...basket,customerName:"Fixture Customer",phone,total:44.1,
+      locationConfirmed:true,quoteId:priced.quoteId,paymentMethod:"online",orderType:"delivery",
+      addressBuilding:"1 Fixture House",addressStreet:"Fixture Street",addressArea:"Area",addressCity:"Mumbai",
+      categoryId:"fixture-category",categoryName:"Fixture category"},customer,{"Idempotency-Key":"gst-"+randomUUID()});
+    assert.deepEqual(sample.billingSnapshot.tax,priced.tax);
+    const session=await call("POST","/api/payments/gateway/orders/"+sample.id+"/session",200,{},customer);
+    assert.equal(session.amountPaise,4410);
+    await mockWebhook({...event,data:{order:{...event.data.order,order_id:session.orderId,order_amount:44.1},
+      payment:{...event.data.payment,order_id:session.orderId,payment_amount:44.1,cf_payment_id:"gst-"+randomUUID()}}});
+    assert.equal((await call("GET","/api/payments/verification-status/"+sample.id,200,undefined,customer)).outcome,"confirmed");
+    await db.query("UPDATE orders SET status='delivered',delivered_at=$2::date + time '12:00' WHERE id=$1",[sample.id,day]);
+    const issued=await call("POST",finance+"/invoices",201,{orderId:sample.id,supplyDay:day,placeOfSupply:"27",jurisdiction:"cgst_sgst"},maker);
+    const doc=issued.id??issued.documents?.[0]?.id??issued.invoices?.[0]?.id;
+    await call("POST",finance+"/invoices/"+doc+"/issue",200,{series:"TEST"},checker);
+    await db.query("INSERT INTO payout_transactions(id,order_id,chef_id,amount,status) VALUES ('sample-due',$1,'gst-kitchen',12,'pending')",[sample.id]);
+    const settlements=finance+"/settlements",runs=finance+"/payout-runs";
+    const to=new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
+    const input={kind:"partner",payeeId:"gst-kitchen",from:day,to,sources:[{id:"sample-due",kind:"legacy_payout"}]};
+    const st=await call("POST",settlements,201,input,maker);
+    assert.equal(st.totalPaise,1200);
+    await call("POST",settlements,409,input,maker);
+    const actions=settlements+"/"+st.id+"/actions";
+    const approval={action:"approve",expectedRevision:1,reference:"Fixture settlement decision"};
+    await call("POST",actions,403,approval,maker);
+    await call("POST",actions,200,approval,checker);
+    const run=await call("POST",runs,201,{reference:"sample-run",statementIds:[st.id]},maker);
+    await call("POST",runs+"/"+run.id+"/approve",200,{reference:"Sample run approval"},checker);
+    const payout="/api/admin/payouts/reconciliation",reference="bank:fixture-sample-entry",statementDigest="a".repeat(64);
+    await call("POST",payout,201,{sourceId:"sample-due",scope:"legacy_payout",reference,amountPaise:1200,
+      settledAt:new Date().toISOString(),statementDigest},maker);
+    await call("POST",payout+"/approve",200,{reference,statementDigest,beneficiaryMatched:true},checker);
+    await call("POST","/api/admin/payouts/mark-paid",200,{payoutId:"sample-due",transactionId:reference},maker);
+    await call("POST",actions,200,{action:"reconcile_paid",expectedRevision:2,reference:"Sample reconciliation"},checker);
+    assert.equal((await call("GET",runs,200,undefined,maker)).rows.find(r=>r.id===run.id).state,"paid");
+    console.log("PASS synthetic 12 + 30 + 2.10 GST, payment, invoice and fixture liability reconciled");
   } finally { await browser?.close();await db.end(); }
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
