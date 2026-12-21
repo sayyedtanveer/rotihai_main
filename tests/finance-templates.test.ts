@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {updateTax,fields,payload,templates,validate,type Values} from "../client/src/lib/financeTemplates";
+import {fillAuthority,updateTax,fields,payload,templates,validate,type Values} from "../client/src/lib/financeTemplates";
 
 for(const template of Object.keys(templates))test(template+" has reviewed source fields and no presumed rate",()=>{
  const g=fields("tax",{template}),errors=validate(g,{template});
@@ -70,4 +70,15 @@ test("restaurant authority is conditional and preserves operator sources",()=>{
  assert.equal(updateTax(v,"rate","12",[]).sourceUrl,undefined);
  assert.equal(updateTax({...base,reference:"Other"},"itcRestricted","yes",[]).reference,"Other");
  assert.equal(updateTax({...base,category:"packaged_goods"},"itcRestricted","yes",[]).reference,undefined);
+});
+
+test("master restores eligible drafts without overwriting custom decisions",()=>{
+ const draft={template:"food",category:"restaurant_service",classificationCode:"996331",treatment:"taxable",rate:"5",jurisdiction:"cgst_sgst",itcRestricted:"yes"};
+ const hydrated=fillAuthority(draft);
+ assert.ok(hydrated.sourceUrl&&hydrated.legalBasis);
+ assert.deepEqual(fillAuthority(hydrated),hydrated);
+ for(const extra of [{reference:"Custom"},{policyId:"bound"},{from:"2019-09-30"},{reattach:"yes"},{jurisdiction:"igst"}])
+  assert.equal(fillAuthority({...draft,...extra}).sourceDate,undefined);
+ assert.equal(fillAuthority({...draft,legalBasis:"Original"}).legalBasis,"Original");
+ assert.equal(updateTax(hydrated,"rate","12",[]).legalBasis,undefined);
 });

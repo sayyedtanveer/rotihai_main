@@ -10,9 +10,22 @@ function PriceRow({ label, amount }: { label: string; amount: number | undefined
   </div>;
 }
 
+function gstComponents(tax:CheckoutTaxes){
+  const keys=["cgstPaise","sgstPaise","utgstPaise","igstPaise"] as const;
+  const totals={cgstPaise:0,sgstPaise:0,utgstPaise:0,igstPaise:0};
+  for(const line of tax.lines){
+    if(!keys.every(key=>Number.isSafeInteger(line[key])&&line[key]>=0)||
+       keys.reduce((sum,key)=>sum+line[key],0)!==line.gstPaise)return [];
+    for(const key of keys)totals[key]+=line[key];
+  }
+  if(Object.values(totals).reduce((sum,value)=>sum+value,0)!==tax.gstPaise)return [];
+  return keys.filter(key=>totals[key]>0).map(key=>({label:key.replace("Paise","").toUpperCase(),amount:totals[key]}));
+}
+
 export function CheckoutTaxSection({ tax }: { tax?: CheckoutTaxes }) {
   const gst = customerTaxDisclosure(tax);
-  if (!gst) return null;
+  if (!gst || !tax) return null;
+  const components=gstComponents(tax);
 
   return <details className="group rounded-xl border border-amber-200/80 bg-amber-50/60">
     <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2
@@ -40,6 +53,10 @@ export function CheckoutTaxSection({ tax }: { tax?: CheckoutTaxes }) {
       <div className="border-t border-amber-200/80 pt-2 font-semibold">
         <PriceRow label="Total GST accounted for" amount={gst.totalPaise}/>
       </div>
+      {components.length>0&&<div className="space-y-1 text-stone-600">
+        <dt>Breakdown of the GST above</dt>
+        <dd><dl>{components.map(item=><PriceRow key={item.label} {...item}/>)}</dl></dd>
+      </div>}
     </dl>
   </details>;
 }

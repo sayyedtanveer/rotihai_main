@@ -4,7 +4,7 @@ import {useState,useRef,useEffect} from "react";
 import {useQuery} from "@tanstack/react-query";
 import api from "@/lib/apiClient";
 import { Button } from "@/components/ui/button";
-import {restaurantNotice,matchesNotice,updateTax,suggestCode,codeOptions,fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
+import {fillAuthority,restaurantNotice,matchesNotice,updateTax,suggestCode,codeOptions,fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
 
 const base="/api/admin/business-finance";
 export const operations:Record<string,[string,string,string]>={
@@ -31,7 +31,8 @@ type Entry={name:string;id:string;chefId?:string};
 export function FinanceForm({action,policies=[],seed,disabled,execute,approve,onSave}:{action:string;policies?:Values[];seed?:Values;disabled:boolean;execute:boolean;approve:boolean;onSave:()=>void}){
  const [title,route,hint]=operations[action];
  const draftable=["tax","commission","customer","partner","rider","runs","credit","debit"].includes(action);
- const [v,set]=useState<Values>(()=>action==="tax"&&seed?.category&&!seed.classificationCode&&!seed.policyId?{...seed,classificationCode:suggestCode(seed,policies)}:seed||{}),[problem,warn]=useState(""),[notice,inform]=useState(""),[errors,show]=useState<Values>({});
+ const restore=(values:Values)=>action==="tax"?fillAuthority(values):values;
+ const [v,set]=useState<Values>(()=>restore(action==="tax"&&seed?.category&&!seed.classificationCode&&!seed.policyId?{...seed,classificationCode:suggestCode(seed,policies)}:seed||{})),[problem,warn]=useState(""),[notice,inform]=useState(""),[errors,show]=useState<Values>({});
  const [preview,review]=useState(false),[busy,lock]=useState(false),[done,finish]=useState(false),[revision,rev]=useState(0);
  const [expanded,expand]=useState(!!seed);
  const [saved,remember]=useState<Values>(),[ready,enable]=useState(false);
@@ -43,14 +44,16 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   if(draftable&&!disabled)api.get(draftUrl).then(({data})=>{
    if(!alive)return;
    rev(data.revision);enable(true);
-   if(data.values&&Object.keys(data.values).length){expand(true);remember(data.values);if(!seed)set(old=>Object.keys(old).length?old:data.values);}
+   if(data.values&&Object.keys(data.values).length){expand(true);remember(data.values);if(!seed)set(old=>Object.keys(old).length?old:restore(data.values));}
   }).catch(()=>{if(alive)inform("Draft storage unavailable. You can still preview your entries.")});
   return ()=>{alive=false};
  },[action,disabled]);
  const company=useCompany(action==="tax"&&!disabled).data?.profile;
+ const [expandedEvidence,toggleEvidence]=useState(false);
  const [checkedNotice,checkNotice]=useState(false);
  const usingNotice=action==="tax"&&!v.policyId&&Object.entries(restaurantNotice).every(([k,x])=>v[k]===x);
- useEffect(()=>{if(seed)form.current?.scrollIntoView({block:"start"})},[action]);
+ const collapsible=usingNotice&&matchesNotice(v)&&!!v.legalBasis?.trim()&&!v.reattach&&!v.attachment&&!preview&&!done&&
+  !["reference","sourceDate","sourceUrl","legalBasis","attachment"].some(k=>errors[k]);
  const [solo,setSolo]=useState(false);
  const [confirmed,confirmCode]=useState(false);
  const codes=codeOptions(v,policies);
@@ -69,14 +72,17 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
  function change(key:string,value:string){
   if(['template','category','classificationCode','treatment','rate','jurisdiction','itcRestricted','sourceDate','sourceUrl','reference','chefId','scope'].includes(key))checkNotice(false);
   const next=action==="tax"?updateTax(v,key,value,policies):{...v,[key]:value};
-  if(["template","category","classificationCode"].includes(key))confirmCode(false);
+  if(["template","category","classificationCode"].includes(key)){confirmCode(false);toggleEvidence(false)}
   if(key==="template"&&value==="adjustment")delete next.scope;
   if(key==="template"||key==="category"){delete next.scope;delete next.chefId;delete next.productIds;delete next.pincodes;delete next.reportingCategory;}
   if(key==="template"){if(action!=='tax')delete next.category;if(!next.version)next.version="1";}
   if(key==="scope"||key==="chefId")delete next.productIds;
   if(key==="scope")delete next.chefId;
   if(key==="chefId")delete next.profileVersion;
-  set(next);warn("");inform("");show({...errors,[key]:""});
+  set(next);warn("");inform("");
+  const remaining={...errors,[key]:""};
+  if(!matchesNotice(v)&&matchesNotice(next))for(const k of ["reference","sourceDate","sourceUrl","legalBasis"])delete remaining[k];
+  show(remaining);
  }
  async function file(pdf?:File){
   const clean={...v};delete clean.attachment;delete clean.evidenceDigest;delete clean.filename;delete clean.reattach;
@@ -98,7 +104,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   const {data}=await api.post(draftUrl,{values:copy,revision});
   rev(data.revision);remember(Object.keys(copy).length?copy:undefined);
  }
- function edit(next:Values){checkNotice(false);confirmCode(false);set(next);finish(false);review(false);show({});warn("");inform("")}
+ function edit(next:Values){checkNotice(false);confirmCode(false);toggleEvidence(false);set(restore(next));finish(false);review(false);show({});warn("");inform("")}
  async function run(save=false){
   if(disabled||busy||done)return;
   warn("");inform("");
@@ -150,14 +156,18 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
     <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend>
     {action==="tax" && name==="Supplier and legal issuer" && <p className="mb-3 text-sm">The supplier provides the goods or service. The issuer appears on the invoice. The liable party remits GST. Use the approved entity references and the issuer’s registration, even when these parties differ.</p>}
     {action==="tax" && name==="Tax treatment" && <p className="mb-3 text-sm">Use the reviewed rate and pricing agreement. Tax included splits the existing price. Tax added increases the total. Ask Finance to confirm liability, credits and invoicing.</p>}
-    {action==="tax" && name==="Authority and evidence" && <p className="mb-3 text-sm">Record the official notification supporting this decision, when it took effect and why it covers this supply.</p>}
+    {action==="tax" && name==="Authority and evidence" && !collapsible && <p className="mb-3 text-sm">Record the official notification supporting this decision, when it took effect and why it covers this supply.</p>}
     {name==="Authority and evidence"&&action==="tax"&&!v.policyId&&<div className="mb-3 rounded-lg bg-muted p-3 text-sm">
+      {collapsible&&<div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+       <span className="font-medium">Tax master · Central reference filled · 1 Oct 2019</span>
+       <button type="button" className="underline" aria-expanded={expandedEvidence} aria-controls="tax-evidence-fields" onClick={()=>toggleEvidence(!expandedEvidence)}>{expandedEvidence?"Hide evidence":"View or edit evidence"}</button>
+      </div>}
       {usingNotice?<><a className="underline" href={restaurantNotice.sourceUrl} target="_blank" rel="noreferrer">Read notification 20/2019 · 7(ii)</a>
-       <p>Central rate source only. Check later amendments, state authority and any operator liability. Explain these below.</p>
+       <p>Central rate source only. Check later amendments, state authority and any operator liability. Add applicable references in the justification.</p>
        <label className="flex items-start gap-2"><input type="checkbox" checked={checkedNotice} disabled={preview||done||busy} onChange={e=>{checkNotice(e.target.checked);show({...errors,reference:""})}}/>I verified this is restaurant service outside specified premises with no input tax credit and this entry applies.</label></>:
        <p>For eligible restaurant service (996331), the central reference fills empty fields for taxable 5% with restricted ITC and CGST + SGST. Otherwise enter the applicable authority.</p>}
      </div>}
-    {action==="tax" && name==="Rule and validity" && <p className="mb-3 text-sm">Classify the supply, not the kitchen. <a className="underline" target="_blank" rel="noreferrer" href="https://services.gst.gov.in/services/searchhsnsac">Search GST codes by description</a> and confirm the code with Finance.</p>}<div className="grid gap-4 md:grid-cols-2">
+    {action==="tax" && name==="Rule and validity" && <p className="mb-3 text-sm">Classify the supply, not the kitchen. <a className="underline" target="_blank" rel="noreferrer" href="https://services.gst.gov.in/services/searchhsnsac">Search GST codes by description</a> and confirm the code with Finance.</p>}<div id={name==="Authority and evidence"?"tax-evidence-fields":undefined} className={name==="Authority and evidence"&&collapsible&&!expandedEvidence?"hidden":"grid gap-4 md:grid-cols-2"} hidden={name==="Authority and evidence"&&collapsible&&!expandedEvidence}>
     {items.map(({key,label,options,optional,type,help})=>{
      if(key==="id"&&seed?.ruleTitle)return <p key={key} className="font-semibold">{seed.ruleTitle}</p>;
      const choices=["stateCode","placeOfSupply"].includes(key)?stateChoices:key==="chefId"?Object.fromEntries((kitchens.data||[]).map(x=>[x.id,x.name])):options;

@@ -32,6 +32,19 @@ export function matchesNotice(v:Values){
  return v.template==="food"&&v.category==="restaurant_service"&&v.classificationCode==="996331"&&
   v.treatment==="taxable"&&Number(v.rate)===5&&v.itcRestricted==="yes"&&v.jurisdiction==="cgst_sgst";
 }
+// This master supplies a historical central reference, never a rate or an approval.
+const taxMaster=[{
+ matches:matchesNotice,
+ source:restaurantNotice,
+ justification:"Restaurant service (SAC 996331) outside specified premises, without input tax credit. Intra-state supply at 5% with CGST and SGST under the selected treatment."
+}];
+export function fillAuthority(v:Values):Values{
+ if(v.policyId||v.attachment||v.reattach||v.evidenceDigest)return v;
+ const entry=taxMaster.find(item=>item.matches(v));
+ if(!entry||v.from&&v.from<entry.source.sourceDate)return v;
+ if(Object.entries(entry.source).some(([k,x])=>v[k]?.trim()&&v[k]!==x))return v;
+ return {...v,...entry.source,legalBasis:v.legalBasis?.trim()?v.legalBasis:entry.justification};
+}
 export function updateTax(v:Values,key:string,value:string,policies:Values[]){
  const next={...v,[key]:value};
  if(v.policyId)return next;
@@ -48,10 +61,15 @@ export function updateTax(v:Values,key:string,value:string,policies:Values[]){
   if(next.section95==="yes")next.liablePartyId=next.issuerId||"";
   else if(v.section95==="yes")next.liablePartyId="";
  }
- if(matchesNotice(next)&&!next.reference&&!next.sourceDate&&!next.sourceUrl&&!next.attachment)
-  Object.assign(next,restaurantNotice);
- if(matchesNotice(v)&&!matchesNotice(next)&&Object.entries(restaurantNotice).every(([k,x])=>next[k]===x))
-  for(const k of Object.keys(restaurantNotice))delete next[k];
+ if(["rate","treatment","itcRestricted","jurisdiction","classificationCode","from","template","category"].includes(key)){
+  for(const entry of taxMaster){
+   if(!entry.matches(v)||entry.matches(next)&&(!next.from||next.from>=entry.source.sourceDate))continue;
+   if(next.legalBasis===entry.justification)delete next.legalBasis;
+   if(Object.entries(entry.source).every(([k,x])=>next[k]===x))
+    for(const k of Object.keys(entry.source))delete next[k];
+  }
+  return fillAuthority(next);
+ }
  return next;
 }
 export function charge(category:string){return ({restaurant_service:"food",packaged_goods:"food",platform_service:"platform",delivery_service:"delivery"} as Options)[category]}
