@@ -227,6 +227,9 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const exceptions = passport.steps.filter(step => ["mismatch","rejected","correction_required"].includes(step.status)).length;
   const live = passport.approvalState === "active";
   const reviewOpen = live || passport.state === "under_review" && passport.approvalState === "pending";
+  const requiredSource = selected === "bank_beneficiary" ? "bank_statement"
+    : decision === "verified" && ["legal_identity","fssai_standing","age_eligibility","driving_licence","vehicle_registration","vehicle_insurance"].includes(selected)
+      ? "official_record" : undefined;
   const autoReview = automatic && decision === "verified";
   const reference = autoReview ? readyHash : digest;
   const reviewBlocker = viewedRevision!==undefined && viewedRevision!==selectedStep?.revision ? "Open the latest submission before reviewing." : command.isPending || hashing ? "Wait for the current action to finish."
@@ -445,6 +448,12 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     {preview && <div id="approved-preview" className="space-y-2"><Button type="button" variant="outline" onClick={() => setPreview(undefined)}>Close preview</Button>{pdf?<Suspense fallback={<p>Loading PDF…</p>}><ClearedPdf key={preview} url={preview} onReady={setRendered}/></Suspense>:<img onLoad={()=>setRendered(preview)} onError={()=>setMessage("Preview unavailable. Please retry.")} className="max-h-[65vh] rounded border object-contain" src={preview} alt="Cleared onboarding evidence" />}</div>}
     {writable && selectedStep?.revision && <div className="space-y-3 rounded-md border p-3">
       <h3 className="font-medium capitalize">{label(selectedStep.requirement)} · revision {selectedStep.revision}</h3>
+      {reviewOpen && selectedStep.status==="submitted" && automatic && selectedStep.evidenceId && decision==="verified" &&
+        <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-950" role="status">
+          {readyHash ? "Document loaded. Check the details against the proof before approving." :
+            "Step 1 of 2 · Preview document is required. Opening the details or downloading the file won’t enable approval."}
+          {live && " Only a different authorized Admin can approve this change."}
+        </p>}
       <p className="text-sm text-muted-foreground">{selectedStep.evidenceState ? "Evidence " + label(selectedStep.evidenceState) : "No document attached"}{evidenceExtension && " · " + evidenceExtension.toUpperCase()}
         {(selectedStep.reviewerName ?? selectedStep.reviewer) && " · reviewed by " + (selectedStep.reviewerName ?? selectedStep.reviewer)}</p>
       <div className="flex flex-wrap gap-2">
@@ -479,7 +488,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
           <option value="verified">Verified</option><option value="correction_required">Correction required</option>
           <option value="mismatch">Mismatch</option><option value="rejected">Rejected</option>
         </select></label>
-        <label className="grid gap-1 text-sm">Source reviewed<select className={field} value={provenance} onChange={e => setProvenance(e.target.value)}>
+        <label className="grid gap-1 text-sm">Source reviewed<select className={field} disabled={!!requiredSource} value={requiredSource ?? provenance} onChange={e => setProvenance(e.target.value)}>
           <option value="official_record">Official record</option><option value="bank_statement">Bank statement</option>
           <option value="signed_record">Signed record</option><option value="operational_review">Operational review</option>
         </select></label>
@@ -500,12 +509,22 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
           <span className="text-muted-foreground">Summarize your findings. Keep identity numbers and bank details out of the note.</span>
         </label>}
         {!supportsReviewNotes && <p className="text-sm text-muted-foreground sm:col-span-2">Notes become available after this pilot loads the updated backend.</p>}
-        {reviewBlocker && <p className="text-sm text-muted-foreground sm:col-span-2" role="status">{reviewBlocker}</p>}
+        {requiredSource && <p className="text-sm sm:col-span-2">Check the {requiredSource==="bank_statement"?"bank statement":"official record"} before approving. This section requires that source.</p>}
+        {reviewBlocker && <div className="rounded-lg bg-amber-50 p-3 text-amber-950 text-sm sm:col-span-2" role="status">
+          <p>{reviewBlocker}</p>
+          {autoReview && !readyHash && !hashing && !command.isPending &&
+            <Button className="mt-2" type="button" variant="outline" onClick={()=>{
+              if (selectedStep.evidenceId && (viewedRevision===undefined || viewedRevision===selectedStep.revision))
+                void evidence(true,selectedStep,true);
+              else void readSubmittedDetails();
+            }}>{selectedStep.evidenceId && (viewedRevision===undefined || viewedRevision===selectedStep.revision)
+              ? "Preview document to continue" : "Review latest details"}</Button>}
+        </div>}
         <Button disabled={Boolean(reviewBlocker)} onClick={() => command.mutate({ suffix: "/review", body: {
-          requirement: selected, revision: selectedStep.revision, outcome: decision, provenance, referenceDigest: reference, ...(autoReview ? {automatic:true} : {}),
+          requirement: selected, revision: selectedStep.revision, outcome: decision, provenance:requiredSource ?? provenance, referenceDigest: reference, ...(autoReview ? {automatic:true} : {}),
           ...(supportsReviewNotes && note.trim() ? { note: note.trim() } : {}),
           ...(bankMatch ? { bankMatch: { ...bank, ifsc: bank.ifsc.trim().toUpperCase() } } : {}),
-        } })}>{autoReview && readyHash ? (live ? "Approve change" : "Verify") : "Record review"}</Button>
+        } })}>{decision==="verified" ? (live ? "Approve change" : "Verify") : "Record review"}</Button>
       </div>}
     </div>}
     {command.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(command.error, "Could not record this action.")}</p>}
