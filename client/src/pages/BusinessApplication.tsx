@@ -32,7 +32,7 @@ function nearbyAreas(areas: DeliveryArea[], position?: GeolocationCoordinates) {
 type Step = { requirement: string; status: string; evidenceState: string | null; revision?: number; verifiedByOtp?: boolean };
 type Application = {
   caseId?: string;
-  kind: "partner" | "rider"; state: string; approvalState: string; ready: boolean;
+  kind: "partner" | "rider"; state: string; approvalState: string; canRequestChange?:boolean; ready: boolean;
   steps: Step[]; acceptedAt: string | null; canAcceptAgreement?: boolean; signedCopyAllowed?:boolean;
   intakeOtpRequired?: boolean;
   assisted?: boolean;
@@ -315,7 +315,9 @@ export default function BusinessApplication() {
       if (input.suffix === "/steps/service_area" && error instanceof ApplicationError && error.status === 409) void serviceAreas.refetch();
     },
   });
-  const editable = record?.state === "draft" || record?.state === "needs_correction";
+  const change = Boolean(record?.canRequestChange && selected===active && activeStep?.revision &&
+    activeStep.status!=="submitted" && !["verified_mobile","agreement"].includes(active));
+  const editable = change || record?.state === "draft" || record?.state === "needs_correction";
   const revision = activeStep?.revision ?? 0;
   useEffect(() => {
     if (!currentCase) return;
@@ -355,7 +357,7 @@ export default function BusinessApplication() {
       .finally(() => { if (alive) setHydrating(false); });
     return () => { alive = false; };
   }, [active, authenticatedRequest, editable, locale, record?.suggestedProfile, revision]);
-  const canAutosave = editable && online && !hydrating && consent && !file && !protectedProof.has(active) && !gstProof && shape instanceof z.ZodObject;
+  const canAutosave = !change && editable && online && !hydrating && consent && !file && !protectedProof.has(active) && !gstProof && shape instanceof z.ZodObject;
   const formValues = active === "confirmed_kitchen" ? addressValues(values,sameAddress) : values;
   const validatedDraft = canAutosave ? validation.safeParse(formData(shape as z.ZodObject<z.ZodRawShape>, formValues)) : undefined;
   const autosaveKey = validatedDraft?.success ? JSON.stringify([active, validatedDraft.data]) : "";
@@ -626,7 +628,7 @@ export default function BusinessApplication() {
           try {
             action.mutate({ suffix: "/steps/" + active, method: "PUT",
               formSnapshot: currentValues, attachment,
-              body: { consent: true, data: parsed.data, expectedRevision: savedRevision ?? revision },
+              body: { ...(change ? {profileChange:true}:{}), consent: true, data: parsed.data, expectedRevision: savedRevision ?? revision },
             });
           } catch (error) { setErrors([error instanceof Error ? error.message : "The document could not be read."]); }
         }}>
@@ -722,13 +724,19 @@ export default function BusinessApplication() {
           </label>
           {!!errors.length && <ul role="alert" className="rh-alert space-y-1 p-3 text-sm">{errors.map(message => <li key={message}>{message}</li>)}</ul>}
           <div className="rh-savebar flex flex-wrap items-center gap-2">
-            <Button type="submit" className="rh-primary grow sm:grow-0" disabled={!consent || action.isPending || !online}>{action.isPending ? words.saving : action.isError && file ? "Retry upload" : words.save}</Button>
+            <Button type="submit" className="rh-primary grow sm:grow-0" disabled={!consent || action.isPending || !online}>{action.isPending ? words.saving : action.isError && file ? "Retry upload" : change ? "Submit change for review" : words.save}</Button>
             {next && !dirty && !needsAttention(activeStep?.status ?? "missing") && <Button type="button" className="rh-secondary grow sm:grow-0" variant="outline" onClick={() => changeStep(next.requirement)}>{words.next}<ArrowRight size={16} aria-hidden="true" /></Button>}
           </div>
         </form>}
       </section> : !editable && <section className="rh-card rh-enter space-y-3 p-5">
         <span className="rh-icon-tile"><ClipboardCheck size={23} aria-hidden="true" /></span>
         <h2 className="rh-heading text-2xl">Application tracking</h2>
+        {record.canRequestChange && <div className="space-y-2"><strong>Request a profile change</strong>
+          <p>Your approved details remain active during review. Mobile verification and signed agreements are locked.</p>
+          {steps.filter(s=>s.revision && !["verified_mobile","agreement"].includes(s.requirement)).map(s=>
+            <button className="block underline" type="button" key={s.requirement} disabled={s.status==="submitted"} onClick={()=>changeStep(s.requirement)}>
+              {stepName(s.requirement)} · {s.status==="submitted"?"Awaiting review":s.status==="verified"?"Request change":"Revise request"}
+            </button>)}</div>}
         <p className="rh-pill" data-tone={record.approvalState === "active" ? "good" : record.state === "rejected" || record.approvalState === "suspended" ? "bad" : "warning"}>{record.approvalState === "active" ? (record.kind === "rider" ? "Your delivery account is active" : "Your kitchen is live") : record.approvalState === "approved" ? "Approved, awaiting activation" : record.state === "rejected" ? "Application closed" : record.approvalState === "suspended" ? (record.kind === "rider" ? "Delivery account suspended" : "Kitchen suspended") : "RotiHai is reviewing your application"}</p>
         <p className="rh-muted text-sm">{record.approvalState === "active" ? (record.kind === "rider" ? "Sign in and go online when you’re ready to accept deliveries." : "You can edit your menu and update availability from this screen.")
           : record.state === "rejected" ? "Contact RotiHai if you have a question about the review."
@@ -764,7 +772,7 @@ export default function BusinessApplication() {
           notifyDirty={setMenuDirty} notifySaved={() => void application.refetch()} />}
       {action.isError && <p role="alert" className="rh-alert p-3 text-sm">{action.error.message}</p>}
       {action.isSuccess && !dirty && (!editable || menuPanel) && <p role="status" className="rh-pill" data-tone="good">{words.saved}</p>}
-      {editable && <section className="rh-card space-y-3 p-4 sm:p-5">
+      {editable && !change && <section className="rh-card space-y-3 p-4 sm:p-5">
         <h2 ref={applicationReview} tabIndex={-1} className="text-lg font-semibold">{words.review}</h2>
         <p className="text-sm">{menuNeeded ? "Send at least one dish with a food photo for review before submitting."
           : progress < total ? "Finish the required steps above. You can come back to this application later." : "Check the saved details before sending your application to RotiHai."}</p>

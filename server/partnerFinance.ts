@@ -16,7 +16,7 @@ export async function profiles(tx:Reader,day:string,id?:string){
         LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
         LEFT JOIN public.business_onboarding_evidence d ON d.case_id=s.case_id AND d.requirement=s.requirement
           AND d.revision=coalesce((s.sealed_data->>'evidenceRevision')::int,s.revision)
-        WHERE s.case_id=c.id AND s.requirement IN ('legal_identity','business_profile','confirmed_kitchen','tax_profile','fssai_standing')
+        WHERE s.case_id=c.id AND (s.sealed_data->>'profileChange' IS NULL OR r.outcome='verified') AND s.requirement IN ('legal_identity','business_profile','confirmed_kitchen','tax_profile','fssai_standing')
         ORDER BY s.requirement,s.revision DESC
       ) t
     ) steps ON true WHERE ${id?sql`p.id=${id}`:sql`p.is_active OR c.id IS NOT NULL`}

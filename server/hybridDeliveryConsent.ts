@@ -58,12 +58,18 @@ export async function hybridPartnerIdentity(connection: HybridAgreementConnectio
     SELECT chef.is_active AS active, chef.onboarding_required AS required,
       partner.id AS partner_id, c.id AS case_id, c.approval_state,
       (SELECT max(s.revision) FROM public.business_onboarding_submissions s
-        WHERE s.case_id = c.id AND s.requirement = 'legal_identity') AS identity_revision,
+        WHERE s.case_id = c.id AND s.requirement = 'legal_identity' AND s.sealed_data->>'profileChange' IS NULL) AS identity_revision,
       (SELECT review.outcome FROM public.business_onboarding_reviews review
         WHERE review.case_id = c.id AND review.requirement = 'legal_identity'
+          AND EXISTS (SELECT 1 FROM public.business_onboarding_submissions original
+            WHERE original.case_id=c.id AND original.requirement=review.requirement AND original.revision=review.revision
+              AND original.sealed_data->>'profileChange' IS NULL)
         ORDER BY review.revision DESC LIMIT 1) AS identity_outcome,
       (SELECT max(review.revision) FROM public.business_onboarding_reviews review
-        WHERE review.case_id = c.id AND review.requirement = 'legal_identity') AS reviewed_revision
+        WHERE review.case_id = c.id AND review.requirement = 'legal_identity'
+          AND EXISTS (SELECT 1 FROM public.business_onboarding_submissions original
+            WHERE original.case_id=c.id AND original.requirement=review.requirement AND original.revision=review.revision
+              AND original.sealed_data->>'profileChange' IS NULL)) AS reviewed_revision
     FROM public.chefs chef
     LEFT JOIN public.partner_users partner ON partner.chef_id = chef.id
     LEFT JOIN LATERAL (
