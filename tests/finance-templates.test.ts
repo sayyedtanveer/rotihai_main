@@ -61,3 +61,13 @@ test("derive only explicit decisions and keep settlement validation separate",()
  assert.equal(validate(fields("tax",data),data).payeeId,undefined);
  assert.ok(validate(fields("partner",data),data).payeeId);
 });
+
+test("restaurant authority is conditional and preserves operator sources",()=>{
+ const base={template:"food",category:"restaurant_service",classificationCode:"996331",treatment:"taxable",jurisdiction:"cgst_sgst",rate:"5"};
+ const v=updateTax(base,"itcRestricted","yes",[]);
+ assert.equal(v.sourceDate,"2019-10-01");
+ assert.match(v.reference,/20\/2019/);
+ assert.equal(updateTax(v,"rate","12",[]).sourceUrl,undefined);
+ assert.equal(updateTax({...base,reference:"Other"},"itcRestricted","yes",[]).reference,"Other");
+ assert.equal(updateTax({...base,category:"packaged_goods"},"itcRestricted","yes",[]).reference,undefined);
+});

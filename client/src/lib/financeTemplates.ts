@@ -23,6 +23,15 @@ export function suggestCode(v:Values,policies:Values[]){
  const codes=codeOptions(v,policies);
  return codes.length===1?codes[0]:!codes.length&&v.category==="restaurant_service"?"996331":"";
 }
+export const restaurantNotice={
+ reference:"20/2019-Central Tax (Rate), clause (i)(a), serial 7(ii) of 11/2017",
+ sourceUrl:"https://gstcouncil.gov.in/sites/default/files/2024-05/download_2024-05-17t162415.971.pdf",
+ sourceDate:"2019-10-01"
+};
+export function matchesNotice(v:Values){
+ return v.template==="food"&&v.category==="restaurant_service"&&v.classificationCode==="996331"&&
+  v.treatment==="taxable"&&Number(v.rate)===5&&v.itcRestricted==="yes"&&v.jurisdiction==="cgst_sgst";
+}
 export function updateTax(v:Values,key:string,value:string,policies:Values[]){
  const next={...v,[key]:value};
  if(v.policyId)return next;
@@ -39,6 +48,10 @@ export function updateTax(v:Values,key:string,value:string,policies:Values[]){
   if(next.section95==="yes")next.liablePartyId=next.issuerId||"";
   else if(v.section95==="yes")next.liablePartyId="";
  }
+ if(matchesNotice(next)&&!next.reference&&!next.sourceDate&&!next.sourceUrl&&!next.attachment)
+  Object.assign(next,restaurantNotice);
+ if(matchesNotice(v)&&!matchesNotice(next)&&Object.entries(restaurantNotice).every(([k,x])=>next[k]===x))
+  for(const k of Object.keys(restaurantNotice))delete next[k];
  return next;
 }
 export function charge(category:string){return ({restaurant_service:"food",packaged_goods:"food",platform_service:"platform",delivery_service:"delivery"} as Options)[category]}

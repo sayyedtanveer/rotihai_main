@@ -142,3 +142,8 @@ Direct India QA uses 500 paise per completed WhatsApp order plus actual Meta cos
 Home Chefs (home) and commercial restaurants (restaurant) share onboarding. Pricing ownership and tax responsibility are separate decisions. Existing individual GST rules remain supported. Shared policy approval alone cannot affect a basket. A separate, approved Partner application fixes a particular policy version and verified Partner profile revision for a charge, scope and term. A changed, incomplete or expired profile stops linked charges. Supplier, issuer and liability follow the approved supply facts. The reporting entity, payment recipient and TCS decision are recorded in the referenced parent. No automatic withholding, new fee, tax rate, payout or revenue recognition has been introduced.
 
 The existing paise calculator and issuer grouping remain authoritative. Linked checkout lines retain policy, supplier and issuer references. Calculation time and rounding convention are stored on the quote outside the comparison of tax amounts. Portfolio totals show original order evidence and statement balances. [Scope and QA boundaries](../business-operations/PARTNER_FINANCE_ACCEPTANCE.md)
+
+
+### RH-146 · GST rule preparation
+
+Eligible food drafts can suggest the historical central rate source 20/2019, entry 7(ii). Confirm applicability, later amendments, state authority and operator responsibility separately. Review actions bind to selected records. Existing approval, coverage and checkout calculations remain unchanged.

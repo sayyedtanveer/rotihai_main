@@ -129,3 +129,8 @@ Base QA c5ad26c. Replaced manual JSON requests with business forms, previews and
 ## 2026-12-21 · Partner Finance · local candidate from QA 3a173c2
 
 Previously only individual checkout classifications were linked to a kitchen. Finance now offers opt-in reusable policy authoring and explicit Partner application through tax-rules, checks overlapping checkout scope, and derives PartnerTaxProfile from existing reviewed submissions. The new partner-overview read endpoint supports dashboard filters. Onboarding signals missing business facts. Checkout preserves policy and profile references and quote calculation metadata for linked supplies. No conversion of legacy bills, rate or payment changes. Existing statements retain their frozen allocation. Optional 28 index and 29 verification only. No SQL executed or deployment performed. TypeScript, full build, 112 automated checks and isolated browser controls passed. [Source audit](../business-operations/PARTNER_FINANCE_AUDIT.md) and [remaining acceptance work](../business-operations/PARTNER_FINANCE_ACCEPTANCE.md).
+
+
+### RH-146 · GST rule preparation
+
+Eligible food drafts can suggest the historical central rate source 20/2019, entry 7(ii). Confirm applicability, later amendments, state authority and operator responsibility separately. Review actions bind to selected records. Existing approval, coverage and checkout calculations remain unchanged.
