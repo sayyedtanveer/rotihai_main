@@ -15,6 +15,7 @@ function component(file, search, data){
   }).outputText;
   const pass=({children})=>children;
   const deps={
+    "@/components/admin/OnboardingReadiness":{readinessQuery:(endpoint,id)=>({queryKey:[endpoint,id,"readiness"]})},
     "./OnboardingApprovalJourney":{OnboardingApprovalJourney:pass},
     "@shared/onboardingFields":require("tsx/cjs/api").require("../shared/onboardingFields.ts",__filename),
     "@shared/operationsGuide":{metrics},"@/lib/businessOperations":business,

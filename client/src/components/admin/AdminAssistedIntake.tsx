@@ -11,12 +11,18 @@ import { hybridPolicyError } from "@/lib/adminHybridDelivery";
 import { Fields, fileContents, formData, label, titles, type Values } from "@/pages/onboarding/ApplicationFields";
 import { KitchenLocation } from "@/pages/onboarding/KitchenLocation";
 
-type IntakeStep = { requirement: string; revision: number | null; evidenceState: string | null };
+type IntakeStep = { status:string; evidenceId:string|null; requirement: string; revision: number | null; evidenceState: string | null };
+function displayValue(value:unknown):string {
+  if(Array.isArray(value)) return value.map(displayValue).join(", ");
+  if(value && typeof value==="object") return Object.values(value).filter(Boolean).map(displayValue).join(", ");
+  if(typeof value==="boolean")return value?"Yes":"No";
+  return String(value ?? "").trim() || "Not provided";
+}
 const fieldClass = "min-h-10 min-w-0 rounded-md border bg-background px-3 py-2";
 
 
-type Controls = {rider:boolean;onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
-export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred, rider, ...controls }: Controls & {
+type Controls = {preview:(key:string)=>void;rider:boolean;onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
+export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred, rider, preview, ...controls }: Controls & {
   endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean; preferred?:string;
 }) {
 
@@ -45,7 +51,7 @@ export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred
       </label>
       {selected && <Button type="button" variant="outline" disabled={saving} onClick={() => change("")}>Close section</Button>}
     </div>
-    {selected && <IntakeStepForm rider={rider} key={active} endpoint={endpoint} route={route} step={selected} canRead={canRead}
+    {selected && <IntakeStepForm preview={preview} rider={rider} key={route+":"+active} endpoint={endpoint} route={route} step={selected} canRead={canRead}
       onDirty={value=>{setDirty(value);controls.onDirty(value);}}
       onSaving={value=>{setSaving(value);controls.onSaving(value);}}
       advance={exit=>{
@@ -56,7 +62,7 @@ export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred
   </section>;
 }
 
-function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSaving,advance }: Controls & {
+function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirty,onSaving,advance }: Controls & {
   endpoint: string; route: string; step: IntakeStep; canRead: boolean;
 }) {
   const queries = useQueryClient();
@@ -85,7 +91,7 @@ function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSavin
   const [changed,setChanged]=useState(false);
   function mark(value:boolean){setChanged(value);onDirty(value);}
   useEffect(()=>{
-    if(!changed || !authorized || busy || failure) return;
+    if(revision || !changed || !authorized || busy || failure) return;
     const timer=setTimeout(()=>form.current?.requestSubmit(),1800);
     return ()=>clearTimeout(timer);
   },[changed,authorized,values,confirmAccount,file,busy,failure]);
@@ -102,30 +108,41 @@ function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSavin
     queryFn: async () => (await api.get<{ name: string; pincodes: string[] }[]>(route + "/assisted/service-areas")).data });
   const pins = Array.isArray(values.pincodes) ? values.pincodes as string[] : [];
 
-  async function loadSaved() {
-    setBusy(true); setFailure(""); setErrors({});
-    try {
-      const { data } = await api.get<{ data: Values; revision: number }>(route + "/steps/" + step.requirement);
-      const next = { ...data.data };
-      const placeholders: Record<string, string> = {};
-      for (const [key, value] of Object.entries(next)) {
-        if (typeof value === "string" && value.startsWith("••••")) {
-          placeholders[key] = value;
-          delete next[key];
+  const [editing, setEditing] = useState(!step.revision);
+  const [loaded, setLoaded] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [replace, setReplace] = useState(false);
+  const target = Math.max(step.revision ?? 0, revision);
+  const waiting = !editing && canRead && target > loaded;
+  const keep = canRead && step.evidenceState === "clean" && step.evidenceId && revision === step.revision
+    ? step.evidenceId : undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const controller = new AbortController();
+    setFailure("");
+    void api.get<{data:Values;revision:number}>(route + "/steps/" + step.requirement, {signal:controller.signal})
+      .then(({data}) => {
+        if(controller.signal.aborted)return;
+        const next = { ...data.data };
+        const placeholders: Record<string,string> = {};
+        for(const [key,value] of Object.entries(next)){
+          if(typeof value === "string" && value.startsWith("\u2022".repeat(4))){
+            placeholders[key]=value;
+            delete next[key];
+          }
         }
-      }
-      setMasked(placeholders);
-      setValues(next);
-      setRevision(data.revision);
-      setNotice("Saved details loaded. Re-enter any masked fields before saving a revision.");
-    } catch (error) { setFailure(hybridPolicyError(error, "Could not load the saved details.")); }
-    finally { setBusy(false); }
-  }
+        setValues(next);setMasked(placeholders);setLoaded(data.revision);setRevision(data.revision);
+      }).catch(error=>{
+        if(!controller.signal.aborted)setFailure(hybridPolicyError(error,"Could not load the saved details."));
+      });
+    return ()=>controller.abort();
+  },[waiting,target,route,step.requirement,retry]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!authorized || busy) return;
+    if (!editing || !authorized || busy) return;
     setFailure(""); setNotice(""); setErrors({});
+    if(Object.keys(masked).some(key=>!values[key])){setFailure("Re-enter the masked fields before saving.");return;}
     if(bank && values.account!==confirmAccount){setFailure("Account numbers must match.");return;}
     const valid = rules.safeParse(formData(shape, values));
     if (!valid.success) {
@@ -133,7 +150,7 @@ function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSavin
       setFailure("Check the highlighted fields and try again.");
       return;
     }
-    if (protectedProof.has(step.requirement) && !file) {
+    if ((protectedProof.has(step.requirement) || replace || step.evidenceState) && !file && (!keep || replace)) {
       setFailure("Choose the supporting document to save this section.");
       return;
     }
@@ -142,24 +159,56 @@ function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSavin
       if(file)try{await validateSelection(file,step.requirement);}catch(e){setFailure((e as Error).message);return;}
       const evidence = file ? { mediaType: file.type, content: await fileContents(file) } : undefined;
       const saved = await api.put<{ revision: number }>(route + "/assisted/steps/" + step.requirement, {
-        authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : {}),
+        authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : keep ? {keepEvidenceId:keep} : {}),
       },{timeout:60000,onUploadProgress:event=>{if(event.total)setPercent(Math.round(event.loaded*100/event.total));}});
       mark(false);setConfirmAccount("");setSavedAt(new Date().toLocaleTimeString("en-IN"));
-      setRevision(saved.data.revision); setValues({}); setMasked({}); setFile(undefined);
+      setRevision(saved.data.revision);setFile(undefined);setReplace(false);setEditing(false);
+      const safe = {...valid.data} as Values;
+      const hidden:Record<string,string>={};
+      for(const key of ["account","mobile","pan"]){
+        const raw=safe[key];
+        if(typeof raw==="string"){hidden[key]="\u2022".repeat(4)+raw.slice(-4);delete safe[key];}
+      }
+      setValues(canRead?safe:{});setMasked(hidden);setLoaded(saved.data.revision);
       setFileVersion(version => version + 1); setAuthorized(false);
       setNotice(evidence ? "Document saved." : "Saved to the application.");
       const action=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value;
-      void queries.invalidateQueries({ queryKey: [endpoint] });
+      void queries.invalidateQueries({ queryKey: [endpoint,route.slice(route.lastIndexOf("/")+1)] });
       if(action==="next" || action==="exit") advance(action==="exit");
     } catch (error) { setFailure(hybridPolicyError(error, "Could not save this section.")); }
     finally { setBusy(false); }
   }
 
   if (!(shape instanceof z.ZodObject)) return null;
+  if (waiting) return <div role="status" className="rounded-lg border p-4 text-sm">
+    {failure ? <>{failure} <Button variant="outline" onClick={()=>setRetry(n=>n+1)}>Retry</Button></> : "Loading saved details…"}
+  </div>;
+  const documentStatus = step.evidenceState && step.revision === revision && <div className="flex flex-wrap items-center gap-2 text-sm">
+    <span>Saved document · {keep ? "Scan cleared" : step.evidenceState==="quarantined" ? "Awaiting scan clearance" : step.evidenceState}</span>
+    {keep && <Button type="button" size="sm" variant="outline" onClick={()=>preview(step.requirement)}>Preview</Button>}
+    {canRead && !replace && <Button type="button" size="sm" variant="outline" onClick={()=>{setEditing(true);setReplace(true);}}>Replace document</Button>}
+  </div>;
+  if(!editing) return <section className="space-y-4 rounded-lg border p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">{titles[step.requirement] ?? label(step.requirement)}</h3>
+      <span role="status" className="text-sm">Saved · {step.revision!==revision ? "Updating status" : step.status==="verified" ? "Verified" : step.status==="submitted" ? "Pending verification" : label(step.status)}</span>
+    </div>
+    {canRead ? <dl className="grid gap-3 sm:grid-cols-2">
+      {Object.entries({...values,...masked}).map(([key,value])=><div key={key} className="min-w-0">
+        <dt className="text-sm capitalize text-muted-foreground">{label(key)}</dt>
+        <dd className="break-words font-medium">{displayValue(value)}</dd>
+      </div>)}
+    </dl> : <p>Saved. You need document access to view these details.</p>}
+    {documentStatus}
+    {canRead && <Button type="button" variant="outline" onClick={()=>setEditing(true)}>Edit Details</Button>}
+  </section>;
   return <form ref={form} onChange={()=>{mark(true);setFailure("");setNotice("");}} onSubmit={submit} autoComplete="off" className="min-w-0 space-y-4 rounded-lg border p-4">
     <fieldset disabled={busy} className="grid min-w-0 gap-4"><div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">{titles[step.requirement] ?? label(step.requirement)}</h3>
-      {canRead && step.revision && <Button type="button" variant="outline" size="sm" onClick={() => void loadSaved()} disabled={busy || changed}>Load saved details</Button>}
+      {!!revision && <Button type="button" variant="outline" size="sm" onClick={()=>{
+        mark(false);setLoaded(0);setEditing(false);setFailure("");setErrors({});setReplace(false);
+        setFile(undefined);setConfirmAccount("");setAuthorized(false);setNotice("");
+      }}>Cancel edit</Button>}
     </div>
     <p className="text-sm text-muted-foreground">All fields are required unless marked optional. Saving a change creates a new revision for review.</p>
     <Fields schema={shape} value={values} update={setValues} errors={errors} masked={masked} fieldClass={fieldClass}
@@ -183,22 +232,17 @@ function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSavin
           pincodes: pins.filter(pin => areas.data.some(area => area.pincodes.includes(pin))) })}>Remove unavailable PIN codes</Button>}
       {errors.pincodes && <p className="text-sm text-destructive">{errors.pincodes}</p>}
     </fieldset>}
-    <label className="grid gap-1 text-sm font-medium">
+    {documentStatus}
+    {keep && !replace && <p className="text-sm">Your saved document will be used for this revision.</p>}
+    {(!keep || replace) && <label className="grid gap-1 text-sm font-medium">
       <UploadGuide section={step.requirement} rider={rider} replace={!!step.evidenceState} />
       <input key={fileVersion} className={fieldClass} type="file" accept={evidenceTypes.join(",")}
         onChange={event => setFile(event.target.files?.[0])} aria-describedby="assisted-file-help" />
       <span id="assisted-file-help" className="font-normal text-muted-foreground">
         {step.evidenceState ? "Saving a new version keeps the previous evidence in the case history." : "Uploaded files require a scan before review."}
       </span>
-    </label>
+    </label>}
     {image && <img src={image} alt="Selected evidence" className="max-h-48 max-w-full rounded-lg object-contain"/>}
-    {step.evidenceState && !file && <p role="status" className="text-sm">
-      Saved document · Revision {step.revision} · {step.evidenceState === "clean"
-        ? "Scan cleared. Open Verification status to preview."
-        : step.evidenceState === "quarantined" ? "Awaiting scan clearance. Preview is locked."
-        : step.evidenceState === "rejected" ? "Rejected. Upload a replacement for review."
-        : "Unavailable."}
-    </p>}
     {file && busy && <div role="status"><progress max={100} value={percent} aria-label="Upload"/>{percent===100?" Processing and checking file…":" Uploading "+percent+"%"}</div>}
     <label className="flex items-start gap-2 text-sm">
       <input type="checkbox" className="mt-1" checked={authorized} onChange={event => setAuthorized(event.target.checked)} />
@@ -206,7 +250,7 @@ function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSavin
     </label>
     {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
-    <p className="text-sm text-muted-foreground" role="status">{busy?"Working…":changed?"Unsaved · A complete section saves automatically after authorization.":savedAt?"Last saved at "+savedAt:"Complete required fields, then confirm permission to save."}</p>
+    <p className="text-sm text-muted-foreground" role="status">{busy?"Working…":revision?"Confirm permission and save your changes.":changed?"Unsaved · A complete section saves automatically after authorization.":savedAt?"Last saved at "+savedAt:"Complete required fields, then confirm permission to save."}</p>
     <div className="flex flex-wrap gap-2">
       <Button type="submit" value="next" disabled={!authorized || busy}>{failure?"Retry save":"Save and continue"}</Button>
       <Button type="submit" value="exit" variant="outline" disabled={!authorized || busy}>Save and exit</Button>

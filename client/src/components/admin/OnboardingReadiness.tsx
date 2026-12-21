@@ -63,6 +63,11 @@ function QaInvitationOtp({ route, until, needsPhone }: { route: string; until: n
   </section>;
 }
 
+export function readinessQuery(endpoint:string, id:string) {
+  return {queryKey:[endpoint,id,"readiness"],retry:false,staleTime:10_000,
+    queryFn:async()=> (await api.get<Readiness>(endpoint+"/"+id+"/readiness")).data};
+}
+
 export function OnboardingReadiness({ category, exitPath, endpoint, id, writable, grants, retention, canManageAccess }: {
   category?: string | null; exitPath: string; endpoint: string; id: string; writable: boolean; grants?: string[]; retention?: boolean; canManageAccess?: boolean;
 }) {
@@ -92,8 +97,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const [retentionReference, setRetentionReference] = useState("");
   const [viewedRevision,setViewedRevision]=useState<number>();
   const [snapshot, setSnapshot] = useState<Record<string, unknown>>();
-  const view = useQuery({ queryKey: [endpoint, id, "readiness"], queryFn: async () =>
-    (await api.get<Readiness>(route + "/readiness")).data, retry: false });
+  const view = useQuery(readinessQuery(endpoint,id));
   const [showDocuments,setShowDocuments]=useState(false);
   const [pdf,setPdf]=useState(false);
   const history=useQuery({queryKey:[endpoint,id,"evidence-history"],enabled:showDocuments && allowed("read_evidence"),retry:false,
@@ -373,7 +377,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       </header>
       {position===last && approvalJourney}
       {passport.assistedIntake?.canEdit && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
-        <AdminAssistedIntake rider={applicant==="Rider"} key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
+        <AdminAssistedIntake preview={key=>{const item=visible.find(s=>s.requirement===key);if(item?.evidenceState==="clean")void evidence(true,item);}} rider={applicant==="Rider"} key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
           onDirty={setDirty} onSaving={setSaving} advance={exit=>go(Math.min(last,position+1),true,exit)} />}
       {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">

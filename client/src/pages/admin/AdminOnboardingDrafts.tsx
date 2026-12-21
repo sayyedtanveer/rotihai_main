@@ -4,7 +4,7 @@ import { useRegistration } from "@/lib/useRegistration";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
 import { Link, useLocation, useSearch } from "wouter";
 import { onboardingDecisionReasons as reasons, operationsPath, operationsSections, operationsTheme, type OperationsStatus } from "@/lib/businessOperations";
-import { OnboardingReadiness } from "@/components/admin/OnboardingReadiness";
+import { OnboardingReadiness, readinessQuery } from "@/components/admin/OnboardingReadiness";
 import { PartnerMenuReview } from "@/components/admin/PartnerMenuReview";
 import { ApplicationDraftStart } from "@/components/admin/ApplicationDraftStart";
 import { useRef, useState } from "react";
@@ -168,6 +168,8 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
     },
     retry: false,
   });
+  // Start readiness alongside case details rather than waiting for the detail panel to mount.
+  useQuery({ ...readinessQuery(endpoint,selected ?? ""), enabled: !!selected && can("onboarding.view") && status.data?.readiness === true });
   const detail = useQuery({
     queryKey: [endpoint, selected],
     enabled: !!selected && can("onboarding.view"),

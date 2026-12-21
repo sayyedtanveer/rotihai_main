@@ -80,6 +80,13 @@ async function prepare(maker, viewer, browser, kind) {
   await intake.getByRole("checkbox", { name: /applicant authorized/ }).check();
 
   await intake.getByText(/Awaiting scan clearance/).waitFor();
+  await intake.getByText("Fixture Applicant",{exact:true}).waitFor();
+  await page.reload();
+  await intake.getByText("Fixture Applicant",{exact:true}).waitFor();
+  await intake.getByRole("button",{name:"Edit Details"}).click();
+  assert.equal(await intake.getByLabel(/^legal name$/i).inputValue(),"Fixture Applicant");
+  await intake.getByRole("button",{name:"Cancel edit"}).click();
+  await intake.getByText("Fixture Applicant",{exact:true}).waitFor();
   const identity = (await call(maker, "GET", base + "/readiness", 200)).steps.find(step => step.requirement === "legal_identity");
   assert.equal(identity.evidenceState, "quarantined");
   await call(maker, "PUT", base + "/assisted/steps/legal_identity", 409, legal);
@@ -89,6 +96,18 @@ async function prepare(maker, viewer, browser, kind) {
   }).then(result => result.status)));
   assert.deepEqual(bankStatuses.sort(), [200, 409]);
 
+  const bankStep=(await call(maker,"GET",base+"/readiness",200)).steps.find(s=>s.requirement==="bank_beneficiary");
+  const keepBank={...save("bank_beneficiary",bank),expectedRevision:1,keepEvidenceId:bankStep.evidenceId};
+  const bankPath=base+"/assisted/steps/bank_beneficiary";
+  await call(maker,"PUT",bankPath,409,keepBank);
+  await call(maker,"POST",base+"/evidence/"+bankStep.evidenceId+"/decision",200,{state:"clean",scanReferenceDigest:referenceDigest});
+  await call(maker,"PUT",bankPath,409,{...keepBank,keepEvidenceId:identity.evidenceId});
+  await call(maker,"PUT",bankPath,200,keepBank);
+  const revised=(await call(maker,"GET",base+"/readiness",200)).steps.find(s=>s.requirement==="bank_beneficiary");
+  assert.equal(revised.revision,2);
+  assert.equal(revised.evidenceId,bankStep.evidenceId);
+  assert.equal(revised.evidenceState,"clean");
+  await call(maker,"PUT",bankPath,409,keepBank);
   const options = rider ? {
     age_eligibility: [{ dateOfBirth: "1990-01-01" }, evidence],
     service_area: [{ pincodes: ["400001"] }],
@@ -112,6 +131,23 @@ async function prepare(maker, viewer, browser, kind) {
   for (const [requirement, [data, doc]] of Object.entries(options)) {
     await call(maker, "PUT", base + "/assisted/steps/" + requirement, 200, save(requirement, data, doc));
   }
+  const url = new URL(page.url());
+  url.searchParams.set("step", rider ? "5" : "6");
+  await page.goto(url.href);
+  await intake.getByText(/7890$/).waitFor();
+  assert.ok(!(await intake.innerText()).includes(bank.account));
+  await intake.getByRole("button",{name:"Preview",exact:true}).click();
+  await page.getByAltText("Cleared onboarding evidence").waitFor();
+  await page.getByRole("button",{name:"Close preview"}).click();
+  await intake.getByRole("button",{name:"Replace document",exact:true}).click();
+  await intake.locator('input[type="file"]').waitFor();
+  await intake.getByRole("button",{name:"Cancel edit"}).click();
+  await intake.getByRole("button",{name:"Edit Details"}).click();
+  assert.equal(await intake.locator('input[type="file"]').count(),0);
+  await intake.getByRole("button",{name:"Cancel edit"}).click();
+  url.searchParams.set("step",rider?"2":"3");
+  await page.goto(url.href);
+  await intake.getByText(rider?"Fixture Contact":"Fixture Kitchen",{exact:true}).waitFor();
   const draft = await call(maker, "GET", base, 200);
   assert.ok(!draft.availableActions.includes("submit"));
   await call(maker, "POST", base + "/actions", 409, { action: "submit", revision: draft.case.revision, operationId: randomUUID() });
@@ -166,7 +202,7 @@ async function finish(maker, reviewer, checker, browser, db, item, other) {
   const submitted = await call(reviewer, "GET", base + "/readiness", 200);
   await call(reviewer, "POST", base + "/actions", 200, { action: "start_review", revision: submitted.revision, operationId: randomUUID() });
   for (const step of submitted.steps.filter(item => item.status === "submitted")) {
-    if (step.evidenceId) await call(reviewer, "POST", base + "/evidence/" + step.evidenceId + "/decision", 200, { state: "clean", scanReferenceDigest: referenceDigest });
+    if (step.evidenceId && step.evidenceState!=="clean") await call(reviewer, "POST", base + "/evidence/" + step.evidenceId + "/decision", 200, { state: "clean", scanReferenceDigest: referenceDigest });
     const ref = step.evidenceId ? referenceDigest :
       (await call(maker,"GET",base + "/steps/" + step.requirement,200)).submissionDigest;
     const body = { requirement: step.requirement, revision: step.revision,
