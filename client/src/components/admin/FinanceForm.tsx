@@ -4,7 +4,7 @@ import {useState,useRef,useEffect} from "react";
 import {useQuery} from "@tanstack/react-query";
 import api from "@/lib/apiClient";
 import { Button } from "@/components/ui/button";
-import {updateTax,suggestCode,codeOptions,fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
+import {restaurantNotice,matchesNotice,updateTax,suggestCode,codeOptions,fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
 
 const base="/api/admin/business-finance";
 export const operations:Record<string,[string,string,string]>={
@@ -48,6 +48,9 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   return ()=>{alive=false};
  },[action,disabled]);
  const company=useCompany(action==="tax"&&!disabled).data?.profile;
+ const [checkedNotice,checkNotice]=useState(false);
+ const usingNotice=action==="tax"&&!v.policyId&&Object.entries(restaurantNotice).every(([k,x])=>v[k]===x);
+ useEffect(()=>{if(seed)form.current?.scrollIntoView({block:"start"})},[action]);
  const [solo,setSolo]=useState(false);
  const [confirmed,confirmCode]=useState(false);
  const codes=codeOptions(v,policies);
@@ -64,6 +67,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
  const menu=useQuery({queryKey:["gst-preview-menu"],queryFn:async()=>(await api.get<Entry[]>("/api/products")).data,enabled:!!v.chefId});
  const products=(menu.data||[]).filter(x=>x.chefId===v.chefId);
  function change(key:string,value:string){
+  if(['template','category','classificationCode','treatment','rate','jurisdiction','itcRestricted','sourceDate','sourceUrl','reference','chefId','scope'].includes(key))checkNotice(false);
   const next=action==="tax"?updateTax(v,key,value,policies):{...v,[key]:value};
   if(["template","category","classificationCode"].includes(key))confirmCode(false);
   if(key==="template"&&value==="adjustment")delete next.scope;
@@ -94,14 +98,16 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   const {data}=await api.post(draftUrl,{values:copy,revision});
   rev(data.revision);remember(Object.keys(copy).length?copy:undefined);
  }
- function edit(next:Values){confirmCode(false);set(next);finish(false);review(false);show({});warn("");inform("")}
+ function edit(next:Values){checkNotice(false);confirmCode(false);set(next);finish(false);review(false);show({});warn("");inform("")}
  async function run(save=false){
   if(disabled||busy||done)return;
   warn("");inform("");
   try{
-   if(save){lock(true);await saveDraft(v);inform("Draft saved. Return to this form to continue.");return}
+   if(save){lock(true);await saveDraft(v);inform("Draft saved. Choose Preview to check your details before submission.");return}
    const clean=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,x.trim()]));
    const issues=validate(groups,clean);
+   if(usingNotice&&(!matchesNotice(clean)||!checkedNotice))issues.reference="Check the restaurant notification and confirm applicability before preview.";
+   if(seed?.soloTest&&!solo)issues.reference="Confirm the QA self-approval checkbox.";
    if(checkCode&&!confirmed)issues.classificationCode="Confirm this code for the selected supply before preview.";
    if(v.reattach&&!v.attachment)issues.attachment="Reattach the PDF saved separately from this draft.";
    if(v.scope==="checkout"&&!kitchens.data?.some(k=>k.id===v.chefId))issues.chefId="Choose an available kitchen.";
@@ -118,7 +124,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    lock(true);
    const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,solo&&action==="approveTax"?{...clean,reference:"QA SELF TEST: "+clean.reference}:clean));
    finish(true);onSave();
-   inform("Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"An independent Finance reviewer can now open this version.":"Check the updated records below."));
+   inform("Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"Open Recent records below to check status and available decisions.":"Check the updated records below."));
    if(saved&&ready&&(!seed||saved.supplyKey===clean.supplyKey&&saved.version===clean.version))try{await saveDraft({})}catch{warn("Recorded successfully. An older draft still exists. Do not submit it again.")}
   }catch(e){warn(message(e))}finally{lock(false)}
  }
@@ -139,14 +145,21 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    {v.template==="packaging"&&<p className="text-sm">Select an existing packaged item or platform service. This form cannot introduce a new checkout fee.</p>}
    {v.scope==="global"&&<p className="text-sm">Approval publishes a reusable policy. It never changes checkout by itself. Open its history to apply it to a verified Partner.</p>}
    {v.policyId&&<p className="rounded-lg bg-muted p-3 text-sm">Applying {v.policyName||v.policyId} · v{v.policyVersion}. Enter a unique rule name and select a Partner. Check issuer and liability against their registration. Separate approval is required. {v.chefId&&("Profile: "+(eligibility.data?.status||"Checking…"))}</p>}
-   {action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
+   {seed?.soloTest&&action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
    {groups.map(([name,items],index)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
     <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend>
     {action==="tax" && name==="Supplier and legal issuer" && <p className="mb-3 text-sm">The supplier provides the goods or service. The issuer appears on the invoice. The liable party remits GST. Use the approved entity references and the issuer’s registration, even when these parties differ.</p>}
     {action==="tax" && name==="Tax treatment" && <p className="mb-3 text-sm">Use the reviewed rate and pricing agreement. Tax included splits the existing price. Tax added increases the total. Ask Finance to confirm liability, credits and invoicing.</p>}
     {action==="tax" && name==="Authority and evidence" && <p className="mb-3 text-sm">Record the official notification supporting this decision, when it took effect and why it covers this supply.</p>}
+    {name==="Authority and evidence"&&action==="tax"&&!v.policyId&&<div className="mb-3 rounded-lg bg-muted p-3 text-sm">
+      {usingNotice?<><a className="underline" href={restaurantNotice.sourceUrl} target="_blank" rel="noreferrer">Read notification 20/2019 · 7(ii)</a>
+       <p>Central rate source only. Check later amendments, state authority and any operator liability. Explain these below.</p>
+       <label className="flex items-start gap-2"><input type="checkbox" checked={checkedNotice} disabled={preview||done||busy} onChange={e=>{checkNotice(e.target.checked);show({...errors,reference:""})}}/>I verified this is restaurant service outside specified premises with no input tax credit and this entry applies.</label></>:
+       <p>For eligible restaurant service (996331), the central reference fills empty fields for taxable 5% with restricted ITC and CGST + SGST. Otherwise enter the applicable authority.</p>}
+     </div>}
     {action==="tax" && name==="Rule and validity" && <p className="mb-3 text-sm">Classify the supply, not the kitchen. <a className="underline" target="_blank" rel="noreferrer" href="https://services.gst.gov.in/services/searchhsnsac">Search GST codes by description</a> and confirm the code with Finance.</p>}<div className="grid gap-4 md:grid-cols-2">
     {items.map(({key,label,options,optional,type,help})=>{
+     if(key==="id"&&seed?.ruleTitle)return <p key={key} className="font-semibold">{seed.ruleTitle}</p>;
      const choices=["stateCode","placeOfSupply"].includes(key)?stateChoices:key==="chefId"?Object.fromEntries((kitchens.data||[]).map(x=>[x.id,x.name])):options;
      const value=v[key]||"";
      const id=action+"-"+key;
@@ -185,9 +198,9 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    {v.reattach&&!v.attachment&&!done&&<p className="text-sm">This draft needs its supporting PDF. Attach the original file again before preview.</p>}
    {problem&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{problem}</p>}
    {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
-   <div className="flex flex-wrap gap-2">{done?<Button type="button" onClick={()=>edit({})}>Start another</Button>:<>
+   <div className="flex flex-wrap gap-2">{done?<>{action==="tax"&&<Button type="button" onClick={()=>document.getElementById("finance-records")?.scrollIntoView()}>View recent records</Button>}{action==="approveTax"&&<a className="underline" href="/admin/business-finance?view=bill-preview">Test bill</a>}{!seed?.ruleTitle&&<Button type="button" onClick={()=>edit({})}>Start another</Button>}</>:<>
     {preview?<Button type="button" variant="outline" disabled={busy} onClick={()=>review(false)}>Edit details</Button>:draftable&&<Button type="button" variant="outline" disabled={!ready||disabled||busy} onClick={()=>void run(true)}>Save draft</Button>}
-    <Button type="submit" disabled={disabled||busy}>{busy?"Processing…":preview?title:"Preview"}</Button>
+    <Button type="submit" disabled={disabled||busy}>{busy?"Processing…":preview?(action==="tax"?"Submit for review":title):"Preview"}</Button>
    </>}</div>
   </form>
  </details>

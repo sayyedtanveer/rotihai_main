@@ -164,17 +164,21 @@ export default function AdminBusinessFinance(){
        }))} create={available.includes("tax")?()=>begin({section,action:"tax",serial:Date.now(),values:{template:"food",category:"restaurant_service",scope:"global",version:"1"}}):undefined}
        saved={()=>void table.refetch()}/>}
      {available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
-     {available.map(action=><FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
+     {section==="tax"&&<p className="text-sm">Save a draft or preview and submit. Choose a submitted rule under Recent records to review or approve it. Only approved checkout coverage affects bills.</p>}
+     {available.filter(action=>section!=="tax"||action==="tax"||(start?.section===section&&start.action===action&&start.values.ruleTitle)).map(action=><FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
        policies={action==="tax"?table.data?.filter(row=>row.facts&&(row.facts as Row).policy&&status(row)==="Active"&&row.approved_by&&row.prepared_by&&row.approved_by!==row.prepared_by).map(amend):undefined}
        seed={start?.action===action&&start.section===section?start.values:undefined}
        disabled={!session||readiness.data?.financeWrites!==true||(action==="issue"&&readiness.data?.invoiceIssue!==true)}
-       execute={can("finance.execute")} approve={can("finance.approve")} onSave={()=>{void table.refetch();if(selected&&endpoint.startsWith("settlements"))void detail.refetch();}}/>)}
+       execute={can("finance.execute")} approve={can("finance.approve")} onSave={()=>{if(section==="tax")filter("");void table.refetch();if(selected&&endpoint.startsWith("settlements"))void detail.refetch();}}/>)}
      {!!actions[section]&&!available.length&&session&&<p className="text-sm">View only. Ask your Finance administrator for the role required to prepare or review records.</p>}
-     {!!table.data?.length&&<div className="flex flex-wrap items-center justify-between gap-2 pt-3"><h2 className="font-semibold">Recent records · {table.data.length}</h2>
+     {!!table.data?.length&&<div className="flex flex-wrap items-center justify-between gap-2 pt-3"><h2 id="finance-records" className="scroll-mt-24 font-semibold">Recent records · {table.data.length}</h2>
        <input className="rounded-lg border bg-background p-2 text-sm" aria-label="Search recent records" placeholder="Search by name, ID or status" value={search} onChange={e=>filter(e.target.value)}/></div>}
      {search.trim()&&!!table.data?.length&&!table.data.some(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase()))&&<p role="status" className="text-sm">No matching records. <button className="underline" onClick={()=>filter("")}>Clear search</button></p>}
      {table.data?.filter(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase())).map((row,i)=>{
       const id=String(row.id||""),state=status(row),own=[row.prepared_by,row.created_by,row.maker_id].includes(session?.id);
+      const pending=section==="tax"&&["Submitted for review","Under review"].includes(state);
+      const solo=pending&&own&&session?.role==="super_admin"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&String(row.supply_key).startsWith("QA RH140 ")&&!!(row.facts as Row)?.checkout;
+      const rule={id,ruleTitle:String(row.supply_key)+" · v"+row.version};
       const button=(key:string,title:string,values:Values={id})=>available.includes(key)&&<Button size="sm" variant="outline" onClick={()=>begin({section,action:key,values,serial:Date.now()})}>{title}</Button>;
       return <article className="space-y-3 rounded-xl border bg-card p-4" key={id||i}>
        <div className="flex flex-wrap items-center justify-between gap-2">
@@ -183,7 +187,12 @@ export default function AdminBusinessFinance(){
         {Boolean((row.facts as Row)?.binding)&&<span className="text-sm">Partner application</span>}
         <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize">{state}</span></div>
        <div className="flex flex-wrap gap-x-5 gap-y-2 break-all text-sm">{["issuer_name","rate_bps","valid_from","valid_until","kind","period_start","period_end","total_paise","statements","revision","code"].filter(k=>row[k]!=null).map(k=><span key={k}><span className="text-muted-foreground">{label(k)} </span>{cell(k,row[k])}</span>)}</div>
-       {own&&["Submitted for review","Under review","Prepared","awaiting approval","frozen"].includes(state)&&<p className="text-sm text-muted-foreground">A different Finance operator must review this record.</p>}
+       {pending&&<div className="flex flex-wrap gap-2">
+        {own?button("cancel","Withdraw submission",rule):<>{button("review","Review or reject",rule)}{button("approveTax","Approve rule",rule)}</>}
+        {solo&&button("approveTax","QA test approval",{...rule,soloTest:"yes"})}
+       </div>}
+       {section==="tax"&&state==="Active"&&!!(row.facts as Row)?.checkout&&<Link className="underline" href={path+"?view=bill-preview"}>Test bill</Link>}
+       {own&&!solo&&["Submitted for review","Under review","Prepared","awaiting approval","frozen"].includes(state)&&<p className="text-sm text-muted-foreground">A different Finance operator must review this record.</p>}
        <details><summary className="cursor-pointer text-sm font-semibold text-primary">View details and history</summary>
         <div className="my-3">{factsView(row)}</div>
         <div className="flex flex-wrap gap-2">
@@ -193,7 +202,6 @@ export default function AdminBusinessFinance(){
             ...amend(row),scope:"checkout",policyId:id,policyName:String(row.supply_key),policyVersion:String(row.version),
             supplyKey:"",version:"1",until:String(row.valid_until||"")})}
           {button("tax","Create new version",amend(row))}
-          {["Submitted for review","Under review"].includes(state)&&(own?button("cancel","Withdraw submission"):<>{button("review","Review decision")}{button("approveTax","Approve rule")}</>)}
          </>}
          {row.issued_at!=null?<Button onClick={()=>void download(id)}>Download PDF</Button>:!own&&button("issue","Review and issue")}
          {endpoint.startsWith("settlements")&&<><Button variant="outline" onClick={()=>setSelected(id)}>Open statement</Button>
