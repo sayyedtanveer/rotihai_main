@@ -2,6 +2,26 @@ import { z } from "zod";
 import { applicationPlaceholders } from "./strings";
 
 export type Values = Record<string, unknown>;
+
+export function addressesMatch(values: Values) {
+  const business = values.businessAddress as Values | undefined;
+  const kitchen = values.kitchenAddress as Values | undefined;
+  if (!business) return true;
+  return !!kitchen && Object.keys({...business, ...kitchen}).every(key => business[key] === kitchen[key]);
+}
+
+export function addressValues(values: Values, same: boolean): Values {
+  return same ? {...values, businessAddress: values.kitchenAddress} : values;
+}
+
+export function AddressChoice({checked, onChange}: {checked: boolean; onChange: (same:boolean)=>void}) {
+  return <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
+    <input type="checkbox" className="mt-1" checked={checked} onChange={event=>onChange(event.target.checked)} />
+    <span><strong>Business address is the same as kitchen address</strong>
+      <span className="mt-1 block font-normal">Enter the kitchen address where riders collect orders. Uncheck if the registered business address is different.</span>
+    </span>
+  </label>;
+}
 export const label = (value: string) => {
   const words = value.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
   return words.charAt(0).toUpperCase() + words.slice(1);

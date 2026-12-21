@@ -148,6 +148,20 @@ async function prepare(maker, viewer, browser, kind) {
   url.searchParams.set("step",rider?"2":"3");
   await page.goto(url.href);
   await intake.getByText(rider?"Fixture Contact":"Fixture Kitchen",{exact:true}).waitFor();
+  if (!rider) {
+    url.searchParams.set("step","4");
+    await page.goto(url.href);
+    await intake.getByRole("button",{name:"Edit Details"}).click();
+    const same = intake.getByRole("checkbox",{name:/Business address is the same/i});
+    const separate = intake.getByRole("group",{name:/^business address$/i});
+    assert.equal(await same.isChecked(),true);
+    assert.equal(await separate.count(),0);
+    await same.uncheck();
+    await separate.waitFor();
+    await same.check();
+    assert.equal(await separate.count(),0);
+    await intake.getByRole("button",{name:"Cancel edit"}).click();
+  }
   const draft = await call(maker, "GET", base, 200);
   assert.ok(!draft.availableActions.includes("submit"));
   await call(maker, "POST", base + "/actions", 409, { action: "submit", revision: draft.case.revision, operationId: randomUUID() });
