@@ -367,7 +367,7 @@ export async function issueQuote(body:any,owner:string,directPreview?:string){
  const paymentAccessToken = !directPreview && owner === "guest" && ["cashfree_sandbox","mock"].includes(gateway ?? "") &&
   pilotRuntime() ? randomUUID()+randomUUID() : undefined;
  const values={id:quoteId,owner:directPreview?'direct-preview:'+directPreview:owner,inputHash:data.inputHash,
-  data:{...data,...(paymentAccessToken ? {guestPaymentHash:digest(paymentAccessToken)} : {})},expiresAt};
+  data:{...data,...(data.tax?.lines.some(line=>line.policy)?{taxCalculation:{calculatedAt:new Date().toISOString(),rounding:"half-up per line in paise, state or UT receives split remainder"}}:{}),...(paymentAccessToken ? {guestPaymentHash:digest(paymentAccessToken)} : {})},expiresAt};
  if (data.delivery.rateScope === 'global' && data.privatePricing && hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED === 'true')) {
   await db.transaction(async tx => {
    await resolveQuotedHybrid(tx,quoteId,data);

@@ -1,0 +1,63 @@
+// Run the real route and checkout code with an in-memory SQL adapter. Never import the database.
+const test=require("node:test"),assert=require("node:assert/strict"),esbuild=require("esbuild");
+const {sql}=require("drizzle-orm"),{PgDialect}=require("drizzle-orm/pg-core");
+const dialect=new PgDialect();
+const shared="11111111-1111-4111-8111-111111111111";
+const ruleId="22222222-2222-4222-8222-222222222222";
+const document={template:"food",revision:1,sourceUrl:"https://cbic-gst.gov.in/qa",sourceDate:"2026-01-01",
+  reference:"QA synthetic",treatment:"taxable",placeOfSupply:"27",jurisdiction:"cgst_sgst"};
+const facts={category:"restaurant_service",legalBasis:"QA only",classificationCode:"9999",supplierId:"qa",
+  issuerId:"operator",liablePartyId:"operator",issuer:{name:"QA",address:"QA",gstin:"27ABCDE1234F1Z5",fssai:"12345678901234"},
+  rateBps:500,inclusive:false,section95:true,itcRestricted:false,irnRequired:false,discountTreatment:"reduce_taxable_value",documentation:document};
+const policy={partnerType:"HOME_CHEF",constitution:"sole",registration:"unregistered",stateCode:"27",issuerRole:"operator",reporterId:"operator",payeeId:"operator",tcs:"not_applicable"};
+const checkout={chefId:"qa",charge:"food",productIds:["p"],pincodes:["400070"],placeOfSupply:"27",jurisdiction:"cgst_sgst",
+ treatment:"taxable",sourceUrl:document.sourceUrl,sourceEffectiveDate:document.sourceDate,reportingCategory:"QA"};
+const binding={policyId:shared,policyVersion:1,profileVersion:"a".repeat(64)};
+const candidate={...facts,checkout,binding};
+const row={version:1,valid_from:"2026-01-01",valid_until:null,approval_reference:"QA reviewed",prepared_by:"maker"};
+function setup(){
+ const state={profile:binding.profileVersion,overlap:false,approvals:0};
+ const adapter={execute:async q=>{
+   const text=dialect.sqlToQuery(q).sql;
+   if(text.includes("to_regclass"))return {rows:[{absent:false}]};
+   if(text.includes("WITH approved")||text.startsWith("SELECT prepared_by"))return {rows:[{...row,id:ruleId,facts:candidate,supply_key:"local"}]};
+   if(text.includes("r.version="))return {rows:[{...row,id:shared,facts:{...facts,policy},supply_key:"global"}]};
+   if(text.includes("INSERT INTO public.business_gst_approvals"))state.approvals++;
+   if(text.includes("daterange")&&state.overlap)return {rows:[{}]};
+   return {rows:[]};
+ },transaction:fn=>fn(adapter)};
+ const js=esbuild.buildSync({stdin:{resolveDir:process.cwd(),contents:'export * from "./server/businessGstRegistry"; export * from "./server/businessCheckoutTax"'},
+   bundle:true,supported:{"dynamic-import":false},platform:"node",write:false,format:"cjs",packages:"external",external:["@shared/db","./adminAuth","./financeWorkspace","./businessFinanceAccess","./partnerFinance","./billing"]}).outputFiles[0].text;
+ const mods={"@shared/db":{sql,db:adapter},"./adminAuth":{requireAdminOrManager:()=>()=>{}},
+   "./financeWorkspace":{registerFinanceWorkspace:()=>{},attachProof:()=>{}},
+   "./businessFinanceAccess":{financePermission:()=>{},financeHandler:fn=>fn,FinanceError:class extends Error{constructor(code,message){super(message);this.status=code}}},
+   "./partnerFinance":{profiles:async()=>[{view:{chefId:"qa",version:state.profile,partnerType:"HOME_CHEF",registration:"unregistered",constitution:"sole",stateCode:"27"},issuer:{}}]}};
+ const m={exports:{}};
+ new Function("module","exports","require",js)(m,m.exports,name=>mods[name]||require(name));
+ const routes={};
+ m.exports.registerBusinessGstRoutes({get(){},post(path,auth,fn){routes[path]=fn}});
+ const invoke=(suffix,body,adminId="checker")=>routes["/api/admin/business-finance/tax-rules"+suffix]({body,admin:{adminId},params:{id:ruleId}},{json:x=>x,status(){return this}});
+ return {state,invoke,quote:()=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee:0,platformFee:0},new Date("2026-03-01"))};
+}
+test("shared policy cannot change rate during adoption, maker cannot publish, conflicting scope refused",async()=>{
+ const {invoke,state}=setup();
+ const input={supplyKey:"local",version:1,from:"2026-01-01",facts:candidate};
+ assert.ok((await invoke("",input)).id);
+ await assert.rejects(invoke("",{...input,facts:{...candidate,rateBps:700}}),/differ/);
+ await assert.rejects(invoke("/:id/approve",{reference:"QA"},"maker"),/different Finance/);
+ state.overlap=true;
+ await assert.rejects(invoke("/:id/approve",{reference:"QA"}),/already covers/);
+ assert.equal(state.approvals,0);
+ state.overlap=false;
+ await invoke("/:id/approve",{reference:"QA"});
+ assert.equal(state.approvals,1);
+});
+test("real quote calculator freezes profile, shared policy and line amounts, rejects stale revision",async()=>{
+ const {quote,state}=setup();
+ const tax=await quote();
+ assert.deepEqual(tax.lines[0].policy,binding);
+ assert.equal(tax.lines[0].totalPaise,21000);
+ state.profile="b".repeat(64);
+ await assert.rejects(quote(),/changed or expired/);
+ assert.equal(tax.lines[0].policy.profileVersion,binding.profileVersion);
+});

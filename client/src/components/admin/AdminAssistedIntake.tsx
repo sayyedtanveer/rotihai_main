@@ -144,7 +144,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
     event.preventDefault();
     if (!editing || !authorized || busy) return;
     setFailure(""); setNotice(""); setErrors({});
-    if(Object.keys(masked).some(key=>!values[key])){setFailure("Re-enter the masked fields before saving.");return;}
+    if(Object.keys(masked).some(key=>!(key==="gstin"&&step.requirement==="tax_profile"&&values.gstRegistered===false)&&!values[key])){setFailure("Re-enter the masked fields before saving.");return;}
     if(bank && values.account!==confirmAccount){setFailure("Account numbers must match.");return;}
     const valid = rules.safeParse(formData(shape, kitchen ? addressValues(values,sameAddress) : values));
     if (!valid.success) {

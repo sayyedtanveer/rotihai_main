@@ -136,3 +136,9 @@ Owner selected ₹5 per completed order plus Meta cost for QA simulation. The Ad
 ## Direct India QA billing
 
 Direct India QA uses 500 paise per completed WhatsApp order plus actual Meta cost once per hotel and UTC month. No base fee. Missing outbound costs keep the subtotal provisional. Never substitute the rate calculator. No live debit.
+
+### Partner tax applicability · 2026-12-21 local candidate
+
+Home Chefs (home) and commercial restaurants (restaurant) share onboarding. Pricing ownership and tax responsibility are separate decisions. Existing individual GST rules remain supported. Shared policy approval alone cannot affect a basket. A separate, approved Partner application fixes a particular policy version and verified Partner profile revision for a charge, scope and term. A changed, incomplete or expired profile stops linked charges. Supplier, issuer and liability follow the approved supply facts. The reporting entity, payment recipient and TCS decision are recorded in the referenced parent. No automatic withholding, new fee, tax rate, payout or revenue recognition has been introduced.
+
+The existing paise calculator and issuer grouping remain authoritative. Linked checkout lines retain policy, supplier and issuer references. Calculation time and rounding convention are stored on the quote outside the comparison of tax amounts. Portfolio totals show original order evidence and statement balances. [Scope and QA boundaries](../business-operations/PARTNER_FINANCE_ACCEPTANCE.md)

@@ -28,8 +28,20 @@ export const stepData: Record<string, z.ZodTypeAny> = {
   }).strict(),
   tax_profile: z.object({
     pan: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/).optional(),
+    stateCode: z.string().regex(/^[0-9]{2}$/).optional(),
+    registrationType: z.enum(["regular","composition","other"]).optional(),
+    registeredFrom: z.string().date().optional(), registrationUntil: z.string().date().optional(),
     gstRegistered: z.boolean(), gstin: z.string().regex(/^[0-9A-Z]{15}$/).optional(),
-  }).strict().refine(value => value.gstRegistered === Boolean(value.gstin), { path: ["gstin"], message: "Enter your GSTIN if registered, or clear it if you are not registered." }),
+   }).strict().superRefine((v,ctx)=>{
+    if(!v.gstRegistered&&(v.registrationType||v.registeredFrom||v.registrationUntil))
+      ctx.addIssue({code:"custom",path:["gstRegistered"],message:"Clear registration details when unregistered."});
+    if(v.gstin&&v.stateCode&&!v.gstin.startsWith(v.stateCode))
+      ctx.addIssue({code:"custom",path:["stateCode"],message:"Check the state code against the registration."});
+    if(v.registrationUntil&&(!v.registeredFrom||v.registeredFrom>=v.registrationUntil))
+      ctx.addIssue({code:"custom",path:["registrationUntil"],message:"End date must follow registration."});
+    if(v.gstRegistered!==Boolean(v.gstin))
+      ctx.addIssue({code:"custom",path:["gstin"],message:"Enter your GSTIN if registered, or clear it if you are not registered."});
+  }),
   confirmed_kitchen: z.object({
     businessAddress: address, kitchenAddress: address, latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180), confirmed: z.literal(true),

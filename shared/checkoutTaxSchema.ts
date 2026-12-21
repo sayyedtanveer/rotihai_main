@@ -6,6 +6,8 @@ const line = z.object({
   charge: z.enum(["food","delivery","platform"]), code: z.string().regex(/^\d{4,8}$/),
   rateBps: z.number().int().min(0).max(10000), inclusive: z.boolean(),
   treatment: z.enum(["taxable","exempt","nil_rated","zero_rated","out_of_scope"]),
+  policy:z.object({policyId:z.string().uuid(),policyVersion:z.number().int().positive(),profileVersion:z.string().regex(/^[a-f0-9]{64}$/)}).optional(),
+  issuerId:z.string().min(1).optional(),supplierId:z.string().min(1).optional(),
   ruleId: z.string().uuid(), ruleVersion: z.number().int().positive(),
   placeOfSupply: z.string().regex(/^\d{2}$/), liablePartyId: z.string().min(1), section95: z.boolean(),
   sourceUrl: z.string().url(), grossPaise: paise, discountPaise: paise, taxablePaise: paise, totalPaise: paise,

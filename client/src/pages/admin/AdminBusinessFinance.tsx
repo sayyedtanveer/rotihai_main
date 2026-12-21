@@ -1,3 +1,4 @@
+import {PartnerFinanceOverview} from "@/components/admin/PartnerFinanceOverview";
 import { GstBillPreview, GstOfficialSources } from "@/components/admin/GstBillingWorkspace";
 import { routeCapability } from "@shared/adminCapabilities";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
@@ -77,8 +78,8 @@ function status(row:Row){
 }
 function amend(row:Row):Values{
  const f=row.facts as any,d=f.documentation||{},c=f.checkout||{};
- const raw={...f,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
- return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
+ const raw={...f,...f.policy,...f.binding,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.policy?"global":f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
+ return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["policy","binding","revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
 }
 const term:Values={gstin:"GSTIN",fssai:"FSSAI licence",section95:"Section 9(5)",itcRestricted:"Input tax credit restricted",irnRequired:"IRN required",classificationCode:"HSN or SAC",documentation:"Official source",facts:"Supply and issuer",reviews:"Review history",sourceDate:"Notification effective date",sourceUrl:"Official document",legalBasis:"Business justification",prepared_by:"Prepared by",approved_by:"Approved by",supplierId:"Supplier reference",issuerId:"Issuer reference",liablePartyId:"Liable party",checkout:"Checkout coverage",template:"Template",rateBps:"GST rate",valid_until:"End date (exclusive)",inclusive:"Price treatment"};
 function factsView(row:Row){
@@ -136,6 +137,7 @@ export default function AdminBusinessFinance(){
     {section==="runs"&&<p className="text-sm text-muted-foreground">Runs group independently approved statements. Payment status comes from reconciliation in the existing payout paths.</p>}
     {section==="bill-preview"&&<GstBillPreview/>}
     {section==="official-updates"&&<GstOfficialSources/>}
+    {section==="gst-overview"&&<PartnerFinanceOverview/>}
     {section==="gst-overview"&&<section className="space-y-3 rounded-xl border bg-card p-5">
       <h2 className="text-lg font-semibold">Tax configuration</h2>
       <p className="text-sm text-muted-foreground">Classify each food item and charge before approving a rate. Confirm the supplier, legal issuer, place of supply and effective date. Confirmed orders keep the tax snapshot captured at checkout.</p>
@@ -166,6 +168,8 @@ export default function AdminBusinessFinance(){
       return <article className="space-y-3 rounded-xl border bg-card p-4" key={id||i}>
        <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="break-all font-semibold">{String(row.supply_key||row.invoice_number||row.run_reference||row.payee_id||row.order_id||row.code||row.source_key||title)}{row.version!=null?" · v"+row.version:""}</h3>
+        {Boolean((row.facts as Row)?.policy)&&<span className="text-sm">Shared policy · requires Partner application</span>}
+        {Boolean((row.facts as Row)?.binding)&&<span className="text-sm">Partner application</span>}
         <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize">{state}</span></div>
        <div className="flex flex-wrap gap-x-5 gap-y-2 break-all text-sm">{["issuer_name","rate_bps","valid_from","valid_until","kind","period_start","period_end","total_paise","statements","revision","code"].filter(k=>row[k]!=null).map(k=><span key={k}><span className="text-muted-foreground">{label(k)} </span>{cell(k,row[k])}</span>)}</div>
        {own&&["Submitted for review","Under review","Prepared","awaiting approval","frozen"].includes(state)&&<p className="text-sm text-muted-foreground">A different Finance operator must review this record.</p>}
@@ -174,6 +178,9 @@ export default function AdminBusinessFinance(){
         <div className="flex flex-wrap gap-2">
          {row.evidence!=null&&<Button variant="outline" onClick={()=>void download(String(row.evidence),true)}>Download evidence</Button>}
          {section==="tax"&&row.facts!=null&&<>
+          {Boolean((row.facts as Row).policy)&&state==="Active"&&button("tax","Apply to a verified Partner",{
+            ...amend(row),scope:"checkout",policyId:id,policyName:String(row.supply_key),policyVersion:String(row.version),
+            supplyKey:"",version:"1",until:String(row.valid_until||"")})}
           {button("tax","Create new version",amend(row))}
           {["Submitted for review","Under review"].includes(state)&&(own?button("cancel","Withdraw submission"):<>{button("review","Review decision")}{button("approveTax","Approve rule")}</>)}
          </>}
@@ -189,6 +196,7 @@ export default function AdminBusinessFinance(){
     </section>}
     {detail.data&&<section className="rounded-lg border bg-card p-4"><h2 className="font-semibold">Frozen statement</h2>
       <p className="font-mono text-xs">{selected}</p>
+      <p className="text-sm text-muted-foreground">{detail.data.statement.kind==="rider"?"Delivery earnings and recorded adjustments only.":"Food and delivery liabilities are separate from customer receipts."} Amounts are frozen at preparation. Check history for later payments.</p>
       <dl className="space-y-2 text-sm">{(detail.data.statement.snapshot as Row[]).map(line=><div key={String(line.kind)+":"+String(line.id)}><dt>{String(line.kind)} · {String(line.id)}</dt>
         <dd className="grid gap-1 sm:grid-cols-5">{([["Food",line.foodPaise],["Delivery",line.deliveryPaise],["Adjustments",line.adjustmentsPaise],
           ["Posted",line.paidPaise],["Outstanding",line.amountPaise]] as const).map(([name,amount])=>

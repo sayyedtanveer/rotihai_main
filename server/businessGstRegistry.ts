@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
+import { profiles, overview } from "./partnerFinance";
+import { policyCriteria, adoption, checkProfile } from "./partnerTaxProfile";
 import { registerFinanceWorkspace, workspaceReady, attachProof } from "./financeWorkspace";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -36,10 +39,15 @@ const facts = z.object({
   section95:z.boolean(),itcRestricted:z.boolean(),irnRequired:z.boolean(),
   discountTreatment:z.enum(["reduce_taxable_value","no_discount_allowed"]),
   checkout:checkoutFacts.optional(),
+  policy:policyCriteria.optional(), binding:adoption.optional(),
   documentation:z.object({template:z.enum(["food","commission","delivery","packaging","adjustment","other"]),
     revision:z.literal(1),sourceUrl,sourceDate:z.string().date(),reference:description,treatment:checkoutFacts.shape.treatment,
     placeOfSupply:checkoutFacts.shape.placeOfSupply,jurisdiction:checkoutFacts.shape.jurisdiction}).strict().optional(),
 }).strict().superRefine((value,ctx) => {
+  if ((value.policy && (!value.documentation || value.checkout || value.binding)) ||
+      (value.binding && (!value.checkout || !value.documentation))) {
+    ctx.addIssue({code:"custom",message:"A shared policy is separate from an individual checkout application."});
+  }
   if (value.checkout) {
     const rule = value.checkout;
     const allowedCategories = { food:["restaurant_service","packaged_goods"], delivery:["delivery_service"], platform:["platform_service"] };
@@ -76,17 +84,47 @@ export async function approvedGstRule(tx:FinanceTransaction, key:string, supplyD
     FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON r.id=a.rule_id
     WHERE r.supply_key=${key} AND r.valid_from<=${supplyDay}::date
       AND (r.valid_until IS NULL OR r.valid_until>${supplyDay}::date)`);
-  const rules = data.rows.map(parseApprovedGstRule);
+  const rules = data.rows.map(parseApprovedGstRule).filter(rule=>!rule.policy&&!rule.binding);
   try {
     const resolved = resolveGstRule(rules,key,supplyDay);
     return rules.find(rule=>rule.id===resolved.id)!;
   } catch { throw new FinanceError(409,"Exactly one independently approved GST rule must cover the date and supply."); }
 }
 
+async function verifyBinding(tx:FinanceTransaction,document:z.infer<typeof facts>,from:string,until?:string){
+  const {checkout,binding}=document;
+  if(!binding||!checkout)return;
+  const parent=(await tx.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from::text AS valid_from,
+    r.valid_until::text AS valid_until,r.facts,a.approval_reference
+    FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON a.rule_id=r.id
+    WHERE r.id=${binding.policyId} AND r.version=${binding.policyVersion}`)).rows[0];
+  if(!parent)throw new FinanceError(409,"Select an independently approved policy version.");
+  const policy=parseApprovedGstRule(parent);
+  const fixed=["category","classificationCode","rateBps","inclusive","section95","itcRestricted","irnRequired","discountTreatment","documentation","legalBasis"] as const;
+  if(!policy.policy||from<policy.from||policy.until&&(!until||until>policy.until)||
+    fixed.some(k=>!isDeepStrictEqual(document[k],policy[k]))||
+    policy.policy.issuerRole!=="partner"&&(!isDeepStrictEqual(document.issuer,policy.issuer)||document.issuerId!==policy.issuerId)||
+    (policy.liablePartyId===policy.issuerId?document.issuerId:policy.liablePartyId)!==document.liablePartyId||
+    checkout.charge!=="food"&&policy.supplierId!==document.supplierId)
+    throw new FinanceError(409,"The classification, responsibility or dates differ from the approved policy. Use a separately reviewed version.");
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const [profile]=await profiles(tx,from>today?from:today,checkout.chefId);
+  if(!profile||profile.view.version!==binding.profileVersion||!checkProfile(profile,policy.policy,document))
+    throw new FinanceError(409,"Verify current Partner registration, issuer, statutory treatment and profile revision before applying this policy.");
+}
+
 export function registerBusinessGstRoutes(app:Express) {
   registerFinanceWorkspace(app);
   const base="/api/admin/business-finance/tax-rules";
   const operator=requireAdminOrManager();
+  app.get("/api/admin/business-finance/partner-overview",operator,financeHandler(async(req,res)=>{
+    const result=await db.transaction(async tx=>{
+      await financePermission(tx,(req as AuthenticatedAdminRequest).admin!.adminId,"invoice_read");
+      const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+      return overview(tx,day,req.query);
+    });
+    return res.json(result);
+  }));
   app.post("/api/admin/business-finance/checkout-preview",operator,financeHandler(async(req,res)=>{
     await db.transaction(tx=>financePermission(tx,(req as AuthenticatedAdminRequest).admin!.adminId,"invoice_read"));
     const {calculateQuote,BillingError}=await import("./billing");
@@ -118,6 +156,9 @@ export function registerBusinessGstRoutes(app:Express) {
     const actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     const {supplyKey,version,from,until,facts:document}=input.data;
     const meta=document.documentation;
+    if(document.policy&&(document.section95&&(document.policy.issuerRole!=="operator"||document.issuerId!==document.liablePartyId)||
+        document.policy.issuerRole==="partner"&&document.policy.registration==="unregistered"))
+      throw new FinanceError(400,"This issuer and registration combination needs a separately supported document model.");
     if(!meta&&!document.checkout)throw new FinanceError(400,"Add a verified notification and effective date before submitting.");
     if(meta && ((meta.template==="commission"&&document.category!=="commission") ||
       (meta.template==="delivery"&&document.category!=="delivery_service") ||
@@ -131,6 +172,7 @@ export function registerBusinessGstRoutes(app:Express) {
     const id=randomUUID();
     await db.transaction(async tx=>{
       await financePermission(tx,actor,"tax_prepare");
+      await verifyBinding(tx,document,from,until);
       await tx.execute(sql`INSERT INTO public.business_gst_rules(id,supply_key,version,valid_from,valid_until,facts,prepared_by)
         VALUES(${id},${supplyKey},${version},${from}::date,${until ?? null}::date,${JSON.stringify(document)}::jsonb,${actor})`);
       await attachProof(tx,actor,"rule",id,attachment);
@@ -146,13 +188,28 @@ export function registerBusinessGstRoutes(app:Express) {
     await db.transaction(async tx=>{
       await financePermission(tx,actor,"tax_approve");
       permitted=true;
-      const rule=await tx.execute(sql`SELECT prepared_by FROM public.business_gst_rules WHERE id=${id.data} FOR UPDATE`);
+      const rule=await tx.execute(sql`SELECT prepared_by,facts,valid_from::text,valid_until::text FROM public.business_gst_rules WHERE id=${id.data} FOR UPDATE`);
       if(!rule.rows.length) throw new FinanceError(404,"GST rule not found.");
       if(rule.rows[0].prepared_by===actor) throw new FinanceError(403,"A different Finance reviewer must approve this rule.");
       const prior=await tx.execute(sql`SELECT approved_by,approval_reference FROM public.business_gst_approvals WHERE rule_id=${id.data}`);
       if(prior.rows.length){
         if(prior.rows[0].approved_by===actor&&prior.rows[0].approval_reference===input.data.reference) return;
         throw new FinanceError(409,"The approved rule already has a recorded decision.");
+      }
+      const current=rule.rows[0];
+      const candidate=facts.parse(current.facts);
+      await verifyBinding(tx,candidate,String(current.valid_from),current.valid_until?String(current.valid_until):undefined);
+      if(candidate.checkout){
+        const scope=candidate.checkout;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(52711,hashtext(${scope.chefId}))`);
+        const conflicts=await tx.execute(sql`SELECT 1 FROM public.business_gst_rules r
+          JOIN public.business_gst_approvals a ON a.rule_id=r.id
+          WHERE r.facts->'checkout'->>'chefId'=${scope.chefId} AND r.facts->'checkout'->>'charge'=${scope.charge}
+          AND daterange(r.valid_from,r.valid_until,'[)') && daterange(${current.valid_from}::date,${current.valid_until}::date,'[)')
+          AND r.facts->'checkout'->'pincodes' ?| ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(scope.pincodes)}::jsonb))
+          AND (${scope.charge}<>'food' OR r.facts->'checkout'->'productIds' ?| ARRAY(
+            SELECT jsonb_array_elements_text(${JSON.stringify(scope.productIds)}::jsonb))) LIMIT 1`);
+        if(conflicts.rows.length)throw new FinanceError(409,"An approved rule already covers this Partner, charge, delivery PIN and period.");
       }
       await tx.execute(sql`INSERT INTO public.business_gst_approvals(rule_id,approved_by,approval_reference)
         VALUES(${id.data},${actor},${input.data.reference})`);

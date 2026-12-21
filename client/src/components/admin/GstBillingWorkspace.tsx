@@ -16,7 +16,7 @@ const message=(error:unknown)=>typeof error==="object"&&error!==null
   ? (error as {response?:{data?:{message?:string}}}).response?.data?.message ?? "This step could not be loaded." : "This step could not be loaded.";
 
 export function GstBillPreview(){
-  const [kitchen,setKitchen]=useState("");
+  const [kitchen,setKitchen]=useState(()=>new URLSearchParams(window.location.search).get("partner")||"");
   const [basket,setBasket]=useState<Record<string,number>>({});
   const [location,setLocation]=useState({address:"",pincode:"",latitude:"",longitude:""});
   const [coupon,setCoupon]=useState("");

@@ -52,6 +52,8 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
 
  const list=groups.flatMap(g=>g[1]);
  const kitchens=useQuery({queryKey:["gst-preview-kitchens"],queryFn:async()=>(await api.get<Entry[]>("/api/chefs")).data,enabled:v.scope==="checkout"});
+ const eligibility=useQuery({queryKey:[base,"profile",v.chefId],enabled:!!v.policyId&&!!v.chefId,
+   queryFn:async()=>(await api.get<{rows:{status:string;version?:string}[]}>(base+"/partner-overview",{params:{partner:v.chefId}})).data.rows[0]??null});
  const menu=useQuery({queryKey:["gst-preview-menu"],queryFn:async()=>(await api.get<Entry[]>("/api/products")).data,enabled:!!v.chefId});
  const products=(menu.data||[]).filter(x=>x.chefId===v.chefId);
  function change(key:string,value:string){
@@ -61,6 +63,7 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
   if(key==="template")delete next.category;
   if(key==="scope"||key==="chefId")delete next.productIds;
   if(key==="scope")delete next.chefId;
+  if(key==="chefId")delete next.profileVersion;
   set(next);warn("");inform("");show({...errors,[key]:""});
  }
  async function file(pdf?:File){
@@ -94,6 +97,11 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
    if(v.reattach&&!v.attachment)issues.attachment="Reattach the PDF saved separately from this draft.";
    if(v.scope==="checkout"&&!kitchens.data?.some(k=>k.id===v.chefId))issues.chefId="Choose an available kitchen.";
    if(list.some(x=>x.key==="productIds")&&split(v.productIds).some(id=>!products.some(p=>p.id===id)))issues.productIds="Select items from this kitchen.";
+   if(v.policyId){
+     const current=eligibility.data?.version;
+     if(!current||eligibility.isFetching||eligibility.isError||v.profileVersion&&current!==v.profileVersion)issues.chefId="Check the current Partner profile and reselect the Partner.";
+     else clean.profileVersion=current;
+   }
    show(issues);
    if(Object.keys(issues).length){warn("Check the highlighted fields before continuing.");form.current?.querySelector<HTMLElement>('[name="'+Object.keys(issues)[0]+'"]')?.focus();return}
    set(clean);
@@ -120,13 +128,15 @@ export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{actio
     {approved.data.filter(x=>x.state==="approved").map(x=><label key={x.id} className="flex gap-2 py-2"><input type="checkbox" checked={split(v.statementIds).includes(x.id)} onChange={e=>change("statementIds",(e.target.checked?[...split(v.statementIds),x.id]:split(v.statementIds).filter(id=>id!==x.id)).join("\n"))}/>{x.kind} · {x.payee_id} · ₹{(x.total_paise/100).toFixed(2)}</label>)}</fieldset>}
    {v.template==="adjustment"&&<p className="text-sm">Use this for an approved debit classification. For refunds, open Credit/Debit Notes and select the original customer invoice.</p>}
    {v.template==="packaging"&&<p className="text-sm">Select an existing packaged item or platform service. This form cannot introduce a new checkout fee.</p>}
+   {v.scope==="global"&&<p className="text-sm">Approval publishes a reusable policy. It never changes checkout by itself. Open its history to apply it to a verified Partner.</p>}
+   {v.policyId&&<p className="rounded-lg bg-muted p-3 text-sm">Applying {v.policyName||v.policyId} · v{v.policyVersion}. Enter a unique rule name and select a Partner. Check issuer and liability against their registration. Separate approval is required. {v.chefId&&("Profile: "+(eligibility.data?.status||"Checking…"))}</p>}
    {groups.map(([name,items],index)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
     <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend><div className="grid gap-4 md:grid-cols-2">
     {items.map(({key,label,options,optional,type,help})=>{
      const choices=key==="chefId"?Object.fromEntries((kitchens.data||[]).map(x=>[x.id,x.name])):options;
      const value=v[key]||"";
      const id=action+"-"+key;
-     const props={id,name:key,"aria-label":label,"aria-invalid":!!errors[key],"aria-describedby":id+"-help",required:!optional,className:input,value,onChange:(e:{target:{value:string}})=>change(key,e.target.value)};
+     const props={id,disabled:!!v.policyId&&["template","category","scope","classificationCode","rate","inclusive","section95","itcRestricted","irnRequired","discountTreatment","sourceDate","sourceUrl","legalBasis","reference","placeOfSupply","jurisdiction","treatment"].includes(key),name:key,"aria-label":label,"aria-invalid":!!errors[key],"aria-describedby":id+"-help",required:!optional,className:input,value,onChange:(e:{target:{value:string}})=>change(key,e.target.value)};
      const display=type==="file"?v.filename:type==="products"?products.filter(x=>split(value).includes(x.id)).map(x=>x.name).join(", "):choices?.[value]||value;
      if(preview)return <div key={key} className="min-w-0 text-sm"><div className="text-muted-foreground">{label}</div><strong className="whitespace-pre-wrap break-words">{display||"—"}</strong></div>;
      return <div key={key} className={"space-y-1.5 text-sm "+(type==="products"?"md:col-span-2":"")}>
