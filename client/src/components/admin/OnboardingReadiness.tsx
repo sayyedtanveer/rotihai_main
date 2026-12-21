@@ -296,7 +296,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
     requestAnimationFrame(() => document.getElementById("readiness-section")?.focus());
   }
   const referencePicker = <div className="min-w-0 rounded-lg border p-3">
-    <label className="grid gap-2 text-sm">Choose your reviewed reference file
+    <label className="grid gap-2 text-sm">Reviewed reference file · Optional if you enter its fingerprint · Up to 10 MB. Example: a saved review report.
       <input key={selectedStep ? `${selectedStep.requirement}:${selectedStep.revision}:${selectedStep.evidenceState}:${selectedStep.status}` : "application"} type="file" className="w-full min-w-0" disabled={hashing} onChange={async event => {
         const file = event.target.files?.[0];
         setDigest("");
@@ -373,7 +373,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
       </header>
       {position===last && approvalJourney}
       {passport.assistedIntake?.canEdit && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
-        <AdminAssistedIntake key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
+        <AdminAssistedIntake rider={applicant==="Rider"} key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
           onDirty={setDirty} onSaving={setSaving} advance={exit=>go(Math.min(last,position+1),true,exit)} />}
       {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">

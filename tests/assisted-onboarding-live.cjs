@@ -72,6 +72,9 @@ async function prepare(maker, viewer, browser, kind) {
   const intake = page.getByRole("region", { name: "Assisted intake" });
   await intake.getByLabel("Application section").selectOption("legal_identity");
   await intake.getByLabel(/^legal name$/i).fill("Fixture Applicant");
+  const uploadLabel = intake.locator('label').filter({has: page.locator('input[type="file"]')});
+  assert.match(await uploadLabel.innerText(), rider ? /Rider identity proof/ : /Owner identity proof/);
+  assert.match(await uploadLabel.innerText(), /Required[\s\S]*driving licence[\s\S]*2 MB/);
   await intake.locator('input[type="file"]').setInputFiles({ name: "synthetic-intake.png", mimeType: "image/png", buffer: evidenceBytes });
   await capture(page, kind + "-admin-intake", intake);
   await intake.getByRole("checkbox", { name: /applicant authorized/ }).check();
