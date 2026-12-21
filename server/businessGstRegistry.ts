@@ -222,9 +222,10 @@ export function registerBusinessGstRoutes(app:Express) {
     const actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     const {supplyKey,version,from,until,facts:document}=input.data;
     const meta=document.documentation;
-    if(document.policy&&(document.section95&&(document.policy.issuerRole!=="operator"||document.issuerId!==document.liablePartyId)||
-        document.policy.issuerRole==="partner"&&document.policy.registration==="unregistered"))
-      throw new FinanceError(400,"This issuer and registration combination needs a separately supported document model.");
+    if(document.policy&&document.section95&&(document.policy.issuerRole!=="operator"||document.issuerId!==document.liablePartyId))
+      throw new FinanceError(400,"Section 9(5) requires E-commerce operator as invoice issuer and the same liable party. Check the issuer details.");
+    if(document.policy?.issuerRole==="partner"&&document.policy.registration==="unregistered")
+      throw new FinanceError(400,"An unregistered Partner cannot issue this GST invoice. Verify the responsible issuer before submission.");
     if(!meta&&!document.checkout)throw new FinanceError(400,"Add a verified notification and effective date before submitting.");
     if(meta && ((meta.template==="commission"&&document.category!=="commission") ||
       (meta.template==="delivery"&&document.category!=="delivery_service") ||

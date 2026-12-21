@@ -129,3 +129,13 @@ test("tagged renderer preserves Devanagari text and escapes content", async ()=>
   assert.ok(file.includes(Buffer.from("/StructTreeRoot")));
   fs.writeFileSync(process.env.ROTIHAI_TEST_TAGGED_PDF,file);
 });
+
+test("exclusive restaurant GST increases payable only, not agreed kitchen price or pre-cost margin",()=>{
+ const {buildBill}=load("shared/billing.ts");
+ const {calculatePartnerOrderTotal}=load("server/partnerOrderView.ts");
+ const [result]=model.calculateInvoiceLines([{...input[0],quantity:1,grossPaise:20000,rule:{...rule,inclusive:false}}],0,"cgst_sgst","2026-11-20");
+ const gst=result.cgstPaise+result.sgstPaise;
+ const bill=buildBill(20000,0,0,0,0,0,gst);
+ const payout=calculatePartnerOrderTotal({items:[{hotelPrice:150,quantity:1}]})*100;
+ assert.deepEqual([result.cgstPaise,result.sgstPaise,bill.payablePaise,payout,bill.payablePaise-gst-payout],[500,500,21000,15000,5000]);
+});

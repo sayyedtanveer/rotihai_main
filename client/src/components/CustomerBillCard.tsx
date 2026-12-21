@@ -10,22 +10,31 @@ function PriceRow({ label, amount }: { label: string; amount: number | undefined
   </div>;
 }
 
-function gstComponents(tax:CheckoutTaxes){
+function gstComponents(tax:CheckoutTaxes,included:boolean){
+  const lines=tax.lines.filter(line=>line.inclusive===included&&line.gstPaise>0);
+  const rates=new Set(lines.map(line=>line.rateBps));
+  const rate=lines[0]?.rateBps;
   const keys=["cgstPaise","sgstPaise","utgstPaise","igstPaise"] as const;
   const totals={cgstPaise:0,sgstPaise:0,utgstPaise:0,igstPaise:0};
-  for(const line of tax.lines){
+  for(const line of lines){
     if(!keys.every(key=>Number.isSafeInteger(line[key])&&line[key]>=0)||
        keys.reduce((sum,key)=>sum+line[key],0)!==line.gstPaise)return [];
     for(const key of keys)totals[key]+=line[key];
   }
-  if(Object.values(totals).reduce((sum,value)=>sum+value,0)!==tax.gstPaise)return [];
-  return keys.filter(key=>totals[key]>0).map(key=>({label:key.replace("Paise","").toUpperCase(),amount:totals[key]}));
+  if(Object.values(totals).reduce((sum,value)=>sum+value,0)!==(included?tax.includedPaise:tax.additionalPaise))return [];
+  const split=totals.cgstPaise>0&&(totals.sgstPaise>0||totals.utgstPaise>0)&&!totals.igstPaise;
+  const singleRate=!(totals.sgstPaise&&totals.utgstPaise)&&!(totals.igstPaise&&totals.cgstPaise)&&rates.size===1&&Number.isSafeInteger(rate)&&rate>0;
+  return keys.filter(key=>totals[key]>0).map(key=>{
+    const percent=singleRate&&(split||key==="igstPaise")?" ("+rate/(split?200:100)+"%)":"";
+    return {label:key.replace("Paise","").toUpperCase()+percent,amount:totals[key]};
+  });
 }
 
 export function CheckoutTaxSection({ tax }: { tax?: CheckoutTaxes }) {
   const gst = customerTaxDisclosure(tax);
   if (!gst || !tax) return null;
-  const components=gstComponents(tax);
+  const additional=gstComponents(tax,false);
+  const included=gstComponents(tax,true);
 
   return <details className="group rounded-xl border border-amber-200/80 bg-amber-50/60">
     <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2
@@ -41,22 +50,10 @@ export function CheckoutTaxSection({ tax }: { tax?: CheckoutTaxes }) {
       </span>
     </summary>
     <dl className="space-y-2 border-t border-amber-200/80 px-3 pb-3 pt-2.5 text-xs">
-      {gst.additionalPaise > 0 && <div className="space-y-1.5">
-        <div className="font-semibold"><PriceRow label="Additional GST payable" amount={gst.additionalPaise}/></div>
-        <div className="space-y-1.5 pl-2 text-stone-600">
-          {gst.additional.map(line => <PriceRow key={line.id} label={line.label} amount={line.paise}/>)}
-        </div>
-      </div>}
-      {gst.included.map(line => <div key={line.id} className="text-stone-600">
-        <PriceRow label={`${line.label} (included in price)`} amount={line.paise}/>
-      </div>)}
-      <div className="border-t border-amber-200/80 pt-2 font-semibold">
-        <PriceRow label="Total GST accounted for" amount={gst.totalPaise}/>
-      </div>
-      {components.length>0&&<div className="space-y-1 text-stone-600">
-        <dt>Breakdown of the GST above</dt>
-        <dd><dl>{components.map(item=><PriceRow key={item.label} {...item}/>)}</dl></dd>
-      </div>}
+      {additional.length?additional.map(item=><PriceRow key={item.label} {...item}/>):
+        gst.additional.map(line=><PriceRow key={line.id} label={line.label} amount={line.paise}/>)}
+      {included.length?included.map(item=><PriceRow key={"included-"+item.label} label={item.label+" (included in price)"} amount={item.amount}/>):
+        gst.included.map(line=><PriceRow key={line.id} label={line.label+" (included in price)"} amount={line.paise}/>)}
     </dl>
   </details>;
 }

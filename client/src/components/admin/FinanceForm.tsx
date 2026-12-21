@@ -4,7 +4,7 @@ import {useState,useRef,useEffect} from "react";
 import {useQuery} from "@tanstack/react-query";
 import api from "@/lib/apiClient";
 import { Button } from "@/components/ui/button";
-import {fillAuthority,restaurantNotice,matchesNotice,updateTax,suggestCode,codeOptions,fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
+import {prepareRule,restaurantNotice,matchesNotice,updateTax,suggestCode,codeOptions,fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
 
 const base="/api/admin/business-finance";
 export const operations:Record<string,[string,string,string]>={
@@ -31,7 +31,7 @@ type Entry={name:string;id:string;chefId?:string};
 export function FinanceForm({action,policies=[],seed,disabled,execute,approve,onSave}:{action:string;policies?:Values[];seed?:Values;disabled:boolean;execute:boolean;approve:boolean;onSave:()=>void}){
  const [title,route,hint]=operations[action];
  const draftable=["tax","commission","customer","partner","rider","runs","credit","debit"].includes(action);
- const restore=(values:Values)=>action==="tax"?fillAuthority(values):values;
+ const restore=(values:Values)=>action==="tax"?prepareRule(values):values;
  const [v,set]=useState<Values>(()=>restore(action==="tax"&&seed?.category&&!seed.classificationCode&&!seed.policyId?{...seed,classificationCode:suggestCode(seed,policies)}:seed||{})),[problem,warn]=useState(""),[notice,inform]=useState(""),[errors,show]=useState<Values>({});
  const [preview,review]=useState(false),[busy,lock]=useState(false),[done,finish]=useState(false),[revision,rev]=useState(0);
  const [expanded,expand]=useState(!!seed);
@@ -81,6 +81,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   if(key==="chefId")delete next.profileVersion;
   set(next);warn("");inform("");
   const remaining={...errors,[key]:""};
+  if(key==="section95"||key==="registration")delete remaining.issuerRole;
   if(!matchesNotice(v)&&matchesNotice(next))for(const k of ["reference","sourceDate","sourceUrl","legalBasis"])delete remaining[k];
   show(remaining);
  }
@@ -199,7 +200,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
         <label className="mt-2 flex gap-2"><input type="checkbox" checked={confirmed} onChange={e=>{confirmCode(e.target.checked);show({...errors,classificationCode:""})}}/>I checked {value} for this supply</label>
        </div>}
       </div>
-      :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} value={k}>{x}</option>)}</select>
+      :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} disabled={key==="issuerRole"&&(v.section95==="yes"?k!=="operator":v.registration==="unregistered"&&k==="partner")} value={k}>{x}</option>)}</select>
       :type==="lines"?<textarea {...props} rows={3}/>:<input {...props} type={type||"text"}/>}
       <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
       {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}

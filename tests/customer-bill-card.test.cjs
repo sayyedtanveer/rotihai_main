@@ -67,11 +67,11 @@ for (const entry of cases) {
     assert.ok(summary.includes('View tax breakdown'));
     assert.doesNotMatch(summary, /Food GST|Delivery GST|Total GST accounted for/);
     assert.doesNotMatch(html, /<details\b[^>]*\sopen[\s=>]/);
-    assert.ok(html.includes('Total GST accounted for'));
+    assert.doesNotMatch(html,/Total GST accounted for|Additional GST payable/);
     assert.doesNotMatch(html, /GST included in (?:item )?prices|Included GST is already part/);
     assert.equal(html.includes('Food GST (included in price)'), includedPaise > 0);
     if (includedPaise === 238) assert.match(html, /Food GST \(included in price\)<\/dt><dd[^>]*>₹2\.38<\/dd>/);
-    assert.equal(html.includes('Additional GST payable'), additionalPaise > 0);
+
     assert.equal(html.includes('Delivery GST'), !!entry.delivery);
     assert.equal(html.includes('Coupon discount'), !!entry.discountPaise);
     assert.equal(html.includes('Platform fee GST'), !!entry.platformFeePaise);
@@ -100,10 +100,11 @@ test('a real packaging charge stays outside the government tax breakdown', () =>
 test("customer sees only reconciled GST components without changing payable",()=>{
  const render=(sgstPaise)=>renderToStaticMarkup(React.createElement(CustomerBillCard,{
   rows:[{label:"Meal",paise:20000}],total:21000,tax:{version:1,gstPaise:1000,includedPaise:0,additionalPaise:1000,
-  lines:[{...food,gstPaise:1000,cgstPaise:500,sgstPaise,utgstPaise:0,igstPaise:0}]}
+  lines:[{...food,rateBps:500,gstPaise:1000,cgstPaise:500,sgstPaise,utgstPaise:0,igstPaise:0}]}
  }));
  const html=render(500);
- for(const label of ["CGST","SGST"])assert.ok(html.includes(label));
+ assert.doesNotMatch(html,/Food GST|Additional GST payable|Total GST accounted for/);
+ for(const label of ["CGST (2.5%)","SGST (2.5%)"])assert.ok(html.includes(label));
  assert.equal(html.split("₹5.00").length-1,2);
  assert.ok(html.includes("₹210.00"));
  assert.doesNotMatch(render(499),/CGST|SGST/);
