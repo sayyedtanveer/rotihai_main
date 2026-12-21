@@ -36,7 +36,8 @@ export async function overview(tx:Reader,day:string,input:unknown){
   const {partner,from,until,document,payment,settlement}=filter.data;
   if(from&&until&&from>until)throw new FinanceError(400,"Choose an end date on or after the start.");
   const rows=(await profiles(tx,day,partner)).map(({view})=>({
-    chefId:view.chefId,name:view.name,active:view.active,partnerType:view.partnerType,status:view.status,version:view.version
+    chefId:view.chefId,name:view.name,active:view.active,partnerType:view.partnerType,status:view.status,version:view.version,
+    registration:view.registration,stateCode:view.stateCode,constitution:view.constitution
   }));
   const coverage=(await tx.execute(sql`SELECT r.facts->'checkout'->>'chefId' AS id,
     array_agg(DISTINCT r.facts->'checkout'->>'charge') AS charges

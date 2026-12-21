@@ -8,6 +8,7 @@ const esbuild=require("esbuild");
     import {createRoot} from "react-dom/client";
     import {QueryClientProvider,QueryClient} from "@tanstack/react-query";
     import {PartnerFinanceOverview} from "./client/src/components/admin/PartnerFinanceOverview";
+    import {GuidedTax} from "./client/src/components/admin/GuidedTax";
     import {FinanceForm} from "./client/src/components/admin/FinanceForm";
     import {Fields} from "./client/src/pages/onboarding/ApplicationFields";
     import {UploadGuide} from "./client/src/components/UploadGuide";
@@ -17,6 +18,7 @@ const esbuild=require("esbuild");
       const [value,set]=useState({});
       return <QueryClientProvider client={new QueryClient()}>
        <PartnerFinanceOverview/>
+       <GuidedTax policies={[{scope:"checkout",template:"food",issuerRole:"operator",tcs:"not_applicable",partnerType:"HOME_CHEF",stateCode:"27",constitution:"sole",registration:"unregistered",policyId:"qa",policyName:"Approved sample",policyVersion:"1",rate:"5",category:"restaurant_service",inclusive:"no",classificationCode:"9999"}]} disabled={false} create={()=>{}} saved={()=>{}}/>
        <FinanceForm action="tax" disabled={false} execute approve onSave={()=>{}}/>
        <UploadGuide section="tax_profile" rider={false} replace={false} gstProof={value.gstRegistered===true}/>
        <Fields schema={stepData.tax_profile.innerType()} value={value} update={set}/>
@@ -26,10 +28,10 @@ const esbuild=require("esbuild");
    `},bundle:true,write:false,jsx:"automatic",plugins:[{name:"fixture",setup(build){
      build.onResolve({filter:/apiClient$/},()=>({path:"fixture",namespace:"mock"}));
      build.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
-      const rows=[{chefId:"a",name:"QA Home",active:true,partnerType:"HOME_CHEF",status:"Verified",charges:["food"]},
+      const rows=[{chefId:"a",name:"QA Home",active:true,partnerType:"HOME_CHEF",status:"Verified",version:"v",constitution:"sole",registration:"unregistered",stateCode:"27",charges:["food"]},
        {chefId:"b",name:"QA Restaurant",active:true,partnerType:"RESTAURANT",status:"Expired",charges:[]}];
-      export default {get:async(url,options)=>({data:url.endsWith("partner-overview")?{
-       rows:rows.filter(r=>!options.params.partner||r.chefId===options.params.partner),invoices:{issued:2,pending:1,adjustments:0},
+      export default {post:async(url,body)=>{window.testRule=body},get:async(url,options)=>({data:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
+       day:"2026-01-01",rows:rows.filter(r=>!options?.params?.partner||r.chefId===options.params.partner),invoices:{issued:2,pending:1,adjustments:0},
        exceptions:[],statements:[],transactions:[]}:{revision:0}})}
      `}));
    }}]});
@@ -46,6 +48,18 @@ const esbuild=require("esbuild");
    assert.match(await page.getByText("Preview bill").getAttribute("href"),/partner=a/);
    await page.getByLabel("Profile status").selectOption("Expired");
    assert.equal(await page.locator("tbody tr").count(),1);
+   await page.getByLabel(/QA Home · Verified/).check();
+   await page.getByLabel(/3. Approved policy/).selectOption("qa");
+   await page.getByLabel(/Reviewed delivery/).fill("400070");
+   await page.getByLabel(/Reporting category from/).fill("QA");
+   await page.getByText("Select all 1 items").click();
+   await page.getByText("Preview requests").click();
+   await page.getByText("Submit for approval").click();
+   await page.getByText(/1 submitted for independent/).waitFor();
+   const result=await page.evaluate(()=>window.testRule);
+   assert.deepEqual(result.facts.checkout.productIds,["item"]);
+   assert.equal(result.facts.binding.profileVersion,"v");
+   assert.equal(result.facts.rateBps,500);
    await page.getByText("Prepare GST rule",{exact:true}).first().click();
    await page.locator("#tax-template").selectOption("food");
    await page.locator("#tax-category").selectOption("restaurant_service");

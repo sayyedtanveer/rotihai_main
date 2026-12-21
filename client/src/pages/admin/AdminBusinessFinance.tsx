@@ -1,3 +1,4 @@
+import { GuidedTax } from "@/components/admin/GuidedTax";
 import {PartnerFinanceOverview} from "@/components/admin/PartnerFinanceOverview";
 import { GstBillPreview, GstOfficialSources } from "@/components/admin/GstBillingWorkspace";
 import { routeCapability } from "@shared/adminCapabilities";
@@ -153,6 +154,12 @@ export default function AdminBusinessFinance(){
     {table.data?.length===0&&<div className="rounded-lg border bg-card p-4 text-sm"><p className="font-medium">There are no records in this view.</p>
       <p className="mt-1 text-muted-foreground">{available.length ? "Start with “"+operations[available[0]][0]+"” below." : "Return here after a transaction produces a record or an exception."}</p></div>}
     {!specialized&&<section className="space-y-3" key={section}>
+     {section==="tax" && available.includes("tax") && table.data && <GuidedTax disabled={readiness.data?.financeWrites!==true}
+       policies={table.data.filter(row=>row.facts && (row.facts as Row).policy && status(row)==="Active").map(row=>({
+         ...amend(row),scope:"checkout",policyId:String(row.id),policyName:String(row.supply_key),policyVersion:String(row.version),
+         version:"1",until:String(row.valid_until||"")
+       }))} create={()=>begin({section,action:"tax",serial:Date.now(),values:{template:"food",category:"restaurant_service",scope:"global",version:"1"}})}
+       saved={()=>void table.refetch()}/>}
      {available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
      {available.map(action=><FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
        seed={start?.action===action&&start.section===section?start.values:undefined}
