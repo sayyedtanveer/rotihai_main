@@ -1,3 +1,4 @@
+import { independentChangeReview, retainsSignedParty } from "./profileChange";
 import { configureQaOtp, qaTestContact, qaOtpAvailable, qaOtpExpiry } from "./qaInvitationOtp";
 import { registerQaScanner, workerConfigured } from "./qaDocumentScanner";
 import { DocumentError,validateInput } from "./documentProcessing";
@@ -244,7 +245,24 @@ async function saveApplicationStep(tx: Tx, record: Case, requirement: string, da
     evidenceRevision = Number(current.revision);
   }
   if (record.chef_id) requirePartnerDetails(requirement, data, Boolean(evidence || evidenceRevision));
-  const details = JSON.stringify({ ...sealEvidence(Buffer.from(JSON.stringify(data)), "step:" + context), evidenceRevision });
+  const change = record.approval_state === "active";
+  let agreementIdentity: number | undefined;
+  if (change) {
+    if (!expectedRevision || !record.requirements.includes(requirement) || ["verified_mobile","agreement"].includes(requirement))
+      throw new OnboardingError(409, "Use the dedicated verification or agreement flow.");
+    const latest = (await tx.execute(sql`SELECT r.outcome,s.sealed_data->>'agreementIdentity' AS original
+      FROM public.business_onboarding_submissions s LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
+      WHERE s.case_id=${record.id} AND s.requirement=${requirement} AND s.revision=${expectedRevision}`)).rows[0];
+    if (!latest?.outcome) throw new OnboardingError(409, "A change is already awaiting review.");
+    if (requirement === "legal_identity") {
+      agreementIdentity = Number(latest.original ?? expectedRevision);
+      const signed = await readSubmittedStep(tx, record.id, requirement, agreementIdentity);
+      const proposed = stepData.legal_identity.parse(data);
+      if (!retainsSignedParty(signed,proposed))
+        throw new OnboardingError(409, "Changing the signed legal party requires a new agreement. Keep the original identity.");
+    }
+  }
+  const details = JSON.stringify({ ...(change ? {profileChange:true,agreementIdentity} : {}), ...sealEvidence(Buffer.from(JSON.stringify(data)), "step:" + context), evidenceRevision });
   await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
     VALUES (${record.id},${requirement},${revision},${details}::jsonb,${actor})`);
   if(evidence && r2Enabled()){
@@ -276,6 +294,35 @@ async function readSubmittedStep(tx: Tx, id: string, requirement: string, revisi
   return sealed && JSON.parse(openEvidence(sealed, `step:${id}:${requirement}:${revision}`).toString("utf8"));
 }
 
+async function applyAddress(tx:Tx,current:Case,data:unknown) {
+  const kitchen = stepData.confirmed_kitchen.parse(data);
+  const address = kitchen.kitchenAddress;
+  if (!await pickupArea(tx, address.pincode)) throw new OnboardingError(409, "The kitchen pincode needs an active delivery area before activation.");
+  const label = [address.building, address.street, address.area, address.city, address.pincode].join(", ");
+  await tx.execute(sql`UPDATE public.chefs SET address=${label},
+    address_building=${address.building},address_street=${address.street},address_area=${address.area},
+    address_city=${address.city},address_pincode=${address.pincode},
+    latitude=${kitchen.latitude},longitude=${kitchen.longitude},
+    service_pincodes=COALESCE(service_pincodes,ARRAY[${address.pincode}]::text[])
+    WHERE id=${current.chef_id}`);
+}
+async function applyPreorder(tx:Tx,current:Case,operationsData:Awaited<ReturnType<typeof readSubmittedStep>>){
+  if (operationsData?.preorder && Object.keys(operationsData.preorder).length) {
+    const preorder = operationsData.preorder;
+    await tx.execute(sql`INSERT INTO public.chef_preorder_settings
+      (chef_id,lunch_enabled,dinner_enabled,lunch_min_notice_hours,dinner_min_notice_hours,next_day_preorder_opens_at)
+      VALUES (${current.chef_id},${preorder.lunchEnabled ?? false},${preorder.dinnerEnabled ?? false},
+        ${preorder.lunchMinNoticeHours ?? 24},${preorder.dinnerMinNoticeHours ?? 12},${preorder.nextDayPreorderOpensAt ?? "22:00"})
+      ON CONFLICT (chef_id) DO UPDATE SET
+        lunch_enabled=COALESCE(${preorder.lunchEnabled ?? null},chef_preorder_settings.lunch_enabled),
+        dinner_enabled=COALESCE(${preorder.dinnerEnabled ?? null},chef_preorder_settings.dinner_enabled),
+        lunch_min_notice_hours=COALESCE(${preorder.lunchMinNoticeHours ?? null},chef_preorder_settings.lunch_min_notice_hours),
+        dinner_min_notice_hours=COALESCE(${preorder.dinnerMinNoticeHours ?? null},chef_preorder_settings.dinner_min_notice_hours),
+        next_day_preorder_opens_at=COALESCE(${preorder.nextDayPreorderOpensAt ?? null},chef_preorder_settings.next_day_preorder_opens_at),
+        updated_at=now()`);
+  }
+}
+
 async function pickupArea(tx: Tx, pincode: string) {
   const result = await tx.execute(sql`SELECT id FROM public.delivery_areas
     WHERE is_active AND EXISTS (SELECT 1 FROM unnest(pincodes) pincode WHERE btrim(pincode)=${pincode})
@@ -296,16 +343,19 @@ async function decisionFingerprint(tx: Tx, record: Case, readiness: Readiness) {
     readiness.agreement?.content_digest,readiness.acceptedAt,rows]));
 }
 
-export async function passport(tx: Tx, record: Case) {
+export async function passport(tx: Tx, record: Case, showRequests = false) {
   const stepRecords = (await tx.execute(sql`
-    SELECT DISTINCT ON (s.requirement) s.requirement,s.revision,r.outcome,r.reviewer_id,a.username AS reviewer_name,
+    SELECT DISTINCT ON (s.requirement) s.requirement,s.revision,r.outcome,r.reviewer_id,s.sealed_data->>'agreementIdentity' AS original_identity,a.username AS reviewer_name,
       d.id AS evidence_id,d.state AS evidence_state,d.media_type AS evidence_media
     FROM public.business_onboarding_submissions s
     LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
     ${submissionEvidenceJoin}
     LEFT JOIN public.admin_users a ON a.id=r.reviewer_id
-    WHERE s.case_id=${record.id} ORDER BY s.requirement,s.revision DESC`)).rows;
-  const identityRevision = stepRecords.find(step => step.requirement === "legal_identity")?.revision ?? null;
+    WHERE s.case_id=${record.id}
+      AND (${showRequests} OR s.sealed_data->>'profileChange' IS NULL OR r.outcome='verified')
+      ORDER BY s.requirement,s.revision DESC`)).rows;
+  const identity = stepRecords.find(step => step.requirement === "legal_identity");
+  const identityRevision = identity?.original_identity ?? identity?.revision ?? null;
   const retainAcceptedVersion = ["active", "suspended"].includes(record.approval_state);
   const scheduleInstalled = await agreementScheduleInstalled(tx);
   const lifecycle = scheduleInstalled && await agreementLifecycleInstalled(tx);
@@ -571,7 +621,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         CASE WHEN e.action=${assistedOtpAction} THEN 'Applicant' ELSE e.actor_id END AS actor_id,a.username AS actor,e.created_at
         FROM public.business_onboarding_security_events e LEFT JOIN public.admin_users a ON a.id=e.actor_id
         WHERE e.case_id=${record.id} AND e.action <> 'review_note' ORDER BY e.id DESC LIMIT 50`);
-      const readiness = await passport(tx, record);
+      const readiness = await passport(tx, record, record.approval_state === "active");
       let billingProfile:string|undefined;
       if(record.chef_id&&record.state!=="rejected"){
         billingProfile = await billingStatus(tx, record);
@@ -617,7 +667,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         guide: guide(Boolean(record.rider_id),readiness.steps,record.state,record.approval_state),
         ...(hasIntake && record.chef_id && intakeAccess && req.admin?.role === "super_admin" && !req.admin.managed && qaOtpAvailable()
           ? { qaOtpUntil: qaOtpExpiry(record.id), needsTestPhone: !await contactPhone(tx, record) } : {}),
-        assistedIntake: { active: hasIntake, canEdit: intakeAccess && onboardingPilotEnabled() && !readiness.localQa &&
+        assistedIntake: { active: hasIntake, canRequestChange: intakeAccess && onboardingPilotEnabled() && !readiness.localQa && record.approval_state === "active", canEdit: intakeAccess && onboardingPilotEnabled() && !readiness.localQa &&
           ["draft", "needs_correction"].includes(record.state) && record.approval_state === "pending" &&
           (hasIntake || !readiness.acceptedAt) },
         activationBlockers, timeline: timeline.rows, reviewNotes,
@@ -687,7 +737,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
     }
     if (!Object.hasOwn(stepData, requirement)) throw new OnboardingError(404, "Application step not found.");
     const input = parse(z.object({
-      authorized: z.literal(true), data: stepData[requirement], expectedRevision: z.number().int().nonnegative(),
+      profileChange:z.literal(true).optional(), authorized: z.literal(true), data: stepData[requirement], expectedRevision: z.number().int().nonnegative(),
       evidence: evidenceInput.optional(), keepEvidenceId: uuid.optional(),
     }).strict(), req.body);
     if (input.keepEvidenceId && input.evidence) throw new OnboardingError(400, "Choose either the saved document or its replacement.");
@@ -696,19 +746,21 @@ export function registerBusinessReadinessRoutes(app: Express) {
     const revision = await db.transaction(async tx => {
       await permit(tx, actor, "invite", "onboarding.create");
       const record = await getCase(tx, id, true);
-      editable(record);
-      if (record.approval_state !== "pending" || await localQaState(tx, id)) {
+      const changing = record.approval_state === "active" && input.profileChange;
+      if (!changing) editable(record);
+      if (changing) await permit(tx,actor,"read_evidence");
+      if ((!changing && record.approval_state !== "pending") || await localQaState(tx, id)) {
         throw new OnboardingError(409, "Assisted intake is unavailable for this application.");
       }
       if (!record.requirements.includes(requirement)) throw new OnboardingError(404, "Application step not found.");
-      if (requirement === "legal_identity" || !await hasAssistedIntake(tx, id)) {
+      if (!changing && (requirement === "legal_identity" || !await hasAssistedIntake(tx, id))) {
         const accepted = await tx.execute(sql`SELECT 1 FROM public.business_onboarding_acceptances WHERE case_id=${id} LIMIT 1`);
         if (accepted.rows.length) throw new OnboardingError(409, "The applicant has already accepted terms. Ask them to make this correction in their application.");
       }
       if (record.rider_id) await validateRiderStep(tx, requirement, input.data);
       if (input.keepEvidenceId) await permit(tx, actor, "read_evidence");
       const number = await saveApplicationStep(tx, record, requirement, input.data, actor, input.expectedRevision, evidence, input.keepEvidenceId);
-      await logEvent(tx, id, assistedSavedAction, actor, requirement + ":" + number);
+      await logEvent(tx, id, changing ? "profile_change_requested" : assistedSavedAction, actor, requirement + ":" + number);
       return number;
     });
     return res.json({ revision, status: evidence ? (r2Enabled() && workerConfigured() ? "clean" : "quarantined") : "submitted" });
@@ -826,7 +878,8 @@ export function registerBusinessReadinessRoutes(app: Express) {
         return { caseId: record.id, kind: record.chef_id ? "partner" : "rider", state: record.state,
           approvalState: record.approval_state, ready: false, steps: [], acceptedAt: null, intakeOtpRequired: true };
       }
-      const result = await passport(tx, record);
+      const canRequestChange = invite.ownerSession && record.approval_state === "active" && !await localQaState(tx,record.id);
+      const result = await passport(tx, record,canRequestChange);
       const correction = record.state === "needs_correction"
         ? (await tx.execute(sql`SELECT reason FROM public.business_onboarding_events
             WHERE case_id=${record.id} AND action='request_correction' ORDER BY revision DESC LIMIT 1`)).rows[0]?.reason
@@ -852,7 +905,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const qaEligible = qaEnabled && !assisted &&
         result.steps.some(step => isSelfRegistrationReview(step.reviewer)) && Boolean(await eligibleLocalQaSubject(tx, record));
       return {
-        caseId: record.id, kind: record.chef_id ? "partner" : "rider", mode: record.rider_mode, state: record.state,
+        canRequestChange, caseId: record.id, kind: record.chef_id ? "partner" : "rider", mode: record.rider_mode, state: record.state,
         approvalState: record.approval_state, ready: result.ready, agreement: result.agreement, businessType: chef?.chef_type,
         correction, timeline: await applicantOnboardingTimeline(tx, record.id), supportedPickup, menuSubmitted, suggestedProfile, assisted,
         signedCopyAllowed:r2Enabled() && !result.localQa, acceptedAt: result.acceptedAt, canAcceptAgreement: canAcceptAgreement(record) && result.steps.some(step => step.requirement === "agreement"),
@@ -871,7 +924,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const invite = await currentInvite(tx, req);
       const record = await getCase(tx, invite.caseId, false);
       await requireIntakeOtp(tx, record, invite);
-      const { steps } = await passport(tx, record);
+      const { steps } = await passport(tx, record, invite.ownerSession && record.approval_state === "active");
       const step = steps.find(value => value.requirement === req.params.requirement);
       if (!step) throw new OnboardingError(404, "Application step not found.");
       if (!step.revision) return { data: {}, masked: {} };
@@ -892,7 +945,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
     const requirement = req.params.requirement;
     if (!Object.hasOwn(stepData, requirement)) throw new OnboardingError(404, "Application step not found.");
     const input = parse(z.object({
-      consent: z.literal(true), data: stepData[requirement],
+      profileChange:z.literal(true).optional(), consent: z.literal(true), data: stepData[requirement],
       expectedRevision: z.number().int().nonnegative().optional(),
       evidence: evidenceInput.optional(),
     }).strict(), req.body);
@@ -902,7 +955,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const invite = await currentInvite(tx, req);
       const record = await getCase(tx, invite.caseId, true);
       await currentInvite(tx, req);
-      editable(record);
+      if (!(record.approval_state === "active" && invite.ownerSession && input.profileChange && !await localQaState(tx,record.id))) editable(record);
       await requireIntakeOtp(tx, record, invite);
       if (!record.requirements.includes(requirement)) throw new OnboardingError(404, "Application step not found.");
       if (await localQaState(tx, record.id) && (!localQaEvidenceRequest(req) || !invite.ownerSession || protectedProof.has(requirement))) {
@@ -1195,9 +1248,21 @@ export function registerBusinessReadinessRoutes(app: Express) {
       await permit(tx, actor, "review");
       const record = await getCase(tx, id, true);
       if (await localQaState(tx, id)) throw new OnboardingError(409, "This case can only receive local QA review decisions.");
-      const { steps } = await passport(tx, record);
+      const change = record.approval_state === "active";
+      const { steps } = await passport(tx, record, change);
       const step = steps.find(row => row.requirement === input.requirement);
-      if (record.state !== "under_review" || record.approval_state !== "pending" ||
+      if (change) {
+        await permit(tx,actor,"approve");
+        await permit(tx,actor,"read_evidence");
+        const proposal = (await tx.execute(sql`SELECT submitted_by FROM public.business_onboarding_submissions
+          WHERE case_id=${id} AND requirement=${input.requirement} AND revision=${input.revision}
+            AND sealed_data->>'profileChange'='true'`)).rows[0];
+        if (!step || !independentChangeReview(proposal?.submitted_by,actor,step.status))
+          throw new OnboardingError(403,"A different authorized approver must decide this open request.");
+        if (input.outcome === "verified" && (!input.automatic || (step.evidenceId && step.evidenceState !== "clean")))
+          throw new OnboardingError(409,"Review the latest details and preview cleared evidence before approval.");
+      }
+      if ((!change && (record.state !== "under_review" || record.approval_state !== "pending")) ||
           !step || step.revision !== input.revision) throw new OnboardingError(409, "Review the current submitted version.");
       if (input.automatic) {
         await permit(tx, actor, "read_evidence");
@@ -1247,6 +1312,34 @@ export function registerBusinessReadinessRoutes(app: Express) {
         VALUES (${id},${input.requirement},${input.revision},${input.outcome},${input.provenance},${input.referenceDigest},${actor})
         ON CONFLICT DO NOTHING RETURNING revision`);
       if (!saved.rows.length) throw new OnboardingError(409, "A decision already exists for this revision.");
+      if (change && input.outcome === "verified") {
+        const data = await readSubmittedStep(tx,id,input.requirement,input.revision);
+        if (record.rider_id) await validateRiderStep(tx,input.requirement,data);
+        if (record.rider_id && input.requirement==="service_area") {
+          if (!await riderCoverageInstalled(tx)) throw new OnboardingError(409,"Rider service area coverage is unavailable.");
+          const pins=stepData.service_area.parse(data).pincodes;
+          await tx.execute(sql`UPDATE public.delivery_personnel SET hybrid_service_pincodes=
+            ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(pins)}::jsonb)) WHERE id=${record.rider_id}`);
+        }
+        if (record.chef_id) {
+          if (input.requirement==="confirmed_kitchen") {
+            if (!data?.locationSource) throw new OnboardingError(409,"Confirm the new pickup pin.");
+            await applyAddress(tx,record,data);
+          }
+          if (input.requirement==="fssai_standing") {
+            const licence=stepData.fssai_standing.parse(data);
+            if (!licence.number || (licence.expiryDate && licence.expiryDate < new Date().toISOString().slice(0,10)))
+              throw new OnboardingError(409,"Review the current licence number and expiry date.");
+            await tx.execute(sql`UPDATE public.chefs SET fssai_number=${licence.number},fssai_verified=true WHERE id=${record.chef_id}`);
+          }
+          if (input.requirement==="menu_readiness") await applyPreorder(tx,record,data);
+          if (input.requirement==="business_profile") {
+            const business=stepData.business_profile.parse(data);
+            await tx.execute(sql`UPDATE public.chefs SET name=${business.publicName},description=${business.description ?? ""} WHERE id=${record.chef_id}`);
+          }
+        }
+        await logEvent(tx,id,"profile_change_approved",actor,input.requirement+":"+input.revision);
+      }
       await logEvent(tx, id, "requirement_" + input.outcome, actor, input.requirement + ":" + input.revision);
       if (input.note) {
         const sealed = sealEvidence(Buffer.from(input.note), "review-note:" + id + ":" + input.requirement + ":" + input.revision);
@@ -1254,6 +1347,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
           JSON.stringify({ requirement: input.requirement, revision: input.revision, sealed }));
       }
     });
+    if (input.outcome==="verified") {invalidateCache("chefs"); invalidateCachePrefix("pincode-"); invalidateCachePrefix("products");}
     return res.json({ outcome: input.outcome });
   }));
 
@@ -1297,36 +1391,14 @@ export function registerBusinessReadinessRoutes(app: Express) {
         const step = steps.find(item => item.requirement === "confirmed_kitchen");
         const data = step?.revision && await readSubmittedStep(tx, id, "confirmed_kitchen", Number(step.revision));
         if (data?.locationSource) {
-          const kitchen = stepData.confirmed_kitchen.parse(data);
-          const address = kitchen.kitchenAddress;
-          if (!await pickupArea(tx, address.pincode)) throw new OnboardingError(409, "The kitchen pincode needs an active delivery area before activation.");
-          const label = [address.building, address.street, address.area, address.city, address.pincode].join(", ");
-          await tx.execute(sql`UPDATE public.chefs SET address=${label},
-            address_building=${address.building},address_street=${address.street},address_area=${address.area},
-            address_city=${address.city},address_pincode=${address.pincode},
-            latitude=${kitchen.latitude},longitude=${kitchen.longitude},
-            service_pincodes=COALESCE(service_pincodes,ARRAY[${address.pincode}]::text[])
-            WHERE id=${current.chef_id}`);
+          await applyAddress(tx,current,data);
           const fssaiStep = steps.find(item => item.requirement === "fssai_standing");
           const fssai = fssaiStep?.revision && await readSubmittedStep(tx, id, "fssai_standing", Number(fssaiStep.revision));
           if (fssai?.number) await tx.execute(sql`UPDATE public.chefs SET fssai_number=${fssai.number},
             fssai_verified=true,compliance_status='verified' WHERE id=${current.chef_id}`);
           const operations = steps.find(item => item.requirement === "menu_readiness");
           const operationsData = operations?.revision && await readSubmittedStep(tx, id, "menu_readiness", Number(operations.revision));
-          if (operationsData?.preorder && Object.keys(operationsData.preorder).length) {
-            const preorder = operationsData.preorder;
-            await tx.execute(sql`INSERT INTO public.chef_preorder_settings
-              (chef_id,lunch_enabled,dinner_enabled,lunch_min_notice_hours,dinner_min_notice_hours,next_day_preorder_opens_at)
-              VALUES (${current.chef_id},${preorder.lunchEnabled ?? false},${preorder.dinnerEnabled ?? false},
-                ${preorder.lunchMinNoticeHours ?? 24},${preorder.dinnerMinNoticeHours ?? 12},${preorder.nextDayPreorderOpensAt ?? "22:00"})
-              ON CONFLICT (chef_id) DO UPDATE SET
-                lunch_enabled=COALESCE(${preorder.lunchEnabled ?? null},chef_preorder_settings.lunch_enabled),
-                dinner_enabled=COALESCE(${preorder.dinnerEnabled ?? null},chef_preorder_settings.dinner_enabled),
-                lunch_min_notice_hours=COALESCE(${preorder.lunchMinNoticeHours ?? null},chef_preorder_settings.lunch_min_notice_hours),
-                dinner_min_notice_hours=COALESCE(${preorder.dinnerMinNoticeHours ?? null},chef_preorder_settings.dinner_min_notice_hours),
-                next_day_preorder_opens_at=COALESCE(${preorder.nextDayPreorderOpensAt ?? null},chef_preorder_settings.next_day_preorder_opens_at),
-                updated_at=now()`);
-          }
+          await applyPreorder(tx,current,operationsData);
         } else if (steps.some(item => item.verifiedByOtp)) {
           throw new OnboardingError(409, "Confirm an exact kitchen pickup pin before activation.");
         }

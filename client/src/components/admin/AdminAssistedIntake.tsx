@@ -11,7 +11,7 @@ import { hybridPolicyError } from "@/lib/adminHybridDelivery";
 import { AddressChoice, addressesMatch, addressValues, Fields, fileContents, formData, label, titles, type Values } from "@/pages/onboarding/ApplicationFields";
 import { KitchenLocation } from "@/pages/onboarding/KitchenLocation";
 
-type IntakeStep = { status:string; evidenceId:string|null; requirement: string; revision: number | null; evidenceState: string | null };
+type IntakeStep = { change?:boolean; status:string; evidenceId:string|null; requirement: string; revision: number | null; evidenceState: string | null };
 function displayValue(value:unknown):string {
   if(Array.isArray(value)) return value.map(displayValue).join(", ");
   if(value && typeof value==="object") return Object.values(value).filter(Boolean).map(displayValue).join(", ");
@@ -22,36 +22,36 @@ const fieldClass = "min-h-10 min-w-0 rounded-md border bg-background px-3 py-2";
 
 
 type Controls = {preview:(key:string)=>void;rider:boolean;onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
-export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred, rider, preview, ...controls }: Controls & {
-  endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean; preferred?:string;
+export function AdminAssistedIntake({ change, endpoint, route, steps, canRead, preferred, rider, preview, ...controls }: Controls & {
+  endpoint: string; route: string; change?:boolean; steps: IntakeStep[]; canRead: boolean; preferred?:string;
 }) {
 
   const available = steps.filter(step => Object.hasOwn(stepData, step.requirement) && step.requirement !== "verified_mobile");
   const [active,setActive]=useState(()=>(available.find(s=>s.requirement===preferred)??available.find(s=>!s.revision)??available[0])?.requirement??"");
   const [dirty,setDirty]=useState(false);
   const [saving,setSaving]=useState(false);
-  function change(key:string){
+  function switchSection(key:string){
     if(saving || (dirty && !confirm("Discard your unsaved details?")))return;
     setDirty(false);controls.onDirty(false);setActive(key);
   }
   const selected = available.find(step => step.requirement === active);
   return <section id="intake-form" tabIndex={-1} className="min-w-0 scroll-mt-24 space-y-4 rounded-xl border bg-card p-4 sm:p-5" aria-label="Assisted intake">
     <div>
-      <h2 className="text-lg font-semibold">Enter details and upload documents</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Prepare this application with the applicant’s permission. After saving, send their invitation. They verify their mobile by OTP, review the details, accept the agreement and submit the application.</p>
+      {change ? <h2 className="text-lg font-semibold">Request a profile change</h2> : <><h2 className="text-lg font-semibold">Enter details and upload documents</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Prepare this application with the applicant’s permission. After saving, send their invitation. They verify their mobile by OTP, review the details, accept the agreement and submit the application.</p></>}
     </div>
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
       <label className="grid gap-1 text-sm font-medium">Application section
-        <select value={active} disabled={saving} onChange={event => change(event.target.value)} className={fieldClass}>
+        <select value={active} disabled={saving} onChange={event => switchSection(event.target.value)} className={fieldClass}>
           <option value="">Choose a section</option>
           {available.map(step => <option key={step.requirement} value={step.requirement}>
             {titles[step.requirement] ?? label(step.requirement)}{step.revision ? " · Saved" : ""}
           </option>)}
         </select>
       </label>
-      {selected && <Button type="button" variant="outline" disabled={saving} onClick={() => change("")}>Close section</Button>}
+      {selected && <Button type="button" variant="outline" disabled={saving} onClick={() => switchSection("")}>Close section</Button>}
     </div>
-    {selected && <IntakeStepForm preview={preview} rider={rider} key={route+":"+active} endpoint={endpoint} route={route} step={selected} canRead={canRead}
+    {selected && <IntakeStepForm preview={preview} rider={rider} key={route+":"+active} endpoint={endpoint} route={route} step={{...selected,change}} canRead={canRead}
       onDirty={value=>{setDirty(value);controls.onDirty(value);}}
       onSaving={value=>{setSaving(value);controls.onSaving(value);}}
       advance={exit=>{
@@ -161,7 +161,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
       if(file)try{await validateSelection(file,step.requirement);}catch(e){setFailure((e as Error).message);return;}
       const evidence = file ? { mediaType: file.type, content: await fileContents(file) } : undefined;
       const saved = await api.put<{ revision: number }>(route + "/assisted/steps/" + step.requirement, {
-        authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : keep ? {keepEvidenceId:keep} : {}),
+        ...(step.change ? {profileChange:true}:{}), authorized: true, expectedRevision: revision, data: valid.data, ...(evidence ? { evidence } : keep ? {keepEvidenceId:keep} : {}),
       },{timeout:60000,onUploadProgress:event=>{if(event.total)setPercent(Math.round(event.loaded*100/event.total));}});
       mark(false);setConfirmAccount("");setSavedAt(new Date().toLocaleTimeString("en-IN"));
       setRevision(saved.data.revision);setFile(undefined);setReplace(false);setEditing(false);
@@ -203,7 +203,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
       </div>)}
     </dl> : <p>Saved. You need document access to view these details.</p>}
     {documentStatus}
-    {canRead && <Button type="button" variant="outline" onClick={()=>setEditing(true)}>Edit Details</Button>}
+    {step.change && step.status==="submitted" ? <p>Change awaiting independent review. The approved version remains active.</p> : canRead && <Button type="button" variant="outline" onClick={()=>setEditing(true)}>{step.change?"Request change":"Edit Details"}</Button>}
   </section>;
   return <form ref={form} onChange={()=>{mark(true);setFailure("");setNotice("");}} onSubmit={submit} autoComplete="off" className="min-w-0 space-y-4 rounded-lg border p-4">
     <fieldset disabled={busy} className="grid min-w-0 gap-4"><div className="flex flex-wrap items-center justify-between gap-2">
@@ -263,8 +263,8 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
     {notice && <p role="status" className="text-sm">{notice}</p>}
     <p className="text-sm text-muted-foreground" role="status">{busy?"Working…":revision?"Confirm permission and save your changes.":changed?"Unsaved · A complete section saves automatically after authorization.":savedAt?"Last saved at "+savedAt:"Complete required fields, then confirm permission to save."}</p>
     <div className="flex flex-wrap gap-2">
-      <Button type="submit" value="next" disabled={!authorized || busy}>{failure?"Retry save":"Save and continue"}</Button>
-      <Button type="submit" value="exit" variant="outline" disabled={!authorized || busy}>Save and exit</Button>
+      <Button type="submit" value="next" disabled={!authorized || busy}>{failure?"Retry save":step.change?"Submit change for review":"Save and continue"}</Button>
+      {!step.change && <Button type="submit" value="exit" variant="outline" disabled={!authorized || busy}>Save and exit</Button>}
     </div></fieldset>
   </form>;
 }

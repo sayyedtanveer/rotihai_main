@@ -16,7 +16,7 @@ type Step = {
   evidenceId: string | null; evidenceState: string | null; evidenceMedia?: string | null; reviewer: string | null; reviewerName?: string | null;
 };
 type Readiness = { billingProfile?:string; decisionFingerprint?: string; qaOtpUntil?: number; needsTestPhone?: boolean; guide: ReturnType<typeof guide>; ready: boolean; state: string; approvalState: string; steps: Step[];
-  assistedIntake?: { active: boolean; canEdit: boolean };
+  assistedIntake?: { active: boolean; canRequestChange?: boolean; canEdit: boolean };
   revision?: number; approvalJourney?: ApprovalJourneyData;
   agreement?: {terms:string; version: number; content_digest: string}; acceptedAt?: string | null;
   activationBlockers?: string[];
@@ -225,7 +225,8 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
   const supportsReviewNotes = passport.reviewNotes !== undefined;
   const bankMatch = selected === "bank_beneficiary" && decision === "verified";
   const exceptions = passport.steps.filter(step => ["mismatch","rejected","correction_required"].includes(step.status)).length;
-  const reviewOpen = passport.state === "under_review" && passport.approvalState === "pending";
+  const live = passport.approvalState === "active";
+  const reviewOpen = live || passport.state === "under_review" && passport.approvalState === "pending";
   const autoReview = automatic && decision === "verified";
   const reference = autoReview ? readyHash : digest;
   const reviewBlocker = viewedRevision!==undefined && viewedRevision!==selectedStep?.revision ? "Open the latest submission before reviewing." : command.isPending || hashing ? "Wait for the current action to finish."
@@ -376,8 +377,9 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
           </div>)}</div>}
       </header>
       {position===last && approvalJourney}
-      {passport.assistedIntake?.canEdit && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
-        <AdminAssistedIntake preview={key=>{const item=visible.find(s=>s.requirement===key);if(item?.evidenceState==="clean")void evidence(true,item);}} rider={applicant==="Rider"} key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
+      {live && <p className="rounded-lg bg-blue-50 p-3 text-sm">Active account · Approved details stay in use until a different authorized Admin approves the change. Mobile verification and signed agreements stay locked.</p>}
+      {(passport.assistedIntake?.canEdit || (passport.assistedIntake?.canRequestChange && allowed("read_evidence"))) && visible.some(c=>!["verified_mobile","agreement"].includes(c.requirement)) &&
+        <AdminAssistedIntake change={live} preview={key=>{const item=visible.find(s=>s.requirement===key);if(item?.evidenceState==="clean")void evidence(true,item);}} rider={applicant==="Rider"} key={position+"-"+params.get("document")+"-"+formVisit} preferred={params.get("document")??undefined} endpoint={endpoint} route={route} steps={visible} canRead={allowed("read_evidence")}
           onDirty={setDirty} onSaving={setSaving} advance={exit=>go(Math.min(last,position+1),true,exit)} />}
       {inviteStage && !passport.assistedIntake?.canEdit && <p className="text-sm">Only the applicant or an authorized intake operator can update eligible details.</p>}
     <section className="min-w-0 space-y-4 rounded-xl border bg-card p-3 sm:p-5" aria-label="Readiness passport">
@@ -388,7 +390,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
           <a className="underline" href="/admin/business-finance?view=gst-overview">Check billing coverage in Finance</a>
         </aside>}
         <div><h2 className="font-semibold">Verification status</h2>
-        <p className="text-sm capitalize">{label(passport.approvalState)} · {completed} / {passport.steps.length} verified</p>
+        <p className="text-sm capitalize">{label(passport.approvalState)} · {live ? passport.steps.filter(s=>s.status==="submitted").length+" changes pending" : completed+" / "+passport.steps.length+" verified"}</p>
         {exceptions > 0 && <p className="text-sm text-destructive">{exceptions} steps require attention.</p>}
       </div>
       {allowed("invite") && inviteStage && !token && <Button disabled={command.isPending || saving || dirty}
@@ -503,7 +505,7 @@ export function OnboardingReadiness({ category, exitPath, endpoint, id, writable
           requirement: selected, revision: selectedStep.revision, outcome: decision, provenance, referenceDigest: reference, ...(autoReview ? {automatic:true} : {}),
           ...(supportsReviewNotes && note.trim() ? { note: note.trim() } : {}),
           ...(bankMatch ? { bankMatch: { ...bank, ifsc: bank.ifsc.trim().toUpperCase() } } : {}),
-        } })}>{autoReview && readyHash ? "Verify" : "Record review"}</Button>
+        } })}>{autoReview && readyHash ? (live ? "Approve change" : "Verify") : "Record review"}</Button>
       </div>}
     </div>}
     {command.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(command.error, "Could not record this action.")}</p>}
