@@ -1,5 +1,6 @@
 import { previewBlob } from "@/lib/evidencePreview";
-import {fileHelp,validateSelection} from "@shared/evidenceLimits";
+import { UploadGuide } from "../components/UploadGuide";
+import {validateSelection} from "@shared/evidenceLimits";
 import { useRegistration } from "@/lib/useRegistration";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import { ApplicantStart } from "./onboarding/ApplicantStart";
 import { KitchenLocation } from "./onboarding/KitchenLocation";
 import { PartnerMenuDrafts } from "./onboarding/PartnerMenuDrafts";
 import { referencePlaceholders, riderReferenceCopy, stepHindi, wizardCopy, type Locale } from "./onboarding/strings";
-import { ArrowLeft, ArrowRight, Bike, Camera, CheckCircle2, ChefHat, ChevronRight, ClipboardCheck, CloudOff, Clock3, FileUp, Languages, LoaderCircle, LockKeyhole, MapPin, Utensils, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bike, Camera, CheckCircle2, ChefHat, ChevronRight, ClipboardCheck, CloudOff, Clock3, Languages, LoaderCircle, LockKeyhole, MapPin, Utensils, Wallet } from "lucide-react";
 import "./onboarding/partner-onboarding.css";
 
 type DeliveryArea = { id: string; name: string; pincodes: string[]; latitude?: number | null; longitude?: number | null };
@@ -434,7 +435,7 @@ export default function BusinessApplication() {
         else applicationReview.current?.focus();
       }}>Continue <ArrowRight size={16} aria-hidden="true" /></Button>}
     </> : (record.canAcceptAgreement ?? editable) && <>
-      {record.signedCopyAllowed && <label className="grid gap-2 text-sm">Signed copy (optional) · PDF only, up to 2 MB. This does not replace your acceptance.
+      {record.signedCopyAllowed && <label className="grid gap-2 text-sm">Signed agreement (optional) · PDF only, up to 2 MB. Example: the original signed PDF of this agreement. This does not replace your acceptance.
         <input type="file" accept="application/pdf" key={agreementKey} disabled={action.isPending} onChange={event=>{
           const copy=event.target.files?.[0];setSignedCopy(undefined);setUploadPercent(0);
           if(!copy)return;
@@ -704,8 +705,7 @@ export default function BusinessApplication() {
               patch={patch => { select(active); setValues(current => ({ ...current, ...patch })); }} />
           </>}
           {Object.hasOwn(stepData,active) && <label className="rh-soft-card grid gap-2 p-3.5 text-sm">
-            <span className="flex items-center gap-2 font-semibold"><FileUp size={18} aria-hidden="true" /> {active === "menu_readiness" ? "Menu or kitchen photo (optional)" : active==="tax_profile"?"PAN and applicable GST certificate (one PDF)":active==="business_profile"?"Business registration":protectedProof.has(active)?"Supporting evidence (required)":"Supporting evidence (optional)"}</span>
-            <span className="rh-muted text-xs">{fileHelp(active)}</span>
+            <UploadGuide section={active} rider={record.kind==="rider"} replace={!!activeStep?.evidenceState} />
             <input className="min-h-12 min-w-0 rounded-xl border bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-[#ffede1] file:px-3 file:py-2 file:font-semibold" key={active + String(action.isSuccess)}
               type="file" accept="application/pdf,image/jpeg,image/png" onChange={event => { void chooseFile(event.target.files?.[0]); }} />
             <span className="rh-muted flex items-start gap-2 text-xs"><LockKeyhole className="shrink-0" size={14} aria-hidden="true" /> Only authorized reviewers can open this file. Cover unnecessary identifiers before uploading.</span>
@@ -714,7 +714,7 @@ export default function BusinessApplication() {
             <input id="rider-evidence-camera" className="peer sr-only" type="file" accept="image/jpeg,image/png"
               capture="environment" onChange={event => { const selectedFile = event.target.files?.[0]; if (selectedFile) { void chooseFile(selectedFile); } }} />
             <label className="rh-secondary flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-semibold peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
-              htmlFor="rider-evidence-camera"><Camera size={18} aria-hidden="true" /> Take a document photo</label>
+              htmlFor="rider-evidence-camera"><Camera size={18} aria-hidden="true" /> Take a document photo · JPG or PNG up to 2 MB</label>
             {file && action.isPending && <span role="status"><progress aria-label="Uploading evidence" value={uploadPercent} max={100}/>{uploadPercent===100?" Processing securely…":" Uploading "+uploadPercent+"%"}</span>}
             {activeStep?.evidenceState && <span className="text-sm">Choose a file to replace the current document. Earlier versions stay in history.</span>}
             {evidencePreview && <img className="max-h-40 rounded-lg border object-contain" src={evidencePreview} alt="Selected document preview" />}

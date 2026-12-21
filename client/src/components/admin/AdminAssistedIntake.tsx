@@ -1,5 +1,6 @@
+import { UploadGuide } from "../UploadGuide";
 import { previewBlob } from "@/lib/evidencePreview";
-import { formats as evidenceTypes,fileHelp,validateSelection } from "@shared/evidenceLimits";
+import { formats as evidenceTypes,validateSelection } from "@shared/evidenceLimits";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -14,8 +15,8 @@ type IntakeStep = { requirement: string; revision: number | null; evidenceState:
 const fieldClass = "min-h-10 min-w-0 rounded-md border bg-background px-3 py-2";
 
 
-type Controls = {onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
-export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred, ...controls }: Controls & {
+type Controls = {rider:boolean;onDirty:(dirty:boolean)=>void;onSaving:(busy:boolean)=>void;advance:(exit:boolean)=>void};
+export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred, rider, ...controls }: Controls & {
   endpoint: string; route: string; steps: IntakeStep[]; canRead: boolean; preferred?:string;
 }) {
 
@@ -44,7 +45,7 @@ export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred
       </label>
       {selected && <Button type="button" variant="outline" disabled={saving} onClick={() => change("")}>Close section</Button>}
     </div>
-    {selected && <IntakeStepForm key={active} endpoint={endpoint} route={route} step={selected} canRead={canRead}
+    {selected && <IntakeStepForm rider={rider} key={active} endpoint={endpoint} route={route} step={selected} canRead={canRead}
       onDirty={value=>{setDirty(value);controls.onDirty(value);}}
       onSaving={value=>{setSaving(value);controls.onSaving(value);}}
       advance={exit=>{
@@ -55,7 +56,7 @@ export function AdminAssistedIntake({ endpoint, route, steps, canRead, preferred
   </section>;
 }
 
-function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advance }: Controls & {
+function IntakeStepForm({ rider, endpoint, route, step, canRead, onDirty,onSaving,advance }: Controls & {
   endpoint: string; route: string; step: IntakeStep; canRead: boolean;
 }) {
   const queries = useQueryClient();
@@ -183,8 +184,7 @@ function IntakeStepForm({ endpoint, route, step, canRead, onDirty,onSaving,advan
       {errors.pincodes && <p className="text-sm text-destructive">{errors.pincodes}</p>}
     </fieldset>}
     <label className="grid gap-1 text-sm font-medium">
-      {step.evidenceState?"Replace document":protectedProof.has(step.requirement)?"Upload document (required)":"Upload document (optional)"}
-      <span className="font-normal">{fileHelp(step.requirement)}</span>
+      <UploadGuide section={step.requirement} rider={rider} replace={!!step.evidenceState} />
       <input key={fileVersion} className={fieldClass} type="file" accept={evidenceTypes.join(",")}
         onChange={event => setFile(event.target.files?.[0])} aria-describedby="assisted-file-help" />
       <span id="assisted-file-help" className="font-normal text-muted-foreground">

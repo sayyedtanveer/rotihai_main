@@ -169,7 +169,7 @@ function DecisionDialog({ action, revision, close, submit, fingerprint }: {
         </div>}
         {snapshot && <p className="rounded-lg bg-teal-50 p-3 text-sm text-teal-900">The current documents, reviews and accepted agreement will be linked to this decision automatically.</p>}
         {referenceDigest && <>
-          <label className="grid gap-2 text-sm font-medium">Reviewed reference file
+          <label className="grid gap-2 text-sm font-medium">Reviewed reference file · Optional if you enter its fingerprint · Up to 10 MB. Example: a signed decision record.
             <input type="file" className="w-full min-w-0 text-sm" disabled={pending || hashing} onChange={async event => {
               const file = event.target.files?.[0];
               setReference("");

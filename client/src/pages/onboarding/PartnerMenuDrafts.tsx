@@ -168,7 +168,7 @@ export function PartnerMenuDrafts({ request, upload, fetchPhoto, editable, activ
       <div className="rh-soft-card space-y-3 p-3.5">
         <div className="flex items-start gap-3">
           <span className="rh-icon-tile bg-white"><Camera size={20} aria-hidden="true" /></span>
-          <div><h4 className="text-base font-bold">Food photo</h4><p className="rh-muted mt-1 text-sm">Use daylight and frame the whole dish.</p></div>
+          <div><h4 className="text-base font-bold">Food photo</h4><p className="rh-muted mt-1 text-sm">Required for review, optional for a draft. Use an existing photo or upload a new one. Example: the full dish in daylight. JPG, PNG or WebP up to 20 MB.</p></div>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Button asChild type="button" className="rh-primary"><label className="cursor-pointer focus-within:ring-2 focus-within:ring-[#8e1532]"><Camera size={16} aria-hidden="true" />Take food photo<input className="sr-only" type="file" aria-label="Take food photo" accept="image/*" capture="environment" onChange={e => select(e.target.files?.[0])} /></label></Button>
