@@ -16,6 +16,31 @@ const order=f("orderId","Order ID","Copy the delivered order reference from Orde
 const day=date("supplyDay","Supply date","Use the original delivery or documented supply date.");
 const notes=(key:string,label:string,help:string,optional=false)=>f(key,label,help,undefined,optional,"lines");
 const proof=f("attachment","Supporting PDF","Select an approved source document, up to 2 MB. Reattach after resuming a draft.",undefined,true,"file");
+export function codeOptions(v:Values,policies:Values[]){
+ return [...new Set(policies.filter(p=>p.template===v.template&&p.category===v.category&&/^\d{4,8}$/.test(p.classificationCode)).map(p=>p.classificationCode))];
+}
+export function suggestCode(v:Values,policies:Values[]){
+ const codes=codeOptions(v,policies);
+ return codes.length===1?codes[0]:!codes.length&&v.category==="restaurant_service"?"996331":"";
+}
+export function updateTax(v:Values,key:string,value:string,policies:Values[]){
+ const next={...v,[key]:value};
+ if(v.policyId)return next;
+ if(key==="template"||key==="category"){
+  for(const k of ["classificationCode","treatment","rate","section95","liablePartyId","inclusive","discountTreatment","irnRequired","itcRestricted","legalBasis","sourceDate","sourceUrl","reference","attachment","filename","evidenceDigest","reattach","profileVersion"])delete next[k];
+  if(key==="template"){
+   const choices=allowed[value]||[];
+   next.category=choices.length===1?choices[0]:"";
+  }
+  next.classificationCode=suggestCode(next,policies);
+ }
+ if(key==="treatment")next.rate=value&&value!=="taxable"?"0":"";
+ if(key==="section95"||key==="issuerId"){
+  if(next.section95==="yes")next.liablePartyId=next.issuerId||"";
+  else if(v.section95==="yes")next.liablePartyId="";
+ }
+ return next;
+}
 export function charge(category:string){return ({restaurant_service:"food",packaged_goods:"food",platform_service:"platform",delivery_service:"delivery"} as Options)[category]}
 export function fields(action:string,v:Values,execute=true,approve=true):Group[]{
  const groups:Group[]=[];
@@ -108,7 +133,7 @@ export function validate(groups:Group[],v:Values){
   if(key==="jurisdiction"&&v.gstin&&v.placeOfSupply&&(v.gstin.slice(0,2)===v.placeOfSupply)===(x==="igst"))errors[key]="Check jurisdiction against issuer state and place of supply.";
   if(key==="liablePartyId"&&v.section95==="yes"&&x!==v.issuerId)errors[key]="Section 9(5) requires the liable party to match the issuer.";
  }
- if(v.payeeId&&!["legacy_payout","hybrid_vendor","hybrid_rider","subscription_rider"].some(k=>split(v[k]).length))errors.payeeId="Add at least one liability below.";
+ if(groups.some(([,items])=>items.some(item=>item.key==='legacy_payout'||item.key==='hybrid_rider'))&&v.payeeId&&!["legacy_payout","hybrid_vendor","hybrid_rider","subscription_rider"].some(k=>split(v[k]).length))errors.payeeId="Add at least one liability below.";
  return errors;
 }
 export function payload(action:string,v:Values){
