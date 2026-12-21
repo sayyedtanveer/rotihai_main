@@ -8,7 +8,7 @@ import { protectedProof, stepData } from "@shared/onboardingFields";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/apiClient";
 import { hybridPolicyError } from "@/lib/adminHybridDelivery";
-import { Fields, fileContents, formData, label, titles, type Values } from "@/pages/onboarding/ApplicationFields";
+import { AddressChoice, addressesMatch, addressValues, Fields, fileContents, formData, label, titles, type Values } from "@/pages/onboarding/ApplicationFields";
 import { KitchenLocation } from "@/pages/onboarding/KitchenLocation";
 
 type IntakeStep = { status:string; evidenceId:string|null; requirement: string; revision: number | null; evidenceState: string | null };
@@ -103,6 +103,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
   const rules = stepData[step.requirement];
   const shape = rules instanceof z.ZodEffects ? rules.innerType() : rules;
   const riderArea = step.requirement === "service_area";
+  const [sameAddress, setSameAddress] = useState(true);
   const kitchen = step.requirement === "confirmed_kitchen";
   const areas = useQuery({ queryKey: [route, "assisted", "service-areas"], enabled: riderArea, retry: false,
     queryFn: async () => (await api.get<{ name: string; pincodes: string[] }[]>(route + "/assisted/service-areas")).data });
@@ -131,6 +132,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
             delete next[key];
           }
         }
+        setSameAddress(addressesMatch(next));
         setValues(next);setMasked(placeholders);setLoaded(data.revision);setRevision(data.revision);
       }).catch(error=>{
         if(!controller.signal.aborted)setFailure(hybridPolicyError(error,"Could not load the saved details."));
@@ -144,7 +146,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
     setFailure(""); setNotice(""); setErrors({});
     if(Object.keys(masked).some(key=>!values[key])){setFailure("Re-enter the masked fields before saving.");return;}
     if(bank && values.account!==confirmAccount){setFailure("Account numbers must match.");return;}
-    const valid = rules.safeParse(formData(shape, values));
+    const valid = rules.safeParse(formData(shape, kitchen ? addressValues(values,sameAddress) : values));
     if (!valid.success) {
       setErrors(Object.fromEntries(valid.error.issues.map(issue => [issue.path.join("."), issue.message])));
       setFailure("Check the highlighted fields and try again.");
@@ -169,6 +171,7 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
         const raw=safe[key];
         if(typeof raw==="string"){hidden[key]="\u2022".repeat(4)+raw.slice(-4);delete safe[key];}
       }
+      setSameAddress(addressesMatch(safe));
       setValues(canRead?safe:{});setMasked(hidden);setLoaded(saved.data.revision);
       setFileVersion(version => version + 1); setAuthorized(false);
       setNotice(evidence ? "Document saved." : "Saved to the application.");
@@ -211,11 +214,19 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
       }}>Cancel edit</Button>}
     </div>
     <p className="text-sm text-muted-foreground">All fields are required unless marked optional. Saving a change creates a new revision for review.</p>
-    <Fields schema={shape} value={values} update={setValues} errors={errors} masked={masked} fieldClass={fieldClass}
-      hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country"] : riderArea ? ["pincodes"] : []} />
+    {kitchen && <AddressChoice checked={sameAddress} onChange={same=>{
+      setSameAddress(same);setErrors({});
+    }} />}
+    <Fields schema={shape} value={values} update={next=>setValues(kitchen && next.kitchenAddress!==values.kitchenAddress
+      ? {...next, confirmed:false, locationSource:undefined} : next)} errors={errors} masked={masked} fieldClass={fieldClass}
+      hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country", ...(sameAddress ? ["businessAddress"] : [])] : riderArea ? ["pincodes"] : []} />
     {bank && <label className="grid gap-1 text-sm">Confirm account number (required)<input className={fieldClass} type="password" inputMode="numeric" autoComplete="new-password" value={confirmAccount} onChange={e=>setConfirmAccount(e.target.value)}/></label>}
     {kitchen && <div className="rh-setup"><KitchenLocation assisted values={values}
-      patch={patch => setValues(existing => ({ ...existing, ...patch }))} /></div>}
+      patch={patch => {
+        mark(true);setFailure("");setNotice("");
+        setErrors(previous=>({...previous,confirmed:""}));
+        setValues(existing => ({ ...existing, ...patch }));
+      }} /></div>}
     {errors.confirmed && <p className="text-sm text-destructive">Confirm the exact pickup pin.</p>}
     {riderArea && <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Delivery PIN codes</legend>

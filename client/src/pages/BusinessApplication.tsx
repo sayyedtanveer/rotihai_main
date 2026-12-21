@@ -8,7 +8,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { getApiUrl } from "@/lib/apiBase";
 import { protectedProof, stepData } from "@shared/onboardingFields";
-import { Fields, fileContents, formData, label, titles, type Values } from "./onboarding/ApplicationFields";
+import { AddressChoice, addressesMatch, addressValues, Fields, fileContents, formData, label, titles, type Values } from "./onboarding/ApplicationFields";
 import { ApplicantStart } from "./onboarding/ApplicantStart";
 import { KitchenLocation } from "./onboarding/KitchenLocation";
 import { PartnerMenuDrafts } from "./onboarding/PartnerMenuDrafts";
@@ -320,6 +320,7 @@ export default function BusinessApplication() {
     if (previousCase.current && currentCase !== previousCase.current) {
       hydrated.current = "";
       lastSaved.current = "";
+      setSameAddress(true);
       select(undefined); setValues({}); setSavedValues(""); setSavedRevision(undefined); setMasked({});
       setFile(undefined);setSignedCopy(undefined); setConsent(false); confirmAgreement(undefined); setErrors([]); setFieldErrors({});
     }
@@ -346,20 +347,17 @@ export default function BusinessApplication() {
         setSavedValues(JSON.stringify(result.data));
         setSavedRevision(revision);
         setMasked(result.masked);
-        if (active === "confirmed_kitchen" && result.data.businessAddress) {
-          setSameAddress(JSON.stringify(result.data.businessAddress) === JSON.stringify(result.data.kitchenAddress));
-        }
+        if (active === "confirmed_kitchen") setSameAddress(addressesMatch(result.data));
       })
       .catch((failure: Error) => { if (alive) setErrors([failure.message]); })
       .finally(() => { if (alive) setHydrating(false); });
     return () => { alive = false; };
   }, [active, authenticatedRequest, editable, locale, record?.suggestedProfile, revision]);
   const canAutosave = editable && online && !hydrating && consent && !file && !protectedProof.has(active) && shape instanceof z.ZodObject;
-  const formValues = active === "confirmed_kitchen" && sameAddress
-    ? { ...values, businessAddress: values.kitchenAddress } : values;
+  const formValues = active === "confirmed_kitchen" ? addressValues(values,sameAddress) : values;
   const validatedDraft = canAutosave ? rules.safeParse(formData(shape as z.ZodObject<z.ZodRawShape>, formValues)) : undefined;
   const autosaveKey = validatedDraft?.success ? JSON.stringify([active, validatedDraft.data]) : "";
-  const currentValues = JSON.stringify(values);
+  const currentValues = JSON.stringify(formValues);
   const dirty = editable && (Boolean(file) || (currentValues !== "{}" && currentValues !== savedValues));
   useEffect(() => {
     if (!dirty && !menuDirty) return;
@@ -630,13 +628,9 @@ export default function BusinessApplication() {
             });
           } catch (error) { setErrors([error instanceof Error ? error.message : "The document could not be read."]); }
         }}>
-          {active === "confirmed_kitchen" && <label className="rh-soft-card flex min-h-11 items-start gap-2 p-3 text-sm font-medium">
-            <input type="checkbox" className="mt-1" checked={sameAddress} onChange={event => {
-              setSameAddress(event.target.checked);
-              if (!event.target.checked) setValues(current => ({ ...current, businessAddress: current.businessAddress ?? current.kitchenAddress }));
-            }} />
-            My business address is the same as my kitchen address
-          </label>}
+          {active === "confirmed_kitchen" && <AddressChoice checked={sameAddress} onChange={same=>{
+            setSameAddress(same);setFieldErrors({});setErrors([]);
+          }} />}
           <Fields schema={shape} value={values} masked={masked} errors={fieldErrors}
             referenceGuide={record.kind === "rider" ? riderReferenceCopy[active]?.[locale] : undefined}
             referencePlaceholder={referencePlaceholders[active]}
