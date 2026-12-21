@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {fillAuthority,updateTax,fields,payload,templates,validate,type Values} from "../client/src/lib/financeTemplates";
+import {prepareRule,fillAuthority,updateTax,fields,payload,templates,validate,type Values} from "../client/src/lib/financeTemplates";
 
 for(const template of Object.keys(templates))test(template+" has reviewed source fields and no presumed rate",()=>{
  const g=fields("tax",{template}),errors=validate(g,{template});
@@ -81,4 +81,17 @@ test("master restores eligible drafts without overwriting custom decisions",()=>
   assert.equal(fillAuthority({...draft,...extra}).sourceDate,undefined);
  assert.equal(fillAuthority({...draft,legalBasis:"Original"}).legalBasis,"Original");
  assert.equal(updateTax(hydrated,"rate","12",[]).legalBasis,undefined);
+});
+
+test("new restaurant rules default exclusive and existing policies retain their price treatment",()=>{
+ const base={template:"food",category:"restaurant_service",scope:"global",issuerRole:"platform",issuerId:"company"};
+ assert.equal(prepareRule(base).inclusive,"no");
+ assert.equal(prepareRule({...base,inclusive:"yes"}).inclusive,"yes");
+ assert.equal(prepareRule({...base,policyId:"fixed"}).inclusive,undefined);
+ const next=updateTax(base,"section95","yes",[]);
+ assert.equal(next.issuerRole,"operator");
+ assert.equal(next.liablePartyId,"company");
+ assert.equal(prepareRule({...base,section95:"yes"}).issuerRole,"operator");
+ assert.ok(validate(fields("tax",base),{...base,section95:"yes"}).issuerRole);
+ assert.ok(validate(fields("tax",base),{...base,issuerRole:"partner",registration:"unregistered"}).issuerRole);
 });

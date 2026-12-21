@@ -45,6 +45,14 @@ export function fillAuthority(v:Values):Values{
  if(Object.entries(entry.source).some(([k,x])=>v[k]?.trim()&&v[k]!==x))return v;
  return {...v,...entry.source,legalBasis:v.legalBasis?.trim()?v.legalBasis:entry.justification};
 }
+export function prepareRule(v:Values):Values{
+ if(v.policyId)return v;
+ const next={...v};
+ if(next.template==="food"&&next.category==="restaurant_service"&&!next.inclusive)next.inclusive="no";
+ if(next.scope==="global"&&next.section95==="yes"&&(!next.issuerRole||next.issuerRole==="platform"))
+   next.issuerRole="operator";
+ return fillAuthority(next);
+}
 export function updateTax(v:Values,key:string,value:string,policies:Values[]){
  const next={...v,[key]:value};
  if(v.policyId)return next;
@@ -56,6 +64,8 @@ export function updateTax(v:Values,key:string,value:string,policies:Values[]){
   }
   next.classificationCode=suggestCode(next,policies);
  }
+ if(key==="section95"&&value==="yes"&&next.scope==="global")next.issuerRole="operator";
+ if(key==="scope"&&value==="global"&&next.section95==="yes")next.issuerRole="operator";
  if(key==="treatment")next.rate=value&&value!=="taxable"?"0":"";
  if(key==="section95"||key==="issuerId"){
   if(next.section95==="yes")next.liablePartyId=next.issuerId||"";
@@ -68,7 +78,7 @@ export function updateTax(v:Values,key:string,value:string,policies:Values[]){
    if(Object.entries(entry.source).every(([k,x])=>next[k]===x))
     for(const k of Object.keys(entry.source))delete next[k];
   }
-  return fillAuthority(next);
+  return prepareRule(next);
  }
  return next;
 }
@@ -90,7 +100,7 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
    f("constitution","Legal constitution","Match the exact constitution in the verified legal identity."),
    f("stateCode","Business state code","Two digits from the business registration."),
    f("registration","Registration class","Match the verified declaration. Unregistered does not imply exemption.",{regular:"Regular",composition:"Composition",other:"Other reviewed registration",unregistered:"Unregistered"}),
-   f("issuerRole","Invoice issuer","Use the reviewed responsibility decision. For Partner issuance enter a reference issuer below and verify each actual issuer separately.",{partner:"Partner",platform:"RotiHai",operator:"E-commerce operator",other:"Other approved issuer"}),
+   f("issuerRole","Invoice issuer",v.section95==="yes"?"Section 9(5) requires the operator. Confirm the company details and liable party below.":"Choose who issues the invoice. An unregistered Partner cannot issue this GST invoice.",{partner:"Partner",platform:"RotiHai",operator:"E-commerce operator",other:"Other approved issuer"}),
    f("reporterId","Reporting entity","Entity reference from the signed assessment."),
    f("payeeId","Payment recipient","Use the contract reference, never bank details."),
    f("tcs","TCS decision","Where TCS needs further treatment, checkout application is blocked.",{not_applicable:"Reviewed as not applicable",review_required:"Requires separate review"}));
@@ -162,6 +172,8 @@ export function validate(groups:Group[],v:Values){
   if(key==="reference"&&v.id&&label==="Decision reference"&&(x.length<6||x.length>150))errors[key]="Enter 6–150 characters.";
   if(key==="reason"&&x.length<3)errors[key]="Explain the decision in at least 3 characters.";
   if(key==="jurisdiction"&&v.gstin&&v.placeOfSupply&&(v.gstin.slice(0,2)===v.placeOfSupply)===(x==="igst"))errors[key]="Check jurisdiction against issuer state and place of supply.";
+  if(key==="issuerRole"&&v.section95==="yes"&&x!=="operator")errors[key]="Choose E-commerce operator for Section 9(5). Verify the issuer details below.";
+  else if(key==="issuerRole"&&x==="partner"&&v.registration==="unregistered")errors[key]="An unregistered Partner cannot issue this GST invoice. Verify the responsible issuer.";
   if(key==="liablePartyId"&&v.section95==="yes"&&x!==v.issuerId)errors[key]="Section 9(5) requires the liable party to match the issuer.";
  }
  if(groups.some(([,items])=>items.some(item=>item.key==='legacy_payout'||item.key==='hybrid_rider'))&&v.payeeId&&!["legacy_payout","hybrid_vendor","hybrid_rider","subscription_rider"].some(k=>split(v[k]).length))errors.payeeId="Add at least one liability below.";

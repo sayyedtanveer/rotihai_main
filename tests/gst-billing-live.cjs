@@ -217,18 +217,23 @@ async function main(){
     await checkoutTax.waitFor({timeout:20000});
     assert.match(await checkoutBill.innerText(),/To Pay\s+₹176\.00/);
     assert.match(await checkoutTax.innerText(),/\+₹6\.00/);
-    assert.equal(await checkoutBill.getByText("Total GST accounted for").isVisible(),false);
+    assert.equal(await checkoutBill.getByText("CGST (2.5%)",{exact:true}).isVisible(),false);
     if (folder) {
       await checkoutTax.scrollIntoViewIfNeeded();
       await shopping.screenshot({path:path.join(folder,"customer-web-gst-checkout.png")});
     }
-    const includedFoodGst=checkoutBill.getByText("Food GST (included in price)",{exact:true});
+    const includedFoodGst=checkoutBill.getByText("CGST (2.5%) (included in price)",{exact:true});
     assert.equal(await includedFoodGst.isVisible(),false);
     await checkoutTax.click();
     await includedFoodGst.waitFor();
     const expandedBill=await checkoutBill.innerText();
-    assert.match(expandedBill,/Food GST \(included in price\)\s+₹2\.38/);
-    assert.match(expandedBill,/Total GST accounted for\s+₹8\.38/);
+    for(const component of ["CGST","SGST"]){
+      assert.ok(expandedBill.includes(component+" (2.5%) (included in price)"));
+      assert.ok(expandedBill.includes(component+" (2.5%)"));
+    }
+    assert.equal(expandedBill.split("₹1.19").length-1,2);
+    assert.equal(expandedBill.split("₹3.00").length-1,2);
+    assert.doesNotMatch(expandedBill,/Additional GST payable|Total GST accounted for/);
     assert.match(expandedBill,/To Pay\s+₹176\.00/);
     assert.doesNotMatch(expandedBill,/GST included in (?:item )?prices|Included GST is already part/);
     if (folder) await shopping.screenshot({path:path.join(folder,"customer-web-gst-checkout-expanded.png")});

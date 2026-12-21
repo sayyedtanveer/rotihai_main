@@ -152,3 +152,8 @@ Eligible food drafts can suggest the historical central rate source 20/2019, ent
 ### RH-147 · Tax master and web bill breakdown
 
 New and resumed eligible restaurant rules reuse a central reference and editable justification template. Confirm applicability separately. Custom sources and policy bindings remain intact. Web bills show reconciled CGST, SGST, UTGST or IGST components within existing GST. Payable and tax calculations are unchanged.
+
+
+### RH-148 · Exclusive restaurant pricing and compact checkout
+
+Restaurant service drafts without a price treatment default to tax added to price. Explicit saved values and bound policies remain unchanged. The web bill expands to reconciled tax components with separate included amounts and omits percentages for mixed rates. Section 9(5) uses the operator issuer role. No change to approved rules, settlement calculations or payment flows. At 5% exclusive with no other charges or discounts, a ₹200 meal costs ₹210. A ₹150 agreed restaurant price leaves ₹50 before other costs.
