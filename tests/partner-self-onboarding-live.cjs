@@ -138,10 +138,10 @@ async function lifecycle({ guest, fixture, db, operator, checker, page, other, h
   await assert.rejects(db.query("UPDATE chefs SET is_active=true WHERE id=$1", [caseId]), { code: "23514" });
   const bank = { beneficiary: fixture.name, account: "1234567890", ifsc: "TEST0000001" };
   const steps = {
-    legal_identity: { legalName: fixture.name },
+    legal_identity: { legalName: fixture.name, constitution:"Sole proprietorship", authorizedName:fixture.name },
     business_profile: { publicName: fixture.name, email: fixture.email, language: "en", cuisines: ["Indian"], signatureDishes: ["Roti"], foodClassification: "veg" },
     confirmed_kitchen: { businessAddress: address, kitchenAddress: address, country: "IN", latitude: 19.07, longitude: 72.88, confirmed: true, locationSource: "gps", accuracyMeters: 15 },
-    tax_profile: { gstRegistered: false },
+    tax_profile: { gstRegistered: false, stateCode: "27" },
     fssai_standing: { kind: "registration", number: "11111111111111", officialReference: "Synthetic official record", declaredStanding: "Fixture" },
     bank_beneficiary: bank,
     permissions_review: { confirmed: true, reference: "Synthetic permission" },

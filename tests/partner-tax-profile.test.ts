@@ -1,8 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
-import {partnerTaxProfile,checkProfile,profileSteps,type ProfileSource} from "../server/partnerTaxProfile";
-import {stepData} from "../shared/onboardingFields";
+import {partnerBillingBlocker,partnerTaxProfile,checkProfile,profileSteps,type ProfileSource} from "../server/partnerTaxProfile";
+import {intakeRules,needsGstProof,stepData} from "../shared/onboardingFields";
 import {sealEvidence} from "../server/onboardingPrivateData";
 import {fields,payload} from "../client/src/lib/financeTemplates";
 
@@ -67,3 +67,39 @@ test("global authoring never creates a checkout mapping",()=>{
  const facts=(payload("tax",v) as any).facts;
  assert.equal(facts.checkout,undefined);assert.deepEqual(facts.policy,criteria);
 });
+
+test("Partner identity must be complete on intake, Rider and historical identity remain readable",()=>{
+ const old={legalName:"Synthetic owner"};
+ assert.ok(intakeRules("legal_identity",false).safeParse(old).success);
+ const schema=intakeRules("legal_identity",true);
+ assert.ok(!schema.safeParse(old).success);
+ assert.ok(!schema.safeParse({...old,constitution:"  ",authorizedName:"Owner"}).success);
+ assert.ok(schema.safeParse({...old,constitution:"Individual",authorizedName:"Owner"}).success);
+});
+test("GST proof and registration fields are conditional, state is always needed",()=>{
+ const schema=intakeRules("tax_profile",true);
+ for(const stateCode of [undefined,"00","99","1"])assert.ok(!schema.safeParse({gstRegistered:false,stateCode}).success);
+ assert.ok(schema.safeParse({gstRegistered:false,stateCode:"27"}).success);
+ assert.equal(needsGstProof("tax_profile",{gstRegistered:false}),false);
+ assert.equal(needsGstProof("tax_profile",registered),true);
+ assert.ok(schema.safeParse(registered).success);
+ for(const key of ["registeredFrom","registrationType","stateCode","gstin"])assert.ok(!schema.safeParse({...registered,[key]:undefined}).success);
+ assert.ok(!schema.safeParse({...registered,pan:"ZZZZZ1234F"}).success);
+});
+for(const [kind,tax] of [["home",{gstRegistered:false,stateCode:"27"}],["restaurant",registered]] as const){
+ test(kind+" cannot proceed to activation with an incomplete billing profile",()=>{
+  const row=fixture(kind,tax);row.active=false;
+  for(const approval of ["pending","approved"]){
+   row.approval=approval;
+   assert.equal(partnerBillingBlocker(approval,partnerTaxProfile(row,day).view.status),undefined);
+   const incomplete=fixture(kind,tax);
+   incomplete.steps.legal_identity!.data=sealEvidence(Buffer.from(JSON.stringify({legalName:"QA"})),"step:sample:legal_identity:1");
+   assert.match(partnerBillingBlocker(approval,partnerTaxProfile(incomplete,day).view.status)!,/legal constitution/);
+   for(const status of ["Expired","Scheduled","Verification pending","Check registration proof","Evidence pending"])
+     assert.ok(partnerBillingBlocker(approval,status));
+  }
+  row.active=true;row.approval="active";
+  assert.equal(partnerTaxProfile(row,day).view.status,"Verified");
+  assert.equal(partnerBillingBlocker("active","Add legal constitution"),undefined);
+ });
+}

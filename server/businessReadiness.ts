@@ -15,7 +15,8 @@ import { z } from "zod";
 import { db, sql } from "@shared/db";
 import { requireAdminOrManager, type AuthenticatedAdminRequest } from "./adminAuth";
 import { digest, openEvidence, sealEvidence, validateEvidenceUpload } from "./onboardingPrivateData";
-import { ifscCode, protectedProof, stepData } from "@shared/onboardingFields";
+import { partnerBillingBlocker } from "./partnerTaxProfile";
+import { ifscCode, intakeRules, needsGstProof, protectedProof, stepData } from "@shared/onboardingFields";
 import { invalidateCache, invalidateCachePrefix } from "./cache";
 import { disconnectDeliveryClient } from "./websocket";
 import { applicationCookie, applicationOriginAllowed, providerReviewer, riderApplicationCookie, riderProviderReviewer, registerPartnerSelfOnboarding, selfOnboardingEnabled } from "./partnerSelfOnboarding";
@@ -209,6 +210,21 @@ const submissionEvidenceJoin = sql`LEFT JOIN public.business_onboarding_evidence
   ON d.case_id=s.case_id AND d.requirement=s.requirement
   AND d.revision=COALESCE((s.sealed_data->>'evidenceRevision')::integer,s.revision)`;
 
+function requirePartnerDetails(key: string, details: unknown, hasProof: boolean) {
+  if (key !== "legal_identity" && key !== "tax_profile") return;
+  const result = intakeRules(key, true).safeParse(details);
+  const section = key === "legal_identity" ? "Owner & contact" : "Documents & compliance";
+  if (!result.success) throw new OnboardingError(400, section + " - " + result.error.issues[0].message);
+  if (needsGstProof(key, details) && !hasProof)
+    throw new OnboardingError(409, "Documents & compliance - attach the GST certificate and wait for scan clearance before verification.");
+}
+
+async function billingStatus(tx: Tx, record: Case) {
+  const { profiles } = await import("./partnerFinance");
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return (await profiles(tx, day, String(record.chef_id)))[0]?.view.status ?? "Missing";
+}
+
 async function saveApplicationStep(tx: Tx, record: Case, requirement: string, data: unknown, actor: string,
   expectedRevision?: number, evidence?: { mediaType: string; bytes: Buffer }, keepEvidenceId?: string) {
   const { rows } = await tx.execute(sql`SELECT COALESCE(max(revision),0)+1 AS next
@@ -227,6 +243,7 @@ async function saveApplicationStep(tx: Tx, record: Case, requirement: string, da
     if (!current) throw new OnboardingError(409, "The saved document changed or is not cleared. Reopen this section.");
     evidenceRevision = Number(current.revision);
   }
+  if (record.chef_id) requirePartnerDetails(requirement, data, Boolean(evidence || evidenceRevision));
   const details = JSON.stringify({ ...sealEvidence(Buffer.from(JSON.stringify(data)), "step:" + context), evidenceRevision });
   await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
     VALUES (${record.id},${requirement},${revision},${details}::jsonb,${actor})`);
@@ -330,9 +347,14 @@ export async function passport(tx: Tx, record: Case) {
 type Readiness = Awaited<ReturnType<typeof passport>>;
 type DecisionPermission = "review" | "approve";
 
-export async function onboardingActivationBlockers(tx: Tx, record: Case, readiness: Readiness) {
+export async function onboardingActivationBlockers(tx: Tx, record: Case, readiness: Readiness, knownBilling?: string) {
   if (readiness.localQa) return [];
   const activationBlockers: string[] = [];
+  if (record.chef_id && readiness.ready && ["approved","pending"].includes(record.approval_state)) {
+    const blocker = partnerBillingBlocker(record.approval_state, knownBilling ?? await billingStatus(tx, record));
+    if (blocker) activationBlockers.push(blocker);
+    if (record.approval_state === "pending") return activationBlockers;
+  }
   if (record.chef_id && readiness.steps.some(step => step.verifiedByOtp) && record.approval_state !== "active") {
     const location = readiness.steps.find(step => step.requirement === "confirmed_kitchen");
     const kitchen = location?.revision && await readSubmittedStep(tx, record.id, "confirmed_kitchen", Number(location.revision));
@@ -386,7 +408,7 @@ export async function onboardingDecisionContext(tx: Tx, record: Case, readiness:
   const independent = underReview && reviewComplete && !approved && !closed;
   const runtimeWritable = onboardingPilotEnabled() && (!qa || qaWritable);
   const readyToDecide = qa ? qa.missing.length === 0 && Boolean(readiness.agreement) : readiness.ready;
-  const checkerReady = independent && readyToDecide;
+  const checkerReady = independent && readyToDecide && (!record.chef_id || !activationBlockers.length);
   const activeReady = (qa ? approved : record.approval_state === "approved") && !closed && readyToDecide && (qa || activationBlockers.length === 0);
   const blockedByMaker = independent && (reviewerIds.includes(actor) || (qa && !qa.reviewerId));
   const canApprove = Boolean(runtimeWritable && approvalGrant && checkerReady && !blockedByMaker);
@@ -405,6 +427,7 @@ export async function onboardingDecisionContext(tx: Tx, record: Case, readiness:
       ? "You prepared this application. A different authorized Admin must approve it."
       : "You recorded this review. A different authorized Admin must approve it, including when the reviewer is a Super Admin.";
     else if (qa && !readyToDecide) blocker = readiness.agreement ? "The applicant must complete the remaining QA checklist and accept the current agreement." : "An effective agreement must be available before the applicant can finish QA.";
+    else if (independent && record.chef_id && activationBlockers.length) blocker = activationBlockers[0];
     else if (approved && !qa && activationBlockers.length) blocker = activationBlockers[0];
     else if (approved && !readyToDecide) blocker = "The application must meet the current readiness requirements before activation.";
     else if (!underReview && !submitted && !approved) blocker = "The applicant needs to submit the application or address the requested corrections.";
@@ -551,15 +574,13 @@ export function registerBusinessReadinessRoutes(app: Express) {
       const readiness = await passport(tx, record);
       let billingProfile:string|undefined;
       if(record.chef_id&&record.state!=="rejected"){
-        const {profiles}=await import("./partnerFinance");
-        const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-        billingProfile=(await profiles(tx,day,String(record.chef_id)))[0]?.view.status;
+        billingProfile = await billingStatus(tx, record);
       }
       const hasIntake = readiness.assisted;
       const intakeAccess = (await currentNamedAccess(tx, req.admin!.adminId, "onboarding.create")) ??
         (await tx.execute(sql`SELECT 1 FROM public.business_operations_permissions
           WHERE admin_id=${req.admin!.adminId} AND permission='invite'`)).rows.length > 0;
-      const activationBlockers = await onboardingActivationBlockers(tx, record, readiness);
+      const activationBlockers = await onboardingActivationBlockers(tx, record, readiness, billingProfile);
       const reviewNotes: Record<string, string> = {};
       const noteAccess = (await currentNamedAccess(tx, req.admin!.adminId, "onboarding.review")) ?? (await tx.execute(sql`SELECT 1 FROM public.business_operations_permissions
         WHERE admin_id=${req.admin!.adminId} AND permission IN ('review','approve') LIMIT 1`)).rows.length > 0;
@@ -992,6 +1013,13 @@ export function registerBusinessReadinessRoutes(app: Express) {
         ? !["submitted", "verified"].includes(step.status) : step.status === "missing")) {
         throw new OnboardingError(409, "Complete every required step.");
       }
+      if (record.chef_id && !localQa) {
+        for (const key of ["legal_identity","tax_profile"]) {
+          const entry = steps.find(step => step.requirement === key);
+          const data = entry?.revision && await readSubmittedStep(tx, record.id, key, Number(entry.revision));
+          requirePartnerDetails(key, data, Boolean(entry?.evidenceId));
+        }
+      }
       if (record.chef_id && steps.some(step => isSelfRegistrationReview(step.reviewer))) {
         const dishes = (await tx.execute(sql`SELECT id FROM public.products p WHERE p.chef_id=${record.chef_id}
           AND (to_jsonb(p)->>'partner_catalog_state'='published'
@@ -1189,6 +1217,10 @@ export function registerBusinessReadinessRoutes(app: Express) {
           "driving_licence","vehicle_registration","vehicle_insurance"].includes(input.requirement) && input.provenance !== "official_record") {
         throw new OnboardingError(400, "Review an authoritative official record for this requirement.");
       }
+      if (record.chef_id && input.outcome === "verified" && ["legal_identity","tax_profile"].includes(input.requirement)) {
+        const data = await readSubmittedStep(tx, id, input.requirement, input.revision);
+        requirePartnerDetails(input.requirement, data, step.evidenceState === "clean");
+      }
       if (input.requirement === "bank_beneficiary" && input.outcome === "verified") {
         const saved = await readSubmittedStep(tx, id, input.requirement, input.revision);
         const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -1249,6 +1281,10 @@ export function registerBusinessReadinessRoutes(app: Express) {
       }
       if (input.action === "suspend" && !["active", "approved"].includes(current.approval_state)) {
         throw new OnboardingError(409, "Only an active or approved application can be suspended.");
+      }
+      if (current.chef_id && input.action !== "suspend") {
+        const blocker = partnerBillingBlocker(current.approval_state, await billingStatus(tx, current));
+        if (blocker) throw new OnboardingError(409, blocker);
       }
       const state = { approve: "approved", activate: "active", suspend: "suspended" }[input.action];
       if (input.action === "activate" && current.chef_id) {

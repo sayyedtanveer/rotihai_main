@@ -82,3 +82,35 @@ export const protectedProof = new Set([
   "legal_identity", "verified_mobile", "bank_beneficiary", "fssai_standing", "permissions_review",
   "age_eligibility", "driving_licence", "vehicle_registration", "vehicle_insurance", "pollution_certificate_review",
 ]);
+
+// Historical evidence must remain readable. Only new Partner writes use these rules.
+const partnerIdentity = z.object({
+  legalName: text,
+  constitution: z.string({ required_error: "Enter the legal structure shown on your documents." }).trim().min(1).max(100),
+  authorizedName: z.string({ required_error: "Enter the owner's or authorized signatory's full name." }).trim().min(1).max(160),
+}).strict();
+
+const partnerTax = stepData.tax_profile.superRefine((data, ctx) => {
+  function issue(field: string, message: string) {
+    ctx.addIssue({ code: "custom", path: [field], message });
+  }
+  if (!/^(0[1-9]|[12][0-9]|3[0-8]|97)$/.test(data.stateCode ?? ""))
+    issue("stateCode", "Enter the two-digit business state or UT code, for example 27 for Maharashtra.");
+  if (!data.gstRegistered) return;
+  if (!data.registrationType) issue("registrationType", "Choose the registration type on the GST certificate.");
+  if (!data.registeredFrom) issue("registeredFrom", "Enter the effective date on the GST certificate.");
+  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(data.gstin ?? ""))
+    issue("gstin", "Enter the 15-character GSTIN shown on the certificate.");
+  if (data.pan && data.gstin && data.pan !== data.gstin.slice(2, 12))
+    issue("pan", "Check that PAN matches the GSTIN.");
+});
+
+export function intakeRules(key: string, partner: boolean): z.ZodTypeAny {
+  if (partner && key === "legal_identity") return partnerIdentity;
+  if (partner && key === "tax_profile") return partnerTax;
+  return stepData[key];
+}
+
+export function needsGstProof(key: string, values: unknown) {
+  return key === "tax_profile" && (values as {gstRegistered?: boolean} | null)?.gstRegistered === true;
+}
