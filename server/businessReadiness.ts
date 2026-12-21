@@ -203,8 +203,14 @@ async function requireIntakeOtp(tx: Tx, record: Case, invite: Awaited<ReturnType
   }
 }
 
+// A detail revision may reference an earlier scanned file. Keep its original
+// encryption context, retention record and scan state instead of copying bytes.
+const submissionEvidenceJoin = sql`LEFT JOIN public.business_onboarding_evidence d
+  ON d.case_id=s.case_id AND d.requirement=s.requirement
+  AND d.revision=COALESCE((s.sealed_data->>'evidenceRevision')::integer,s.revision)`;
+
 async function saveApplicationStep(tx: Tx, record: Case, requirement: string, data: unknown, actor: string,
-  expectedRevision?: number, evidence?: { mediaType: string; bytes: Buffer }) {
+  expectedRevision?: number, evidence?: { mediaType: string; bytes: Buffer }, keepEvidenceId?: string) {
   const { rows } = await tx.execute(sql`SELECT COALESCE(max(revision),0)+1 AS next
     FROM public.business_onboarding_submissions WHERE case_id=${record.id} AND requirement=${requirement}`);
   const revision = Number(rows[0].next);
@@ -212,7 +218,16 @@ async function saveApplicationStep(tx: Tx, record: Case, requirement: string, da
     throw new OnboardingError(409, "This step changed in another session. Reopen it to review the saved details.");
   }
   const context = [record.id, requirement, revision].join(":");
-  const details = JSON.stringify(sealEvidence(Buffer.from(JSON.stringify(data)), "step:" + context));
+  let evidenceRevision: number | undefined;
+  if (keepEvidenceId) {
+    const current = (await tx.execute(sql`SELECT d.revision FROM public.business_onboarding_submissions s
+      ${submissionEvidenceJoin}
+      WHERE s.case_id=${record.id} AND s.requirement=${requirement} AND s.revision=${expectedRevision}
+        AND d.id=${keepEvidenceId} AND d.state='clean' AND d.sealed_data IS NOT NULL FOR SHARE OF s`)).rows[0];
+    if (!current) throw new OnboardingError(409, "The saved document changed or is not cleared. Reopen this section.");
+    evidenceRevision = Number(current.revision);
+  }
+  const details = JSON.stringify({ ...sealEvidence(Buffer.from(JSON.stringify(data)), "step:" + context), evidenceRevision });
   await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
     VALUES (${record.id},${requirement},${revision},${details}::jsonb,${actor})`);
   if(evidence && r2Enabled()){
@@ -257,8 +272,8 @@ async function decisionFingerprint(tx: Tx, record: Case, readiness: Readiness) {
   const { rows } = await tx.execute(sql`SELECT DISTINCT ON (s.requirement)
     s.requirement, s.revision, d.id, d.content_digest, d.state, r.outcome, r.reviewer_id, r.reference_digest
     FROM public.business_onboarding_submissions s
-    LEFT JOIN public.business_onboarding_evidence d USING(case_id,requirement,revision)
-    LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
+    ${submissionEvidenceJoin}
+    LEFT JOIN public.business_onboarding_reviews r ON r.case_id=s.case_id AND r.requirement=s.requirement AND r.revision=s.revision
     WHERE s.case_id=${record.id} ORDER BY s.requirement, s.revision DESC`);
   return digest(JSON.stringify(["onboarding-v1",record.id,record.revision,record.approval_state,
     readiness.agreement?.content_digest,readiness.acceptedAt,rows]));
@@ -270,7 +285,7 @@ export async function passport(tx: Tx, record: Case) {
       d.id AS evidence_id,d.state AS evidence_state,d.media_type AS evidence_media
     FROM public.business_onboarding_submissions s
     LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
-    LEFT JOIN public.business_onboarding_evidence d USING(case_id,requirement,revision)
+    ${submissionEvidenceJoin}
     LEFT JOIN public.admin_users a ON a.id=r.reviewer_id
     WHERE s.case_id=${record.id} ORDER BY s.requirement,s.revision DESC`)).rows;
   const identityRevision = stepRecords.find(step => step.requirement === "legal_identity")?.revision ?? null;
@@ -645,9 +660,10 @@ export function registerBusinessReadinessRoutes(app: Express) {
     if (!Object.hasOwn(stepData, requirement)) throw new OnboardingError(404, "Application step not found.");
     const input = parse(z.object({
       authorized: z.literal(true), data: stepData[requirement], expectedRevision: z.number().int().nonnegative(),
-      evidence: evidenceInput.optional(),
+      evidence: evidenceInput.optional(), keepEvidenceId: uuid.optional(),
     }).strict(), req.body);
-    const evidence = stepUpload(requirement, input.evidence);
+    if (input.keepEvidenceId && input.evidence) throw new OnboardingError(400, "Choose either the saved document or its replacement.");
+    const evidence = input.keepEvidenceId ? undefined : stepUpload(requirement, input.evidence);
     const actor = req.admin!.adminId;
     const revision = await db.transaction(async tx => {
       await permit(tx, actor, "invite", "onboarding.create");
@@ -662,7 +678,8 @@ export function registerBusinessReadinessRoutes(app: Express) {
         if (accepted.rows.length) throw new OnboardingError(409, "The applicant has already accepted terms. Ask them to make this correction in their application.");
       }
       if (record.rider_id) await validateRiderStep(tx, requirement, input.data);
-      const number = await saveApplicationStep(tx, record, requirement, input.data, actor, input.expectedRevision, evidence);
+      if (input.keepEvidenceId) await permit(tx, actor, "read_evidence");
+      const number = await saveApplicationStep(tx, record, requirement, input.data, actor, input.expectedRevision, evidence, input.keepEvidenceId);
       await logEvent(tx, id, assistedSavedAction, actor, requirement + ":" + number);
       return number;
     });
@@ -1151,7 +1168,7 @@ export function registerBusinessReadinessRoutes(app: Express) {
         await permit(tx, actor, "read_evidence");
         const source = (await tx.execute(sql`SELECT s.sealed_data, d.content_digest, d.state
           FROM public.business_onboarding_submissions s
-          LEFT JOIN public.business_onboarding_evidence d USING(case_id,requirement,revision)
+          ${submissionEvidenceJoin}
           WHERE s.case_id=${id} AND s.requirement=${input.requirement} AND s.revision=${input.revision}`)).rows[0];
         if (!source || (step.evidenceId ? source.state !== "clean" || input.referenceDigest !== source.content_digest
           : input.referenceDigest !== digest(JSON.stringify(source.sealed_data))))
