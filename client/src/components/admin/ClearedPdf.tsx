@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 
 // Render a single cleared page at a time. No form actions, script execution or external viewer.
-export default function ClearedPdf({url}:{url:string}){
+export default function ClearedPdf({url,onReady}:{url:string;onReady?:(url:string)=>void}){
   const canvas=useRef<HTMLCanvasElement>(null);
   const [page,setPage]=useState(1);
   const [pages,setPages]=useState(0);
@@ -27,11 +27,11 @@ export default function ClearedPdf({url}:{url:string}){
       surface.width=Math.ceil(viewport.width);
       surface.height=Math.ceil(viewport.height);
       await item.render({canvas:surface,viewport}).promise;
-      if(!closed)setStatus("");
+      if(!closed){setStatus("");onReady?.(url);}
     }
     void draw().catch(()=>{if(!closed)setStatus("Preview unavailable. Download the cleared PDF to view it.");});
     return ()=>{closed=true;release();};
-  },[url,page]);
+  },[url,page,onReady]);
   return <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-3">
       <a className="underline" href={url} download="cleared-document.pdf">Download cleared PDF</a>

@@ -98,7 +98,8 @@ const permissionLabels: Record<string, string> = {
 const statusLabels = { completed: "Complete", current: "Current", upcoming: "Upcoming" };
 const icons = { completed: Check, current: Clock3, upcoming: Circle };
 
-function DecisionDialog({ action, revision, close, submit }: {
+function DecisionDialog({ action, revision, close, submit, fingerprint }: {
+  fingerprint?:string;
   action: Action; revision?: number; close: () => void; submit: (command: Command) => Promise<unknown>;
 }) {
   const referenceId = useId();
@@ -111,9 +112,10 @@ function DecisionDialog({ action, revision, close, submit }: {
   const attempt = useRef<{ request: string; id: string } | undefined>(undefined);
   const qaAction = action.startsWith("local_qa_");
   const isOutcome = action === "request_correction" || action === "reject";
-  const referenceDigest = !qaAction && !isOutcome;
+  const [snapshot] = useState(action==="approve" || action==="activate" ? fingerprint : undefined);
+  const referenceDigest = !qaAction && !isOutcome && !snapshot;
   const trimmed = reference.trim();
-  const blocker = isOutcome && (!reason || !revision) ? "Select a reason to record this decision."
+  const blocker = snapshot && snapshot!==fingerprint ? "The application changed. Reopen this decision." : isOutcome && (!reason || !revision) ? "Select a reason to record this decision."
     : qaAction && trimmed && trimmed.length < 3 ? "Enter at least three characters, or leave the reference blank."
     : referenceDigest && !/^[0-9a-f]{64}$/.test(trimmed) ? "Choose the record you reviewed or enter its 64-character SHA-256 fingerprint."
     : "";
@@ -132,7 +134,7 @@ function DecisionDialog({ action, revision, close, submit }: {
         await submit({ suffix: action === "local_qa_review" ? "/local-qa/review" : "/local-qa/activation",
           body: { action, ...(trimmed ? { reference: trimmed } : {}) } });
       } else {
-        await submit({ suffix: "/activation", body: { action, referenceDigest: trimmed } });
+        await submit({ suffix: "/activation", body: { action, referenceDigest: snapshot ?? trimmed, ...(snapshot ? {automatic:true} : {}) } });
       }
       close();
     } catch (cause) {
@@ -165,6 +167,7 @@ function DecisionDialog({ action, revision, close, submit }: {
             onChange={event => setReference(event.target.value)} aria-describedby={referenceId + "-help"} />
           <p className="text-sm text-muted-foreground" id={referenceId + "-help"}>Leave this blank to generate a reference when you confirm. Enter an existing reference if you have one.</p>
         </div>}
+        {snapshot && <p className="rounded-lg bg-teal-50 p-3 text-sm text-teal-900">The current documents, reviews and accepted agreement will be linked to this decision automatically.</p>}
         {referenceDigest && <>
           <label className="grid gap-2 text-sm font-medium">Reviewed reference file
             <input type="file" className="w-full min-w-0 text-sm" disabled={pending || hashing} onChange={async event => {
@@ -202,7 +205,8 @@ function DecisionDialog({ action, revision, close, submit }: {
   </Dialog>;
 }
 
-export function OnboardingApprovalJourney({ journey, state, approvalState, revision, qa, canSuspend, canManageAccess, pending, submit }: {
+export function OnboardingApprovalJourney({ fingerprint, journey, state, approvalState, revision, qa, canSuspend, canManageAccess, pending, submit }: {
+  fingerprint?: string;
   journey?: ApprovalJourneyData;
   state: string;
   approvalState: string;
@@ -314,6 +318,6 @@ export function OnboardingApprovalJourney({ journey, state, approvalState, revis
         </div>
       </div>
     </div>
-    {action && <DecisionDialog action={action} revision={revision} close={closeDecision} submit={submit} />}
+    {action && <DecisionDialog fingerprint={fingerprint} action={action} revision={revision} close={closeDecision} submit={submit} />}
   </section>;
 }
