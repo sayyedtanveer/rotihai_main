@@ -1,0 +1,148 @@
+import {useState,useRef,useEffect} from "react";
+import {useQuery} from "@tanstack/react-query";
+import api from "@/lib/apiClient";
+import { Button } from "@/components/ui/button";
+import {fields,payload,validate,split,type Values} from "@/lib/financeTemplates";
+
+const base="/api/admin/business-finance";
+export const operations:Record<string,[string,string,string]>={
+ tax:["Prepare GST rule","/tax-rules","Submit a dated classification for independent review. Approval can change new checkout totals."],
+ approveTax:["Approve GST rule","/tax-rules/:id/approve","Check the notification, dates, rate and complete kitchen coverage. Approval publishes this version for its effective period."],
+ review:["Start review or reject","/tax-rules/:id/review","Record progress or close the version with a reason. Rejected versions cannot be approved."],
+ cancel:["Withdraw submission","/tax-rules/:id/cancel","Only the author can withdraw an unapproved version. Create a new version to correct it."],
+ customer:["Prepare customer invoice","/invoices","Use a delivered order with a confirmed receipt. The server checks the saved bill before creating a draft."],
+ commission:["Prepare commission invoice","/invoices/commercial-adjustment","Record a contract charge separately from the customer bill. Another operator must issue it."],
+ debit:["Prepare debit note","/invoices/commercial-adjustment","Link an additional charge to the issued document. A second operator must issue the note."],
+ credit:["Prepare credit note","/invoices/:id/credit-note","Use a confirmed refund. Credit follows the original invoice tax lines."],
+ issue:["Issue document","/invoices/:id/issue","Check the prepared document and approved series. Issuing assigns a permanent number and makes the PDF available."],
+ partner:["Freeze Partner statement","/settlements","Check the period and liabilities. Freezing captures the balance for independent approval."],
+ rider:["Freeze Rider statement","/settlements","Check delivery earnings and adjustments. A second operator reviews the balance."],
+ statement:["Review or reconcile statement","/settlements/:id/actions","Review the frozen source amounts. Reconcile only after payment is recorded against all sources."],
+ replace:["Replace a frozen statement","/settlements/:id/supersede","Use corrected source balances. The original is preserved for audit."],
+ runs:["Create payout run","/payout-runs","Group approved statements for a separate reviewer. This does not move money."],
+ approveRun:["Approve payout run","/payout-runs/:id/approve","Check the members and outstanding balance. Payment still requires reconciliation."]
+};
+export const actions:Record<string,string[]>={tax:["tax","review","approveTax","cancel"],customer:["customer","issue"],commission:["commission","issue"],notes:["credit","debit","issue"],partner:["partner","statement","replace"],rider:["rider","statement","replace"],runs:["runs","approveRun","statement"]};
+const input="w-full min-h-11 rounded-lg border bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary";
+const message=(e:any)=>e?.response?.data?.message||e?.message||"Unable to save. Check your connection and retry.";
+type Entry={name:string;id:string;chefId?:string};
+export function FinanceForm({action,seed,disabled,execute,approve,onSave}:{action:string;seed?:Values;disabled:boolean;execute:boolean;approve:boolean;onSave:()=>void}){
+ const [title,route,hint]=operations[action];
+ const draftable=["tax","commission","customer","partner","rider","runs","credit","debit"].includes(action);
+ const [v,set]=useState<Values>(seed||{}),[problem,warn]=useState(""),[notice,inform]=useState(""),[errors,show]=useState<Values>({});
+ const [preview,review]=useState(false),[busy,lock]=useState(false),[done,finish]=useState(false),[revision,rev]=useState(0);
+ const [saved,remember]=useState<Values>(),[ready,enable]=useState(false);
+ const form=useRef<HTMLFormElement>(null);
+ const draftUrl=base+"/drafts/"+action;
+ useEffect(()=>{
+  let alive=true;
+  if(seed)form.current?.scrollIntoView({block:"start"});
+  if(draftable&&!disabled)api.get(draftUrl).then(({data})=>{
+   if(!alive)return;
+   rev(data.revision);enable(true);
+   if(data.values&&Object.keys(data.values).length){remember(data.values);if(!seed)set(old=>Object.keys(old).length?old:data.values);}
+  }).catch(()=>{if(alive)inform("Draft storage unavailable. You can still preview your entries.")});
+  return ()=>{alive=false};
+ },[action,disabled]);
+ const groups=fields(action,v,execute,approve);
+ const isOriginal=["credit","debit"].includes(action);
+ const originals=useQuery({queryKey:[base,"invoices?kind=customer"],queryFn:async()=>(await api.get<{rows:{id:string;invoice_number:string;order_id:string}[]}>(base+"/invoices?kind=customer")).data.rows,enabled:isOriginal});
+ const approved=useQuery({queryKey:[base,"settlements?view=runs"],queryFn:async()=>(await api.get<{rows:{id:string;kind:string;payee_id:string;state:string;total_paise:number}[]}>(base+"/settlements?view=runs")).data.rows,enabled:action==="runs"});
+
+ const list=groups.flatMap(g=>g[1]);
+ const kitchens=useQuery({queryKey:["gst-preview-kitchens"],queryFn:async()=>(await api.get<Entry[]>("/api/chefs")).data,enabled:v.scope==="checkout"});
+ const menu=useQuery({queryKey:["gst-preview-menu"],queryFn:async()=>(await api.get<Entry[]>("/api/products")).data,enabled:!!v.chefId});
+ const products=(menu.data||[]).filter(x=>x.chefId===v.chefId);
+ function change(key:string,value:string){
+  const next={...v,[key]:value};
+  if(key==="template"&&value==="adjustment")delete next.scope;
+  if(key==="template"||key==="category"){delete next.scope;delete next.chefId;delete next.productIds;delete next.pincodes;delete next.reportingCategory;}
+  if(key==="template")delete next.category;
+  if(key==="scope"||key==="chefId")delete next.productIds;
+  if(key==="scope")delete next.chefId;
+  set(next);warn("");inform("");show({...errors,[key]:""});
+ }
+ async function file(pdf?:File){
+  const clean={...v};delete clean.attachment;delete clean.evidenceDigest;delete clean.filename;delete clean.reattach;
+  set(clean);warn("");
+  if(!pdf)return;
+  lock(true);
+  try{
+   if(pdf.size>2097152||pdf.type!=="application/pdf")throw Error("Choose a PDF up to 2 MB. Export a smaller copy only if signatures remain intact.");
+   const bytes=new Uint8Array(await pdf.arrayBuffer());
+   if(new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error("This file is not a readable PDF.");
+   let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+   const hash=await crypto.subtle.digest("SHA-256",bytes);
+   set({...clean,filename:pdf.name,attachment:btoa(raw),evidenceDigest:Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("")});
+  }catch(e){warn(message(e))}finally{lock(false)}
+ }
+ async function saveDraft(values:Values){
+  const copy={...values};if(copy.attachment){delete copy.attachment;delete copy.filename;delete copy.evidenceDigest;copy.reattach="yes";}
+  const {data}=await api.post(draftUrl,{values:copy,revision});
+  rev(data.revision);remember(Object.keys(copy).length?copy:undefined);
+ }
+ function edit(next:Values){set(next);finish(false);review(false);show({});warn("");inform("")}
+ async function run(save=false){
+  if(disabled||busy||done)return;
+  warn("");inform("");
+  try{
+   if(save){lock(true);await saveDraft(v);inform("Draft saved. Return to this form to continue.");return}
+   const clean=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,x.trim()]));
+   const issues=validate(groups,clean);
+   if(v.reattach&&!v.attachment)issues.attachment="Reattach the PDF saved separately from this draft.";
+   if(v.scope==="checkout"&&!kitchens.data?.some(k=>k.id===v.chefId))issues.chefId="Choose an available kitchen.";
+   if(list.some(x=>x.key==="productIds")&&split(v.productIds).some(id=>!products.some(p=>p.id===id)))issues.productIds="Select items from this kitchen.";
+   show(issues);
+   if(Object.keys(issues).length){warn("Check the highlighted fields before continuing.");form.current?.querySelector<HTMLElement>('[name="'+Object.keys(issues)[0]+'"]')?.focus();return}
+   set(clean);
+   if(!preview){review(true);form.current?.scrollIntoView();return}
+   lock(true);
+   const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,clean));
+   finish(true);onSave();
+   inform("Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"An independent Finance reviewer can now open this version.":"Check the updated records below."));
+   if(saved&&ready&&!seed)try{await saveDraft({})}catch{warn("Recorded successfully. An older draft still exists. Do not submit it again.")}
+  }catch(e){warn(message(e))}finally{lock(false)}
+ }
+ return <details open={!!seed||!!saved||undefined} className="group rounded-xl border bg-card shadow-sm">
+  <summary className="cursor-pointer p-4 text-sm font-semibold marker:text-primary">{title}</summary>
+  <form ref={form} className="scroll-mt-24 space-y-4 border-t p-4 sm:p-6" noValidate onSubmit={event=>{event.preventDefault();void run()}}>
+   <p className="text-sm text-muted-foreground">{hint}</p>
+   <div className="flex flex-wrap gap-2 text-xs font-semibold">{["1 · Details","2 · Preview","3 · Recorded"].map((s,i)=><span key={s} className={"rounded-full px-3 py-2 "+(i===(done?2:preview?1:0)?"bg-primary text-primary-foreground":"bg-muted")}>{s}</span>)}</div>
+   {saved&&!done&&!preview&&<div className="rounded-lg bg-muted p-3 text-sm">Saved draft · revision {revision} <Button type="button" variant="ghost" disabled={busy} onClick={()=>edit(saved)}>Resume saved details</Button></div>}
+   {!preview&&isOriginal&&<label className="block text-sm font-medium">Find an issued invoice
+    <select className={input} disabled={busy||disabled} value={action==="credit"?v.id||"":v.originalId||""} onChange={e=>{
+     const invoice=originals.data?.find(x=>x.id===e.target.value);
+     edit(action==="credit"?{id:e.target.value}:{...v,orderId:invoice?.order_id||"",originalId:e.target.value});
+    }}><option value="">Select by number or enter the ID below</option>{originals.data?.filter(x=>x.invoice_number).map(x=><option key={x.id} value={x.id}>{x.invoice_number} · {x.order_id}</option>)}</select></label>}
+   {!preview&&action==="runs"&&approved.data?.some(x=>x.state==="approved")&&<fieldset className="rounded-lg border p-3 text-sm" disabled={busy||disabled}><legend>Choose approved statements</legend>
+    {approved.data.filter(x=>x.state==="approved").map(x=><label key={x.id} className="flex gap-2 py-2"><input type="checkbox" checked={split(v.statementIds).includes(x.id)} onChange={e=>change("statementIds",(e.target.checked?[...split(v.statementIds),x.id]:split(v.statementIds).filter(id=>id!==x.id)).join("\n"))}/>{x.kind} · {x.payee_id} · ₹{(x.total_paise/100).toFixed(2)}</label>)}</fieldset>}
+   {v.template==="adjustment"&&<p className="text-sm">Use this for an approved debit classification. For refunds, open Credit/Debit Notes and select the original customer invoice.</p>}
+   {v.template==="packaging"&&<p className="text-sm">Select an existing packaged item or platform service. This form cannot introduce a new checkout fee.</p>}
+   {groups.map(([name,items],index)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
+    <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend><div className="grid gap-4 md:grid-cols-2">
+    {items.map(({key,label,options,optional,type,help})=>{
+     const choices=key==="chefId"?Object.fromEntries((kitchens.data||[]).map(x=>[x.id,x.name])):options;
+     const value=v[key]||"";
+     const id=action+"-"+key;
+     const props={id,name:key,"aria-label":label,"aria-invalid":!!errors[key],"aria-describedby":id+"-help",required:!optional,className:input,value,onChange:(e:{target:{value:string}})=>change(key,e.target.value)};
+     const display=type==="file"?v.filename:type==="products"?products.filter(x=>split(value).includes(x.id)).map(x=>x.name).join(", "):choices?.[value]||value;
+     if(preview)return <div key={key} className="min-w-0 text-sm"><div className="text-muted-foreground">{label}</div><strong className="whitespace-pre-wrap break-words">{display||"—"}</strong></div>;
+     return <div key={key} className={"space-y-1.5 text-sm "+(type==="products"?"md:col-span-2":"")}>
+      <label htmlFor={id} className="font-medium">{label} <span className="text-xs text-muted-foreground">{optional?"Optional":"Required"}</span></label>
+      {type==="products"?<div className="max-h-52 overflow-auto rounded-lg border p-2">{products.length?products.map(p=><label key={p.id} className="flex gap-2 p-2"><input name={key} type="checkbox" checked={split(value).includes(p.id)} onChange={e=>change(key,(e.target.checked?[...split(value),p.id]:split(value).filter(x=>x!==p.id)).join(","))}/>{p.name}</label>):v.chefId?"No menu items loaded. Check the kitchen and retry.":"Choose a kitchen first."}</div>
+      :type==="file"?<><input id={id} name={key} type="file" accept="application/pdf" className={input} onChange={e=>void file(e.target.files?.[0])}/>{v.filename&&<p>{v.filename} · Ready for screening <button type="button" className="underline" onClick={()=>void file()}>Remove PDF</button></p>}</>
+      :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} value={k}>{x}</option>)}</select>
+      :type==="lines"?<textarea {...props} rows={3}/>:<input {...props} type={type||"text"}/>}
+      <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
+      {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}
+     </div>
+    })}</div></fieldset>)}
+   {problem&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{problem}</p>}
+   {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+   <div className="flex flex-wrap gap-2">{done?<Button type="button" onClick={()=>edit({})}>Start another</Button>:<>
+    {preview?<Button type="button" variant="outline" disabled={busy} onClick={()=>review(false)}>Edit details</Button>:draftable&&<Button type="button" variant="outline" disabled={!ready||disabled||busy} onClick={()=>void run(true)}>Save draft</Button>}
+    <Button type="submit" disabled={disabled||busy}>{busy?"Processing…":preview?title:"Preview"}</Button>
+   </>}</div>
+  </form>
+ </details>
+}

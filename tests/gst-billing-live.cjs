@@ -90,6 +90,61 @@ async function main(){
     await recordEvidence(evidence);
     console.log("PASS approved-rule selection, missing-rule denial, mixed inclusive/exclusive GST, Admin preview and Finance maker-checker");
     browser=await chromium.launch({channel:"chrome",headless:true});
+    const financePage=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:"block"});
+    await financePage.route("**/*",r=>r.request().url().startsWith(origin+"/")?r.continue():r.abort());
+    await financePage.addInitScript(token=>{localStorage.setItem("adminToken",token);localStorage.setItem("adminUser",JSON.stringify({id:"ops-super",role:"super_admin",username:"ops-super"}))},maker);
+    await financePage.goto(origin+"/admin/business-finance?view=tax");
+    const panel=financePage.locator("details").filter({has:financePage.locator("summary").filter({hasText:"Prepare GST rule"})});
+    await panel.locator("summary").click({timeout:15000});
+    const btn=name=>panel.getByRole("button",{name,exact:true});
+    const field=key=>panel.locator('[name="'+key+'"]');
+    await btn("Preview").click();
+    await panel.getByText("Check the highlighted fields before continuing.").waitFor();
+    for(const template of ["food","packaging","delivery","adjustment","other","commission"]){
+      await field("template").selectOption(template);
+      await field("classificationCode").waitFor();
+    }
+    await field("supplyKey").fill("Training draft");
+    await btn("Save draft").click();
+    await panel.getByText(/Draft saved/).waitFor();
+    await call("POST",finance+"/drafts/tax",409,{revision:0,values:{supplyKey:"stale"}},maker);
+    await call("GET",finance+"/drafts/tax",403,undefined,viewer);
+    await financePage.reload();
+    await panel.getByText(/Saved draft · revision/).waitFor();
+    assert.equal(await field("supplyKey").inputValue(),"Training draft");
+    const vals={supplyKey:"Training commission",version:"1",from:day,category:"commission",classificationCode:"9963",supplierId:"fixture",issuerId:"fixture",liablePartyId:"fixture",name:"Training issuer",gstin:fixtureIssuer,address:"Training address",placeOfSupply:"27",jurisdiction:"cgst_sgst",treatment:"taxable",rate:"5",inclusive:"no",section95:"no",itcRestricted:"yes",irnRequired:"no",discountTreatment:"reduce_taxable_value",reference:"Fixture only",sourceUrl:food.facts.checkout.sourceUrl,sourceDate:day,legalBasis:"Test decision only"};
+    for(const [key,value] of Object.entries(vals)){
+      if(await field(key).evaluate(x=>x.tagName)==="SELECT")await field(key).selectOption(value);
+      else await field(key).fill(value);
+    }
+    await btn("Preview").click();
+    await btn("Edit details").click();
+    assert.equal(await field("rate").inputValue(),"5");
+    await field("legalBasis").fill("Updated training decision");
+    await btn("Preview").click();
+    await btn("Prepare GST rule").click();
+    await panel.getByText(/Recorded · Prepare GST rule/).waitFor();
+    const training=(await call("GET",finance+"/tax-rules",200,undefined,maker)).rows.find(r=>r.supply_key==="Training commission");
+    assert.equal(training.facts.legalBasis,"Updated training decision");
+    const reviewPath=finance+"/tax-rules/"+training.id;
+    const decision={decision:"reviewing",reason:"Testing review"};
+    await call("POST",reviewPath+"/review",403,decision,maker);
+    await call("POST",reviewPath+"/review",200,decision,checker);
+    await call("POST",reviewPath+"/review",200,{decision:"rejected",reason:"Unverified source"},checker);
+    await call("POST",reviewPath+"/approve",409,{reference:"Should fail"},checker);
+    const second={...food,supplyKey:"new-fixture",version:2};
+    await call("POST",finance+"/tax-rules",400,{...second,attachment:"invalid"},maker);
+    const fresh=await call("POST",finance+"/tax-rules",201,second,maker);
+    await call("POST",finance+"/tax-rules/"+fresh.id+"/cancel",200,{decision:"cancelled",reason:"Superseded proposal"},maker);
+    await call("POST",finance+"/tax-rules/"+fresh.id+"/approve",409,{reference:"Denied"},checker);
+    await call("POST",finance+"/tax-rules",400,{...food,until:day},maker);
+    for(const section of ["gst-overview","bill-preview","official-updates","customer","commission","notes","invoice-errors","gst-errors","partner","rider","runs","reconciliation","history"]){
+      await financePage.goto(origin+"/admin/business-finance?view="+section);
+      await financePage.getByRole("navigation",{name:"Finance",exact:true}).waitFor();
+      assert.equal(await financePage.getByText("Reviewed request",{exact:true}).count(),0);
+    }
+    await financePage.close();
+    console.log("PASS Finance template selection, mandatory validation, private draft resume, conflict, preview, edit, maker separation and terminal rejection");
     const context=await browser.newContext({viewport:{width:390,height:900},serviceWorkers:"block"});
     await context.route("**/*", route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
     await context.addInitScript(token=>localStorage.setItem("userToken",token),customer);

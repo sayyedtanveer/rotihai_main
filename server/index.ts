@@ -83,6 +83,7 @@ app.use('/api/business-operations/application/agreement', express.json({ limit: 
 app.use('/api/business-operations/application/steps', express.json({ limit: '7mb' }));
 app.use('/api/admin/business-operations/onboarding/:id/assisted/steps', express.json({ limit: '7mb' }));
 app.use('/api/business-operations/application/menu', express.json({ limit: '3mb' }));
+app.use(['/api/admin/business-finance/tax-rules','/api/admin/business-finance/invoices/commercial-adjustment'],express.json({limit:'3mb'}));
 app.use(express.json({
   verify: (req: Request, _res: Response, buf: Buffer) => {
     req.rawBody = buf;

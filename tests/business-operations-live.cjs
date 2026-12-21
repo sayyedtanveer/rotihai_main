@@ -3,7 +3,7 @@ const { randomUUID } = require("node:crypto");
 const { Client } = require("pg");
 const { mkdir }=require("node:fs/promises");
 const path=require("node:path");
-const { chromium } = require("../../rotihai-user/node_modules/@playwright/test");
+const { chromium } = require(process.env.ROTIHAI_OPS_PLAYWRIGHT_MODULE||"../../rotihai-user/node_modules/@playwright/test");
 
 const operations = "/api/admin/business-operations";
 const finance = "/api/admin/business-finance";
@@ -306,6 +306,7 @@ async function submitFinanceForm(client, view, action, fields){
   await summary.click();
   const form=client.page.locator("details").filter({has:summary});
   for(const [label,value] of Object.entries(fields)) await form.getByLabel(label,{exact:true}).fill(value);
+  await form.getByRole("button",{name:"Preview",exact:true}).click();
   await form.getByRole("button",{name:action,exact:true}).click();
   await form.getByRole("status").filter({hasText:"Recorded"}).waitFor();
 }
@@ -316,7 +317,7 @@ async function financeWorkflows(maker, checker){
   const settlements=finance+"/settlements";
   const runs=finance+"/payout-runs";
   const party={name:"Fixture Kitchen",address:"Fixture Address",gstin:"27ABCDE1234F1Z5",fssai:"11111111111111"};
-  const facts={category:"restaurant_service",legalBasis:"Synthetic rule",classificationCode:"996331",supplierId:"fixture-chef",
+  const facts={documentation:{template:"other",revision:1,sourceUrl:"https://egazette.gov.in/WriteReadData/2026/277456.pdf",sourceDate:"2026-01-01",reference:"Synthetic only",placeOfSupply:"27",jurisdiction:"cgst_sgst",treatment:"taxable"},category:"restaurant_service",legalBasis:"Synthetic rule",classificationCode:"996331",supplierId:"fixture-chef",
     issuerId:"fixture-issuer",liablePartyId:"fixture-issuer",issuer:party,rateBps:500,inclusive:true,section95:true,itcRestricted:true,
     irnRequired:false,discountTreatment:"reduce_taxable_value"};
   const rule=await request(maker,"POST",tax,201,{supplyKey:"fixture-food",version:1,from:"2026-01-01",facts});
@@ -330,7 +331,7 @@ async function financeWorkflows(maker, checker){
   const invoice=prepared[0];
   assert.equal(prepared[1].id,invoice.id);
   await request(maker,"POST",invoices+"/"+invoice.id+"/issue",403,{series:"TEST"});
-  await submitFinanceForm(checker,"customer","Issue document",{"Record ID":invoice.id,"Approved series":"TEST"});
+  await submitFinanceForm(checker,"customer","Issue document",{"Invoice or note ID":invoice.id,"Approved series":"TEST"});
   const series=await request(checker,"POST",invoices+"/"+invoice.id+"/issue",200,{series:"TEST"});
   assert.equal(series.replayed,true);
   assert.match(series.number,/^TEST\/\d{2}\/000001$/);
@@ -366,7 +367,7 @@ async function financeWorkflows(maker, checker){
   assert.deepEqual(customerDocuments.rows.map(row=>row.kind).sort(),["credit","customer","debit"]);
   await request(maker,"GET",docs+"/"+commission.id+"/pdf",404,undefined,guest);
   console.log("PASS PostgreSQL and HTTP: commission and debit issuance, same-series concurrency, and customer recipient scoping");
-  const deliveryFacts={...facts,category:"delivery_service",classificationCode:"996813",issuerId:"fixture-carrier",
+  const deliveryFacts={...facts,documentation:{...facts.documentation,jurisdiction:"igst"},category:"delivery_service",classificationCode:"996813",issuerId:"fixture-carrier",
     supplierId:"fixture-carrier",liablePartyId:"fixture-carrier",section95:false,issuer:{...party,gstin:"29ABCDE1234F1Z6"}};
   const delivery=await request(maker,"POST",tax,201,{supplyKey:"fixture-delivery",version:1,from:"2026-01-01",facts:deliveryFacts});
   await request(checker,"POST",tax+"/"+delivery.id+"/approve",200,{reference:"Synthetic delivery approval"});
@@ -382,7 +383,7 @@ async function financeWorkflows(maker, checker){
   await request(checker,"POST",settlements+"/"+statement.id+"/actions",200,approve);
   const run=await request(maker,"POST",runs,201,{reference:"fixture-run",statementIds:[statement.id]});
   await request(maker,"POST",runs+"/"+run.id+"/approve",403,{reference:"Fixture run approval"});
-  await submitFinanceForm(checker,"runs","Approve payout run",{"Record ID":run.id,"Decision reference":"Fixture run approval"});
+  await submitFinanceForm(checker,"runs","Approve payout run",{"Payout run ID":run.id,"Decision reference":"Fixture run approval"});
   const reconciled={action:"reconcile_paid",expectedRevision:2,reference:"Fixture payment reconciliation"};
   await request(checker,"POST",settlements+"/"+statement.id+"/actions",409,reconciled);
   const payout="/api/admin/payouts/reconciliation";
@@ -515,7 +516,7 @@ async function check() {
     await hotelDelivery(maker,checker,hotelId);
     await financeWorkflows(maker,checker);
     await checker.page.goto(origin+"/admin/business-finance?view=history");
-    await checker.page.getByRole("cell",{name:"paid",exact:true}).first().waitFor();
+    await checker.page.locator("article").getByText("paid",{exact:true}).first().waitFor();
     assert.ok(await checker.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"Finance table must scroll inside its panel");
     await capture(checker.page,"admin-payment-history-1280");
     console.log("PASS Chromium and real HTTP: seven Operations and eleven Finance views, inactive draft creation and resume, duplicate request, independent synthetic review, and offline-to-available Rider");

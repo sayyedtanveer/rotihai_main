@@ -745,6 +745,7 @@ async function main() {
       const facts = {
         category: kind === "food" ? "restaurant_service" : kind==="platform"?"platform_service":"delivery_service",
         legalBasis: "P4 synthetic only",
+        documentation:{template:"other",revision:1,sourceUrl:"https://egazette.gov.in/WriteReadData/2026/277456.pdf",sourceDate:day,reference:"Synthetic only",placeOfSupply:"27",jurisdiction:"cgst_sgst",treatment:"taxable"},
         classificationCode: kind === "food" ? "996331" : "996812",
         supplierId: kind === "food" ? chef : "fixture-issuer",
         issuerId: "fixture-issuer",

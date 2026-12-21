@@ -1,3 +1,4 @@
+import { registerFinanceWorkspace, workspaceReady, attachProof } from "./financeWorkspace";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Express } from "express";
@@ -35,6 +36,9 @@ const facts = z.object({
   section95:z.boolean(),itcRestricted:z.boolean(),irnRequired:z.boolean(),
   discountTreatment:z.enum(["reduce_taxable_value","no_discount_allowed"]),
   checkout:checkoutFacts.optional(),
+  documentation:z.object({template:z.enum(["food","commission","delivery","packaging","adjustment","other"]),
+    revision:z.literal(1),sourceUrl,sourceDate:z.string().date(),reference:description,treatment:checkoutFacts.shape.treatment,
+    placeOfSupply:checkoutFacts.shape.placeOfSupply,jurisdiction:checkoutFacts.shape.jurisdiction}).strict().optional(),
 }).strict().superRefine((value,ctx) => {
   if (value.checkout) {
     const rule = value.checkout;
@@ -80,6 +84,7 @@ export async function approvedGstRule(tx:FinanceTransaction, key:string, supplyD
 }
 
 export function registerBusinessGstRoutes(app:Express) {
+  registerFinanceWorkspace(app);
   const base="/api/admin/business-finance/tax-rules";
   const operator=requireAdminOrManager();
   app.post("/api/admin/business-finance/checkout-preview",operator,financeHandler(async(req,res)=>{
@@ -94,7 +99,10 @@ export function registerBusinessGstRoutes(app:Express) {
     }
   }));
   app.get(base, operator, financeHandler(async (_req,res)=>{
-    const result=await db.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from,r.valid_until,
+    const extra=await workspaceReady()?sql`
+      (SELECT id FROM public.business_finance_evidence WHERE rule_id=r.id) AS evidence,
+      (SELECT json_agg(v ORDER BY v.created_at) FROM public.business_gst_reviews v WHERE rule_id=r.id) AS reviews,`:sql``;
+    const result=await db.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from::text,r.valid_until::text,r.facts,r.created_at,${extra}
       r.facts->>'category' AS category,r.facts->>'classificationCode' AS classification_code,
       r.facts->>'rateBps' AS rate_bps,r.facts->>'inclusive' AS inclusive,r.facts->>'liablePartyId' AS liable_party,
       r.facts->'issuer'->>'name' AS issuer_name,r.facts->'checkout' AS checkout,
@@ -104,15 +112,28 @@ export function registerBusinessGstRoutes(app:Express) {
     return res.json({rows:result.rows});
   }));
   app.post(base, operator, financeHandler(async (req,res)=>{
-    const input=versionSchema.safeParse(req.body);
+    const {attachment,...values}=req.body??{};
+    const input=versionSchema.safeParse(values);
     if(!input.success) throw new FinanceError(400,"Enter a complete dated GST rule and legal issuer.");
     const actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     const {supplyKey,version,from,until,facts:document}=input.data;
+    const meta=document.documentation;
+    if(!meta&&!document.checkout)throw new FinanceError(400,"Add a verified notification and effective date before submitting.");
+    if(meta && ((meta.template==="commission"&&document.category!=="commission") ||
+      (meta.template==="delivery"&&document.category!=="delivery_service") ||
+      (meta.template==="food"&&!["restaurant_service","packaged_goods"].includes(document.category)) ||
+      (meta.template==="packaging"&&!["packaged_goods","platform_service"].includes(document.category)) ||
+      (meta.template==="adjustment"&&document.checkout) || meta.sourceDate>from || (meta.treatment==="taxable")!==(document.rateBps>0) ||
+      (document.issuer.gstin.slice(0,2)===meta.placeOfSupply)===(meta.jurisdiction==="igst") ||
+      (document.checkout && (document.checkout.sourceUrl!==meta.sourceUrl || document.checkout.sourceEffectiveDate!==meta.sourceDate ||
+        document.checkout.treatment!==meta.treatment || document.checkout.placeOfSupply!==meta.placeOfSupply || document.checkout.jurisdiction!==meta.jurisdiction))))
+      throw new FinanceError(400,"Check the source date, tax treatment, issuer state and place of supply.");
     const id=randomUUID();
     await db.transaction(async tx=>{
       await financePermission(tx,actor,"tax_prepare");
       await tx.execute(sql`INSERT INTO public.business_gst_rules(id,supply_key,version,valid_from,valid_until,facts,prepared_by)
         VALUES(${id},${supplyKey},${version},${from}::date,${until ?? null}::date,${JSON.stringify(document)}::jsonb,${actor})`);
+      await attachProof(tx,actor,"rule",id,attachment);
     });
     return res.status(201).json({id});
   }));
