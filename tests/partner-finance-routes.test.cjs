@@ -19,6 +19,7 @@ function setup(){
  const state={profile:binding.profileVersion,overlap:false,approvals:0};
  const adapter={execute:async q=>{
    const text=dialect.sqlToQuery(q).sql;
+   if(text.includes("JOIN public.business_onboarding_cases"))return {rows:state.rh140?[{}]:[]};
    if(text.includes("AS today"))return {rows:[{...row,today:"2026-04-01",id:shared,facts:{...facts,policy},supply_key:"global"}]};
    if(text.includes("FROM public.products"))return {rows:state.foreign?[]:[{id:"p"}]};
    if(text.includes("INSERT INTO public.business_gst_rules"))state.saved=dialect.sqlToQuery(q).params;
@@ -30,8 +31,8 @@ function setup(){
    return {rows:[]};
  },transaction:fn=>fn(adapter)};
  const js=esbuild.buildSync({stdin:{resolveDir:process.cwd(),contents:'export * from "./server/businessGstRegistry"; export * from "./server/businessCheckoutTax"'},
-   bundle:true,supported:{"dynamic-import":false},platform:"node",write:false,format:"cjs",packages:"external",external:["@shared/db","./adminAuth","./financeWorkspace","./businessFinanceAccess","./partnerFinance","./billing"]}).outputFiles[0].text;
- const mods={"@shared/db":{sql,db:adapter},"./adminAuth":{requireAdminOrManager:()=>()=>{}},
+   bundle:true,supported:{"dynamic-import":false},platform:"node",write:false,format:"cjs",packages:"external",external:["./hostedQaPolicy","@shared/db","./adminAuth","./financeWorkspace","./businessFinanceAccess","./partnerFinance","./billing"]}).outputFiles[0].text;
+ const mods={"./hostedQaPolicy":{hostedFeatures:()=>state.qa},"@shared/db":{sql,db:adapter},"./adminAuth":{requireAdminOrManager:()=>()=>{}},
    "./financeWorkspace":{registerFinanceWorkspace:()=>{},attachProof:()=>{}},
    "./businessFinanceAccess":{financePermission:()=>{},financeHandler:fn=>fn,FinanceError:class extends Error{constructor(code,message){super(message);this.status=code}}},
    "./partnerFinance":{profiles:async()=>[{view:{chefId:"qa",version:state.profile,partnerType:"HOME_CHEF",registration:"unregistered",constitution:"sole",stateCode:"27"},issuer:{}}]}};
@@ -40,8 +41,8 @@ function setup(){
  const routes={};
  m.exports.registerBusinessGstRoutes({get(){},post(path,auth,fn){routes[path]=fn}});
  const invokeApplication=body=>routes["/api/admin/business-finance/tax-applications"]({body,admin:{adminId:"maker"}},{json:x=>x,status(){return this}});
- const invoke=(suffix,body,adminId="checker")=>routes["/api/admin/business-finance/tax-rules"+suffix]({body,admin:{adminId},params:{id:ruleId}},{json:x=>x,status(){return this}});
- return {state,invoke,apply:body=>invokeApplication(body),quote:()=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee:0,platformFee:0},new Date("2026-03-01"))};
+ const invoke=(suffix,body,adminId="checker",role="manager")=>routes["/api/admin/business-finance/tax-rules"+suffix]({body,admin:{adminId,role},params:{id:ruleId}},{json:x=>x,status(){return this}});
+ return {schema:m.exports.companyTax,state,invoke,apply:body=>invokeApplication(body),quote:()=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee:0,platformFee:0},new Date("2026-03-01"))};
 }
 test("shared policy cannot change rate during adoption, maker cannot publish, conflicting scope refused",async()=>{
  const {invoke,state}=setup();
@@ -75,4 +76,24 @@ test("limited food applications reject overrides and foreign menu items and reta
  const saved=JSON.parse(state.saved.find(x=>typeof x==="string"&&x.startsWith("{")));
  assert.equal(saved.rateBps,500);assert.equal(saved.issuerId,"operator");assert.equal(state.approvals,0);
  state.profile="b".repeat(64);await assert.rejects(apply(input),/profile revision/);
+});
+
+test("company details validate state and identifiers and refuse unexpected fields",()=>{
+ const {schema}=setup();
+ const profile={...facts.issuer,entity:"sample",constitution:"Individual",stateCode:"27"};
+ assert.ok(schema.safeParse(profile).success);
+ for(const invalid of [{stateCode:"09"},{gstin:"invalid"},{fssai:"1"},{rate:5}])
+   assert.equal(schema.safeParse({...profile,...invalid}).success,false);
+});
+test("solo GST approval requires hosted QA, explicit test reference, Super Admin and scoped kitchen",async()=>{
+ const {state,invoke}=setup();
+ const approve=(role="super_admin",reference="QA SELF TEST: reviewed")=>invoke("/:id/approve",{reference},"maker",role);
+ await assert.rejects(approve(),/different Finance/);
+ state.qa=true;
+ await assert.rejects(approve("manager"),/different Finance/);
+ await assert.rejects(approve("super_admin","ordinary"),/different Finance/);
+ await assert.rejects(approve(),/active RH140/);
+ state.rh140=true;
+ await approve();
+ assert.equal(state.approvals,1);
 });

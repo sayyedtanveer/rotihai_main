@@ -1,3 +1,4 @@
+import {legalChoices,stateChoices} from "@shared/taxChoices";
 import { z } from "zod";
 import { applicationPlaceholders } from "./strings";
 
@@ -96,7 +97,7 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
       const describedBy = [(guide || hint) && helpId, error && errorId].filter(Boolean).join(" ") || undefined;
       return <label key={key} className="grid gap-1 text-sm">
         {guide?.label ?? fieldNames[key] ?? label(key)}{optional && <span className="text-muted-foreground">{requiredForBilling ? "Required" : "Optional"}</span>}
-        {field instanceof z.ZodEnum || field instanceof z.ZodBoolean ?
+        {key==="stateCode"?<select className={fieldClass} value={String(value[key]??"")} onChange={e=>changed(e.target.value||undefined)}><option value="">Select state or UT</option>{Object.entries(stateChoices).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select>:field instanceof z.ZodEnum || field instanceof z.ZodBoolean ?
           <select className={fieldClass} value={value[key] === undefined ? "" : String(value[key])}
             aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
             onChange={event => changed(event.target.value === "" ? undefined :
@@ -115,7 +116,7 @@ export function Fields({ schema, value, update, masked, errors, prefix = "", hid
               field instanceof z.ZodNumber ? Number(event.target.value) :
                 ["ifsc","pan","gstin"].includes(key) ? event.target.value.toUpperCase() : event.target.value)} />}
         {key === "constitution" && <datalist id="partner-business-types">
-          {["Sole proprietorship","Partnership","LLP","Private limited company","Public limited company","Individual"].map(name=><option key={name} value={name}/>)}
+          {legalChoices.map(name=><option key={name} value={name}/>)}
         </datalist>}
         {hint && <span id={helpId} className="text-xs text-muted-foreground">{hint}</span>}
         {guide && <span id={helpId} className="rh-muted text-xs leading-relaxed">{guide.help}</span>}
