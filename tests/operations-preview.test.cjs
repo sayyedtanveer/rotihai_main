@@ -28,7 +28,7 @@ function component(file, search, data){
     })},
   };
   const exports={};
-  new Function("require","exports",js)(name=>deps[name]??(name==="lucide-react"||name.startsWith("react")?require(name):{}),exports);
+  new Function("require","exports","window",js)(name=>deps[name]??(name==="lucide-react"||name.startsWith("react")?require(name):{}),exports,{location:{origin:"https://qa.example.invalid"}});
   return exports;
 }
 
