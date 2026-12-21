@@ -30,7 +30,7 @@ const esbuild=require("esbuild");
      build.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
       const rows=[{chefId:"a",name:"QA Home",active:true,partnerType:"HOME_CHEF",status:"Verified",version:"v",constitution:"sole",registration:"unregistered",stateCode:"27",charges:["food"]},
        {chefId:"b",name:"QA Restaurant",active:true,partnerType:"RESTAURANT",status:"Expired",charges:[]}];
-      export default {post:async(url,body)=>{window.testRule=body},get:async(url,options)=>({data:url.endsWith("company-tax")?{revision:1,editable:true,profile:{entity:"qa-company",name:"Sample issuer",gstin:"27ABCDE1234F1Z5",address:"Test address",fssai:"12345678901234"}}:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
+      export default {post:async(url,body)=>{window.testRule=body},get:async(url,options)=>({data:url.endsWith("/drafts/tax")?{revision:3,values:{template:"food",category:"restaurant_service",classificationCode:"996331",treatment:"taxable",rate:"5",jurisdiction:"cgst_sgst",itcRestricted:"yes"}}:url.endsWith("company-tax")?{revision:1,editable:true,profile:{entity:"qa-company",name:"Sample issuer",gstin:"27ABCDE1234F1Z5",address:"Test address",fssai:"12345678901234"}}:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
        day:"2026-01-01",rows:rows.filter(r=>!options?.params?.partner||r.chefId===options.params.partner),invoices:{issued:2,pending:1,adjustments:0},
        exceptions:[],statements:[],transactions:[]}:{revision:0}})}
      `}));
@@ -60,7 +60,16 @@ const esbuild=require("esbuild");
    assert.deepEqual(result.facts.checkout.productIds,["item"]);
    assert.equal(result.facts.binding.profileVersion,"v");
    assert.equal(result.facts.rateBps,500);
-   await page.getByText("Prepare GST rule",{exact:true}).first().click();
+
+   const evidence=page.getByRole("button",{name:"View or edit evidence"});
+   await evidence.waitFor();
+   assert.equal(await page.locator("#tax-reference").isVisible(),false);
+   await evidence.click();
+   assert.match(await page.locator("#tax-legalBasis").inputValue(),/996331/);
+   await page.locator("#tax-rate").fill("12");
+   await page.getByText("Resume saved details").click();
+   await evidence.waitFor();
+   assert.match(await page.locator("#tax-reference").inputValue(),/20\/2019/);
    await page.locator("#tax-template").selectOption("delivery");
    assert.equal(await page.locator("#tax-category").inputValue(),"delivery_service");
    await page.locator("#tax-template").selectOption("food");

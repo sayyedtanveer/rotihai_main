@@ -96,3 +96,15 @@ test('a real packaging charge stays outside the government tax breakdown', () =>
   assert.match(charges, /Packaging Fee/);
   assert.doesNotMatch(disclosure, /Packaging Fee/);
 });
+
+test("customer sees only reconciled GST components without changing payable",()=>{
+ const render=(sgstPaise)=>renderToStaticMarkup(React.createElement(CustomerBillCard,{
+  rows:[{label:"Meal",paise:20000}],total:21000,tax:{version:1,gstPaise:1000,includedPaise:0,additionalPaise:1000,
+  lines:[{...food,gstPaise:1000,cgstPaise:500,sgstPaise,utgstPaise:0,igstPaise:0}]}
+ }));
+ const html=render(500);
+ for(const label of ["CGST","SGST"])assert.ok(html.includes(label));
+ assert.equal(html.split("₹5.00").length-1,2);
+ assert.ok(html.includes("₹210.00"));
+ assert.doesNotMatch(render(499),/CGST|SGST/);
+});

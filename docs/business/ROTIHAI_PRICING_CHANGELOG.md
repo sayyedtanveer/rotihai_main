@@ -134,3 +134,8 @@ Previously only individual checkout classifications were linked to a kitchen. Fi
 ### RH-146 · GST rule preparation
 
 Eligible food drafts can suggest the historical central rate source 20/2019, entry 7(ii). Confirm applicability, later amendments, state authority and operator responsibility separately. Review actions bind to selected records. Existing approval, coverage and checkout calculations remain unchanged.
+
+
+### RH-147 · Tax master and web bill breakdown
+
+New and resumed eligible restaurant rules reuse a central reference and editable justification template. Confirm applicability separately. Custom sources and policy bindings remain intact. Web bills show reconciled CGST, SGST, UTGST or IGST components within existing GST. Payable and tax calculations are unchanged.
