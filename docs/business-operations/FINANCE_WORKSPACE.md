@@ -61,3 +61,14 @@ The test maker selected Platform commission GST and saved a private draft. Reloa
 Follow-up RH-137 addresses a misleading empty browser file control after Edit details, preserves the open confirmation after draft completion and removes repeated classification fields. No further SQL is needed.
 
 Local coverage includes 86 passing billing, role and template checks, plus a focused 390px Finance test. The older full browser smoke stopped at the separate onboarding Overview heading. The focused test verifies disabled issuance and payout grouping against an intercepted API. Hosted checker approval, invoice issuance and paid settlement remain unverified. The dummy notification reference and rate are test data only.
+
+### Finding a task in Finance
+
+All 14 links are still available. Only the selected group shows its tools.
+
+- GST & bills — start with Bill Preview for a customer question. Tax Rules is for changes in coverage or rates. GST Overview and Official Updates support review.
+- Invoices — prepare the appropriate customer or Partner invoice. Use Credit/Debit Notes only for corrections.
+- Payouts — start with Partner or Rider Statements. Use Payout Runs after approval and Payment History after reconciliation.
+- Issues to resolve — check invoice, reporting and reconciliation exceptions when investigating discrepancies.
+
+On the hosted QA frontend only, Bill Preview shows a fixed example before kitchen selection. ₹200 of food plus 5% additional GST gives ₹210. Expand GST & Other Charges to see Food GST. Selecting a kitchen clears the sample. The actual preview requires the basket and serviceable address as before. The example does not create a rule or change customer checkout.
