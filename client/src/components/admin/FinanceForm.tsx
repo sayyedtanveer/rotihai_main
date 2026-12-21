@@ -114,7 +114,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    const clean=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,x.trim()]));
    const issues=validate(groups,clean);
    if(usingNotice&&(!matchesNotice(clean)||!checkedNotice))issues.reference="Check the restaurant notification and confirm applicability before preview.";
-   if(seed?.soloTest&&!solo)issues.reference="Confirm the QA self-approval checkbox.";
+   if(seed?.soloTest&&!solo)issues.remarks="Confirm the QA self-approval checkbox.";
    if(checkCode&&!confirmed)issues.classificationCode="Confirm this code for the selected supply before preview.";
    if(v.reattach&&!v.attachment)issues.attachment="Reattach the PDF saved separately from this draft.";
    if(v.scope==="checkout"&&!kitchens.data?.some(k=>k.id===v.chefId))issues.chefId="Choose an available kitchen.";
@@ -129,9 +129,9 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    set(clean);
    if(!preview){review(true);form.current?.scrollIntoView();return}
    lock(true);
-   const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,solo&&action==="approveTax"?{...clean,reference:"QA SELF TEST: "+clean.reference}:clean));
+   const {data}=await api.post(base+route.replace(":id",encodeURIComponent(clean.id||"")),payload(action,action==="approveTax"?{...clean,qaSelfTest:solo?"yes":"no"}:clean));
    finish(true);onSave();
-   inform("Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"Open Recent records below to check status and available decisions.":"Check the updated records below."));
+   inform(action==="approveTax"&&data?.approvalReference?"Approved · "+data.approvalReference:"Recorded · "+title+(data?.number?" · "+data.number:"")+". "+(action==="tax"?"Open Recent records below to check status and available decisions.":"Check the updated records below."));
    if(saved&&ready&&(!seed||saved.supplyKey===clean.supplyKey&&saved.version===clean.version))try{await saveDraft({})}catch{warn("Recorded successfully. An older draft still exists. Do not submit it again.")}
   }catch(e){warn(message(e))}finally{lock(false)}
  }
@@ -152,6 +152,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    {v.template==="packaging"&&<p className="text-sm">Select an existing packaged item or platform service. This form cannot introduce a new checkout fee.</p>}
    {v.scope==="global"&&<p className="text-sm">Approval publishes a reusable policy. It never changes checkout by itself. Open its history to apply it to a verified Partner.</p>}
    {v.policyId&&<p className="rounded-lg bg-muted p-3 text-sm">Applying {v.policyName||v.policyId} · v{v.policyVersion}. Enter a unique rule name and select a Partner. Check issuer and liability against their registration. Separate approval is required. {v.chefId&&("Profile: "+(eligibility.data?.status||"Checking…"))}</p>}
+   {action==="approveTax"&&!done&&<p className="rounded-lg bg-muted p-3 text-sm">Approval reference generated automatically when you approve. Your account and approval time will be recorded.</p>}
    {seed?.soloTest&&action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
    {groups.map(([name,items],index)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
     <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend>
@@ -208,7 +209,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
     })}</div></fieldset>)}
    {v.reattach&&!v.attachment&&!done&&<p className="text-sm">This draft needs its supporting PDF. Attach the original file again before preview.</p>}
    {problem&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{problem}</p>}
-   {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+   {notice&&<p role="status" className="break-all rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
    <div className="flex flex-wrap gap-2">{done?<>{action==="tax"&&<Button type="button" onClick={()=>document.getElementById("finance-records")?.scrollIntoView()}>View recent records</Button>}{action==="approveTax"&&<a className="underline" href="/admin/business-finance?view=bill-preview">Test bill</a>}{!seed?.ruleTitle&&<Button type="button" onClick={()=>edit({})}>Start another</Button>}</>:<>
     {preview?<Button type="button" variant="outline" disabled={busy} onClick={()=>review(false)}>Edit details</Button>:draftable&&<Button type="button" variant="outline" disabled={!ready||disabled||busy} onClick={()=>void run(true)}>Save draft</Button>}
     <Button type="submit" disabled={disabled||busy}>{busy?"Processing…":preview?(action==="tax"?"Submit for review":title):"Preview"}</Button>

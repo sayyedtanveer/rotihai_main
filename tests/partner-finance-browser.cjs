@@ -20,6 +20,7 @@ const esbuild=require("esbuild");
        <PartnerFinanceOverview/>
        <GuidedTax policies={[{scope:"checkout",template:"food",issuerRole:"operator",tcs:"not_applicable",partnerType:"HOME_CHEF",stateCode:"27",constitution:"sole",registration:"unregistered",policyId:"qa",policyName:"Approved sample",policyVersion:"1",rate:"5",category:"restaurant_service",inclusive:"no",classificationCode:"9999"}]} disabled={false} create={()=>{}} saved={()=>{}}/>
        <FinanceForm action="tax" disabled={false} execute approve onSave={()=>{}}/>
+       <FinanceForm action="approveTax" seed={{id:"11111111-1111-4111-8111-111111111111",ruleTitle:"QA food v1"}} disabled={false} execute approve onSave={()=>{}}/>
        <UploadGuide section="tax_profile" rider={false} replace={false} gstProof={value.gstRegistered===true}/>
        <Fields schema={stepData.tax_profile.innerType()} value={value} update={set}/>
       </QueryClientProvider>
@@ -30,7 +31,7 @@ const esbuild=require("esbuild");
      build.onLoad({filter:/.*/,namespace:"mock"},()=>({contents:`
       const rows=[{chefId:"a",name:"QA Home",active:true,partnerType:"HOME_CHEF",status:"Verified",version:"v",constitution:"sole",registration:"unregistered",stateCode:"27",charges:["food"]},
        {chefId:"b",name:"QA Restaurant",active:true,partnerType:"RESTAURANT",status:"Expired",charges:[]}];
-      export default {post:async(url,body)=>{window.testRule=body},get:async(url,options)=>({data:url.endsWith("/drafts/tax")?{revision:3,values:{template:"food",category:"restaurant_service",classificationCode:"996331",treatment:"taxable",rate:"5",jurisdiction:"cgst_sgst",itcRestricted:"yes"}}:url.endsWith("company-tax")?{revision:1,editable:true,profile:{entity:"qa-company",name:"Sample issuer",gstin:"27ABCDE1234F1Z5",address:"Test address",fssai:"12345678901234"}}:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
+      export default {post:async(url,body)=>{if(url.endsWith("/approve")){window.approval=body;return {data:{approvalReference:"GST-11111111-1111-4111-8111-111111111111"}}}window.testRule=body},get:async(url,options)=>({data:url.endsWith("/drafts/tax")?{revision:3,values:{template:"food",category:"restaurant_service",classificationCode:"996331",treatment:"taxable",rate:"5",jurisdiction:"cgst_sgst",itcRestricted:"yes"}}:url.endsWith("company-tax")?{revision:1,editable:true,profile:{entity:"qa-company",name:"Sample issuer",gstin:"27ABCDE1234F1Z5",address:"Test address",fssai:"12345678901234"}}:url==="/api/products"?[{id:"item",name:"Meal",chefId:"a"}]:url.endsWith("partner-overview")?{
        day:"2026-01-01",rows:rows.filter(r=>!options?.params?.partner||r.chefId===options.params.partner),invoices:{issued:2,pending:1,adjustments:0},
        exceptions:[],statements:[],transactions:[]}:{revision:0}})}
      `}));
@@ -115,6 +116,11 @@ const esbuild=require("esbuild");
    assert.equal(await page.getByText(/Upload the GST registration certificate/).count(),0);
    await page.getByLabel(/Registered for GST/).selectOption("true");
    assert.equal(await page.getByLabel(/^GSTIN/).last().inputValue(),"");
+   const approval=page.locator("form").filter({hasText:"Approval reference generated automatically"});
+   await approval.getByRole("button",{name:"Preview",exact:true}).click();
+   await approval.getByRole("button",{name:"Approve GST rule",exact:true}).click();
+   await page.getByText(/Approved · GST-11111111/).waitFor();
+   assert.deepEqual(await page.evaluate(()=>JSON.parse(JSON.stringify(window.approval))),{});
    console.log("PASS Partner overview, filtering, preview scope, global template and registration controls");
  }finally{await browser.close()}
 })().catch(error=>{console.error(error.message);process.exitCode=1});

@@ -95,3 +95,11 @@ test("new restaurant rules default exclusive and existing policies retain their 
  assert.ok(validate(fields("tax",base),{...base,section95:"yes"}).issuerRole);
  assert.ok(validate(fields("tax",base),{...base,issuerRole:"partner",registration:"unregistered"}).issuerRole);
 });
+
+test("approval form needs no manually typed reference",()=>{
+ const data={id:"11111111-1111-4111-8111-111111111111"};
+ const groups=fields("approveTax",data);
+ assert.deepEqual(validate(groups,data),{});
+ assert.deepEqual(JSON.parse(JSON.stringify(payload("approveTax",data))),{});
+ assert.ok(validate(groups,{...data,remarks:"x".repeat(181)}).remarks);
+});
