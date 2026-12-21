@@ -222,7 +222,11 @@ function IntakeStepForm({ preview, rider, endpoint, route, step, canRead, onDirt
       hidden={kitchen ? ["latitude", "longitude", "locationSource", "accuracyMeters", "confirmed", "country", ...(sameAddress ? ["businessAddress"] : [])] : riderArea ? ["pincodes"] : []} />
     {bank && <label className="grid gap-1 text-sm">Confirm account number (required)<input className={fieldClass} type="password" inputMode="numeric" autoComplete="new-password" value={confirmAccount} onChange={e=>setConfirmAccount(e.target.value)}/></label>}
     {kitchen && <div className="rh-setup"><KitchenLocation assisted values={values}
-      patch={patch => setValues(existing => ({ ...existing, ...patch }))} /></div>}
+      patch={patch => {
+        mark(true);setFailure("");setNotice("");
+        setErrors(previous=>({...previous,confirmed:""}));
+        setValues(existing => ({ ...existing, ...patch }));
+      }} /></div>}
     {errors.confirmed && <p className="text-sm text-destructive">Confirm the exact pickup pin.</p>}
     {riderArea && <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Delivery PIN codes</legend>

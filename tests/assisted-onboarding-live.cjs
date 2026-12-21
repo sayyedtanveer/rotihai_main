@@ -160,6 +160,18 @@ async function prepare(maker, viewer, browser, kind) {
     await separate.waitFor();
     await same.check();
     assert.equal(await separate.count(),0);
+    await page.route("https://tile.openstreetmap.org/**",route=>route.fulfill({contentType:"image/png",body:evidenceBytes}));
+    await page.getByRole("button",{name:"Place pin manually"}).click();
+    const map = page.locator(".leaflet-container");
+    await page.locator(".leaflet-marker-draggable").waitFor();
+    await map.click({position:{x:160,y:110}});
+    const marker = page.locator(".leaflet-marker-icon");
+    const pinBox = await marker.boundingBox(), mapBox = await map.boundingBox();
+    assert.ok(pinBox && mapBox);
+    assert.ok(Math.abs(pinBox.x + pinBox.width/2 - mapBox.x - 160) < 2);
+    assert.ok(Math.abs(pinBox.y + pinBox.height - mapBox.y - 110) < 2);
+    await page.getByRole("button",{name:"Confirm pickup pin"}).click();
+    await page.getByText(/Pickup entrance confirmed/).waitFor();
     await intake.getByRole("button",{name:"Cancel edit"}).click();
   }
   const draft = await call(maker, "GET", base, 200);
