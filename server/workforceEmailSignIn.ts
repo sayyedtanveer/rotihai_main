@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db, sql } from "@shared/db";
-import { workforceEmailEnabled } from "./emailService";
+import { workforceEmailBlocker, workforceEmailEnabled } from "./emailService";
 import { verifyPassword } from "./partnerAuth";
 import { normalizeCustomerPhone, OtpError } from "./services/customerOtp";
 import { createWorkforceEmailCodes, emailChallengeId, workforceEmail } from "./services/workforceEmailCodes";
@@ -10,7 +10,7 @@ type Role = "partner" | "rider";
 type EmailAccount = { id: string; email: string | null; password_hash: string };
 
 export async function workforceEmailAvailable(kind: Role) {
-  if (!workforceEmailEnabled()) return false;
+  if (workforceEmailBlocker()) return false;
   const table = kind === "partner" ? "public.partner_users" : "public.delivery_personnel";
   const { rows } = await db.execute(sql`SELECT EXISTS (SELECT 1 FROM pg_attribute
     WHERE attrelid=to_regclass(${table}) AND attname='email_verified_at' AND NOT attisdropped) AS ready`);

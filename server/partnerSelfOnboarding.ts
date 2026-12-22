@@ -1,6 +1,7 @@
 import { startQaOtp, consumeQaOtp } from "./qaInvitationOtp";
 import { managedChoices, businessOn, onBusinessSetup } from "./businessSwitchState";
 import { Router } from "express";
+import { workforceEmailFlag } from "./emailService";
 import { hostedFeatures, pilotRuntime, onboardingRuntimeEnabled } from "./hostedQaPolicy";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
@@ -63,7 +64,7 @@ export function selfOnboardingEnabled(kind: "partner" | "rider" = "partner") {
 }
 
 function emailRegistrationEnabled() {
-  return process.env.ROTIHAI_WORKFORCE_EMAIL_REGISTRATION_ENABLED === "true" && pilotRuntime();
+  return workforceEmailFlag(process.env.ROTIHAI_WORKFORCE_EMAIL_REGISTRATION_ENABLED) && pilotRuntime();
 }
 
 async function emailRegistrationAvailable(kind: "partner" | "rider") {

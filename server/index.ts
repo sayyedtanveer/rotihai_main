@@ -231,6 +231,18 @@ export const startup = (async () => {
       throw new Error(`Hosted QA: database readiness check failed (${failure})`);
     }
     await installBusinessSwitches(app,pool,requireSuperAdmin());
+    if (process.env.RENDER_GIT_BRANCH === "qa") {
+      const { workforceEmailBlocker, workforceEmailFlag } = await import("./emailService");
+      const { workforceEmailAvailable } = await import("./workforceEmailSignIn");
+      const registration = workforceEmailFlag(process.env.ROTIHAI_WORKFORCE_EMAIL_REGISTRATION_ENABLED);
+      try {
+        const reason = workforceEmailBlocker() ??
+          (await workforceEmailAvailable("partner") ? "ready" : "partner-email-column-missing");
+        console.info(`[QA Partner OTP] login=${reason} registrationSwitch=${registration}`);
+      } catch {
+        console.warn("[QA Partner OTP] schema-check-failed");
+      }
+    }
     (await import("./qaDownloads")).installQaDownloads(app);
     (await import("./qaTestRoutes")).installTestProfiles(app);
     app.get(["/api/health", "/api/ready"], async (_req, res) => {

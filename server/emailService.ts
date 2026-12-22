@@ -661,9 +661,19 @@ export const workforceRecipientAllowed: typeof qaRecipientAllowed = (kind, recip
   kind === "email" && workforceEmail.safeParse(recipient).success &&
   (hostedFeatures(env) || qaRecipientAllowed(kind, recipient, env));
 
+export function workforceEmailFlag(value: string | undefined) {
+  return value === "true" || (value?.trim() === "true" && hostedFeatures());
+}
+
+export function workforceEmailBlocker() {
+  if (hostedRestricted()) return "hosted-policy";
+  if (!workforceEmailFlag(process.env.ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED)) return "otp-switch";
+  if (!process.env.RESEND_API_KEY?.trim()) return "provider-config";
+  return null;
+}
+
 export function workforceEmailEnabled() {
-  return process.env.ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED === "true" &&
-    !hostedRestricted() && Boolean(process.env.RESEND_API_KEY?.trim());
+  return workforceEmailBlocker() === null;
 }
 
 export async function sendWorkforceSignInEmail(email: Omit<TransactionalEmail, "from">, idempotencyKey: string) {
