@@ -179,7 +179,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   const path = applicationPath + (rider ? "/rider" : "");
   const requireSchema = rider ? requireRiderSchema : requireRegistrationSchema;
   const challenges = new Map<string, Challenge>();
-  const emailCodes = createWorkforceEmailCodes<string>();
+  const emailCodes = createWorkforceEmailCodes<string>({ partnerPurpose: rider ? undefined : "registration" });
   const emailProofs = new Map<string, { email: string; pending: boolean; expires: number }>();
   const claimProof: ClaimProof = proof => {
     const mobile = challenges.get(proof);

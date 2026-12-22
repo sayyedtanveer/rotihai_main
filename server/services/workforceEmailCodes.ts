@@ -25,7 +25,32 @@ function createLimit() {
 
 const limitDelivery = createLimit();
 
-async function deliver(email: string, code: string, id: string) {
+type PartnerPurpose = "registration" | "login";
+
+export function partnerCodeMessage(code: string, purpose: PartnerPurpose) {
+  if (!/^\d{6}$/.test(code)) throw new Error("Invalid verification code format");
+  const action = purpose === "registration" ? "registration" : "sign-in";
+  const title = "Your Partner " + action + " code";
+  const safety = "Keep this code private. RotiHai will never ask you to share it. If you didn’t request it, you can ignore this email.";
+  return {
+    subject: "RotiHai Partner " + action + " code",
+    text: title + "\n\n" + code + "\n\nExpires in 5 minutes.\n\n" + safety,
+    html: `<!doctype html><html lang="en"><body style="margin:0;background:#fff7ed;color:#38251b;font-family:Arial,sans-serif">
+      <div style="max-width:440px;margin:24px auto;padding:24px;background:#fff;border:1px solid #f1dfcc;border-radius:18px">
+        <div style="font-size:22px;font-weight:bold;color:#b63c12">RotiHai <span style="font-size:14px;color:#704b36">Partner</span></div>
+        <h1 style="font-size:21px;margin:26px 0 16px">${title}</h1>
+        <div dir="ltr" style="background:#fff4e7;border-radius:12px;text-align:center;padding:18px 0;font:bold 34px monospace;letter-spacing:3px;white-space:nowrap;user-select:all;-webkit-user-select:all">${code}</div>
+        <p style="text-align:center;font-size:14px;color:#754124">Expires in <strong>5 minutes</strong></p>
+        <p style="border-top:1px solid #f1dfcc;padding-top:16px;font-size:14px;line-height:1.55;color:#655349">${safety}</p>
+      </div></body></html>`,
+  };
+}
+
+async function deliver(email: string, code: string, id: string, purpose?: PartnerPurpose) {
+  if (purpose) {
+    await sendWorkforceSignInEmail({ to: email, ...partnerCodeMessage(code, purpose) }, "workforce-email-code:" + id);
+    return;
+  }
   await sendWorkforceSignInEmail({
     to: email,
     subject: "Your RotiHai verification code",
@@ -39,8 +64,9 @@ function digest(id: string, code: string) {
 
 /** A distinct store per role and action keeps codes scoped to their issuing flow. */
 export function createWorkforceEmailCodes<T>({
-  send = deliver, now = Date.now, allowed = workforceRecipientAllowed, enabled = workforceEmailEnabled,
+  partnerPurpose, send = deliver, now = Date.now, allowed = workforceRecipientAllowed, enabled = workforceEmailEnabled,
 }: {
+  partnerPurpose?: PartnerPurpose;
   send?: typeof deliver;
   now?: () => number;
   allowed?: typeof workforceRecipientAllowed;
@@ -72,7 +98,7 @@ export function createWorkforceEmailCodes<T>({
       const delivery = async () => {
         try {
           if (send === deliver) limitDelivery(email, 5, started);
-          await send(email, code, id);
+          await send(email, code, id, partnerPurpose);
           record.ready = true;
         } catch {
           challenges.delete(id);

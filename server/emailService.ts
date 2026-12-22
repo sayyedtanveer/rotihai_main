@@ -653,7 +653,7 @@ export async function sendAdminOrderNotification(
   }
 }
 
-type TransactionalEmail = { from: string; to: string; subject: string; text: string };
+type TransactionalEmail = { from: string; to: string; subject: string; text: string; html?: string };
 
 export const workforceEmail = z.string().trim().toLowerCase().email().max(254);
 

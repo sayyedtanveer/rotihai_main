@@ -61,7 +61,7 @@ export function registerWorkforceEmailSignIn(
   signedIn: (req: Request, res: Response, id: string) => Promise<unknown>,
   options: { allowSetup?: boolean; originAllowed?: (req: Request) => boolean } = {},
 ) {
-  const codes = createWorkforceEmailCodes<{ id: string; email: string; setup?: EmailAccount }>();
+  const codes = createWorkforceEmailCodes<{ id: string; email: string; setup?: EmailAccount }>({ partnerPurpose: kind === "partner" ? "login" : undefined });
   const setupAttempts = new Map<string, { count: number; reset: number }>();
 
   function route(work: (req: Request, res: Response) => Promise<unknown>) {
