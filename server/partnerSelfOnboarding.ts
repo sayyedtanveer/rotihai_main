@@ -12,7 +12,8 @@ import { hashPassword, requirePartner, verifyPassword, type AuthenticatedPartner
 import { checkCustomerOtp, normalizeCustomerPhone, OtpError, sendCustomerOtp } from "./services/customerOtp";
 
 import { directLoopbackOtpRequest } from "./services/sharedDevOtp";
-import { registerWorkforceEmailSignIn } from "./workforceEmailSignIn";
+import { createWorkforceEmailCodes, emailChallengeId, workforceEmail } from "./services/workforceEmailCodes";
+import { registerWorkforceEmailSignIn, workforceEmailAvailable } from "./workforceEmailSignIn";
 
 export const applicationPath = "/api/business-operations/application";
 // The QA SPA and API are on different sites. Keep the application session
@@ -59,6 +60,20 @@ export function selfOnboardingEnabled(kind: "partner" | "rider" = "partner") {
     process.env.ROTIHAI_BUSINESS_ONBOARDING_ENABLED === "true")) &&
     /^[A-Za-z0-9+/]{43}=$/.test(process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY ?? "") &&
     (process.env.JWT_SECRET?.trim().length ?? 0) >= 32;
+}
+
+function emailRegistrationEnabled() {
+  return process.env.ROTIHAI_WORKFORCE_EMAIL_REGISTRATION_ENABLED === "true" && pilotRuntime();
+}
+
+async function emailRegistrationAvailable(kind: "partner" | "rider") {
+  if (!emailRegistrationEnabled() || !await workforceEmailAvailable(kind)) return false;
+  if (kind === "partner") return true;
+  const { rows } = await db.execute(sql`SELECT EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid=to_regclass('public.delivery_personnel') AND conname='delivery_contact_required_for_operations'
+      AND convalidated) AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.delivery_personnel')
+      AND attname='phone' AND NOT attnotnull AND NOT attisdropped) AS ready`);
+  return rows[0]?.ready === true;
 }
 
 export function applicationOriginAllowed(req: Request) {
@@ -138,23 +153,43 @@ function session(req: Request, res: Response, value: string, rider = false) {
   return res.json({ signedIn: true });
 }
 
+type RegistrationProof = { phone?: string; email?: string; state: { expires: number; pending: boolean } };
+type ClaimProof = (proof: string) => RegistrationProof;
+type PhoneTarget = { phone: string; scope: string };
+type OwnerPhoneOtp = {
+  target: (req: Request, phone: string) => Promise<PhoneTarget>;
+  verified: (req: Request, phone: string, scope: string) => Promise<void>;
+};
+
 type AssistedOtp = {
   target: (req: Request) => Promise<{ phone: string; scope: string; caseId?: string; testOnly?: boolean }>;
   verified: (req: Request, phone: string, scope: string, test: boolean) => Promise<void>;
 };
 
-export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "rider" = "partner", assisted?: AssistedOtp) {
+export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "rider" = "partner", assisted?: AssistedOtp, ownerPhone?: OwnerPhoneOtp) {
   const selfService = selfOnboardingEnabled(kind);
   if (!selfService && process.env.ROTIHAI_HOSTED_QA === "true" && !managedChoices()) {
     const late = Router();
     app.use(late);
-    onBusinessSetup(() => registerPartnerSelfOnboarding(late as unknown as Express, kind));
+    onBusinessSetup(() => registerPartnerSelfOnboarding(late as unknown as Express, kind, undefined, ownerPhone));
   }
   if (!selfService && !assisted) return;
   const rider = kind === "rider";
   const path = applicationPath + (rider ? "/rider" : "");
   const requireSchema = rider ? requireRiderSchema : requireRegistrationSchema;
   const challenges = new Map<string, Challenge>();
+  const emailCodes = createWorkforceEmailCodes<string>();
+  const emailProofs = new Map<string, { email: string; pending: boolean; expires: number }>();
+  const claimProof: ClaimProof = proof => {
+    const mobile = challenges.get(proof);
+    const email = emailProofs.get(proof);
+    const state = mobile?.verified && !mobile.scope ? mobile : email;
+    if (!state || state.pending || state.expires <= Date.now() || (email && !emailRegistrationEnabled())) {
+      throw new OtpError(401, "Verify your email or mobile number again to continue.");
+    }
+    state.pending = true;
+    return { state, phone: mobile?.phone, email: email?.email };
+  };
   const limits = new Map<string, { count: number; until: number }>();
 
   function limit(key: string, maximum: number, window = requestWindow) {
@@ -221,6 +256,46 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   }
 
   if (!selfService) return;
+
+  if (ownerPhone) {
+    app.post(path + "/contact/phone/send", endpoint(async (req, res) => {
+      limit("send:" + req.ip, 8);
+      const target = await ownerPhone.target(req, normalizeCustomerPhone(req.body?.phone));
+      return res.json(await send(req, target.phone, target.scope));
+    }));
+    app.post(path + "/contact/phone/verify", endpoint(async (req, res) => {
+      limit("verify:" + req.ip, 20);
+      const target = await ownerPhone.target(req, normalizeCustomerPhone(req.body?.phone));
+      return res.json(await verify(req, async item => {
+        await ownerPhone.verified(req, item.phone, item.scope!);
+        return { verified: true };
+      }, target));
+    }));
+  }
+
+  app.get(path + "/otp/email", endpoint(async (_req, res) => {
+    return res.json({ available: await emailRegistrationAvailable(kind) });
+  }));
+  app.post(path + "/otp/email/send", endpoint(async (req, res) => {
+    if (!businessOn(rider ? "riderJoin" : "partnerJoin")) throw new OtpError(403, "New registrations are paused.");
+    if (!await emailRegistrationAvailable(kind)) throw new OtpError(503, "Email verification is currently unavailable.");
+    await requireSchema(db);
+    const email = workforceEmail.parse(req.body?.email);
+    return res.json(await emailCodes.send(email, req.ip ?? "", email));
+  }));
+  app.post(path + "/otp/email/verify", endpoint(async (req, res) => {
+    if (!emailRegistrationEnabled()) throw new OtpError(503, "Email registration is currently unavailable.");
+    const id = emailChallengeId.parse(req.body?.challenge);
+    const code = z.string().regex(/^\d{6}$/).parse(req.body?.code);
+    const now = Date.now();
+    for (const [key, record] of emailProofs) if (record.expires <= now) emailProofs.delete(key);
+    if (emailProofs.size >= 1024) throw new OtpError(429, "Please wait and try again.");
+    const email = emailCodes.confirm(id, code, req.ip ?? "");
+    const proof = token();
+    emailProofs.set(proof, { email, pending: false, expires: now + requestWindow });
+    return res.json({ proof, email });
+  }));
+
   registerWorkforceEmailSignIn(app, path + "/session/email-code", kind, async (req, res, id) => {
     const value = await db.transaction(async tx => {
       if (rider) return riderSession(tx, id);
@@ -254,7 +329,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   }));
 
   if (rider) {
-    registerRiderAccountRoutes(app, path, challenges, limit);
+    registerRiderAccountRoutes(app, path, claimProof, proof => emailProofs.delete(proof), limit);
     return;
   }
 
@@ -262,17 +337,19 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     if (!businessOn(path.endsWith("/rider")?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
     limit("register:" + req.ip, 12);
     const input = registration.parse(req.body);
-    const item = challenges.get(input.proof);
-    if (!item?.verified || item.expires <= Date.now() || item.pending) throw new OtpError(401, "Verify your mobile again to continue.");
-    item.pending = true;
+    const { state, phone, email } = claimProof(input.proof);
     try {
+      if (email && email !== input.email) throw new OtpError(400, "Use the email address you just verified.");
       const passwordHash = await hashPassword(input.password);
       const value = await db.transaction(async tx => {
         await requireRegistrationSchema(tx);
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"onboarding:partner:" + item.phone},0))`);
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"onboarding:partner:" + (phone ?? email)},0))`);
+        if (email && (await tx.execute(sql`SELECT id FROM public.partner_users WHERE lower(btrim(email))=${email} LIMIT 1`)).rows.length) {
+          throw new OtpError(409, "This email already belongs to a Partner account. Continue your application or contact RotiHai.");
+        }
         const known = (await tx.execute(sql`SELECT chef.id, p.id AS partner_id,p.username,p.password_hash,p.email
           FROM public.chefs chef LEFT JOIN public.partner_users p ON p.chef_id=chef.id
-          WHERE regexp_replace(chef.phone,'[^0-9]','','g') IN (${item.phone},${"91" + item.phone}) LIMIT 2`)).rows;
+          WHERE regexp_replace(chef.phone,'[^0-9]','','g') IN (${phone ?? null},${phone ? "91" + phone : null}) LIMIT 2`)).rows;
         if (known.length) {
           const candidate = known[0];
           if (known.length === 1 && candidate.username === input.username && candidate.email === input.email &&
@@ -288,25 +365,22 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
         const partnerId = randomUUID();
         await tx.execute(sql`INSERT INTO public.chefs
           (id,name,phone,description,image,rating,review_count,category_id,chef_type,is_active,onboarding_required)
-          VALUES(${id},${input.name},${item.phone},'','','0',0,${input.categoryId},${input.businessType},false,true)`);
+          VALUES(${id},${input.name},${phone ?? null},'','','0',0,${input.categoryId},${input.businessType},false,true)`);
         await tx.execute(sql`INSERT INTO public.partner_users (id,chef_id,username,email,password_hash)
           VALUES(${partnerId},${id},${input.username},${input.email},${passwordHash})`);
+        if (email) await tx.execute(sql`UPDATE public.partner_users SET email_verified_at=now() WHERE id=${partnerId}`);
         const requirements = onboardingRequirements({ kind: "partner", subjectId: id });
         await tx.execute(sql`INSERT INTO public.business_onboarding_cases(id,chef_id,requirements)
           VALUES(${id},${id},${JSON.stringify(requirements)}::jsonb)`);
         await tx.execute(sql`INSERT INTO public.business_onboarding_events(case_id,revision,action,to_state,actor_id)
           VALUES(${id},1,'create','draft',${partnerId})`);
-        const data = JSON.stringify(sealEvidence(Buffer.from(JSON.stringify({ mobile: item.phone })), `step:${id}:verified_mobile:1`));
-        await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
-          VALUES(${id},'verified_mobile',1,${data}::jsonb,${partnerId})`);
-        await tx.execute(sql`INSERT INTO public.business_onboarding_reviews
-          (case_id,requirement,revision,outcome,provenance,reference_digest,reviewer_id)
-          VALUES(${id},'verified_mobile',1,'verified','operational_review',${digest(input.proof)},${providerReviewer})`);
+        if (phone) await recordVerifiedMobile(tx, id, phone, partnerId, input.proof, providerReviewer);
         return issue(tx, { id: partnerId, chef_id: id, case_id: id });
       });
+      if (email) emailProofs.delete(input.proof);
       return session(req, res, value);
     } finally {
-      item.pending = false;
+      state.pending = false;
     }
   }));
 
@@ -381,23 +455,32 @@ async function riderAccounts(tx: Tx, phone: string) {
     WHERE regexp_replace(phone,'[^0-9]','','g') IN (${phone},${"91" + phone}) LIMIT 2`)).rows;
 }
 
+async function recordVerifiedMobile(tx: Tx, id: string, phone: string, actor: string, proof: string, reviewer: string) {
+  const data = JSON.stringify(sealEvidence(Buffer.from(JSON.stringify({ mobile: phone })), `step:${id}:verified_mobile:1`));
+  await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
+    VALUES(${id},'verified_mobile',1,${data}::jsonb,${actor})`);
+  await tx.execute(sql`INSERT INTO public.business_onboarding_reviews
+    (case_id,requirement,revision,outcome,provenance,reference_digest,reviewer_id)
+    VALUES(${id},'verified_mobile',1,'verified','operational_review',${digest(proof)},${reviewer})`);
+}
+
 function registerRiderAccountRoutes(
-  app: Express, path: string, challenges: Map<string, Challenge>, limit: (key: string, maximum: number) => void,
+  app: Express, path: string, claimProof: ClaimProof, consumeEmailProof: (proof: string) => void,
+  limit: (key: string, maximum: number) => void,
 ) {
   app.post(path + "/register", endpoint(async (req, res) => {
     if (!businessOn(path.endsWith("/rider")?"riderJoin":"partnerJoin")) throw new OtpError(403,"New registrations are paused.");
     limit("register:" + req.ip, 12);
     const input = riderRegistration.parse(req.body);
-    const item = challenges.get(input.proof);
-    if (!item?.verified || item.expires <= Date.now() || item.pending) {
-      throw new OtpError(401, "Verify your mobile again to continue.");
-    }
-    item.pending = true;
+    const { state, phone, email } = claimProof(input.proof);
     try {
       const value = await db.transaction(async tx => {
         await requireRiderSchema(tx);
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"onboarding:rider:" + item.phone},0))`);
-        const accounts = await riderAccounts(tx, item.phone);
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"onboarding:rider:" + (phone ?? email)},0))`);
+        if (email && (await tx.execute(sql`SELECT id FROM public.delivery_personnel WHERE lower(btrim(email))=${email} LIMIT 1`)).rows.length) {
+          throw new OtpError(409, "This email already belongs to a delivery account. Continue your application or contact RotiHai.");
+        }
+        const accounts = phone ? await riderAccounts(tx, phone) : [];
         if (accounts.length) {
           if (accounts.length === 1 && await verifyPassword(input.password, String(accounts[0].password_hash))) {
             return riderSession(tx, String(accounts[0].id));
@@ -408,22 +491,19 @@ function registerRiderAccountRoutes(
         const passwordHash = await hashPassword(input.password);
         const requirements = onboardingRequirements({ kind: "rider", subjectId: id, mode: input.mode });
         await tx.execute(sql`INSERT INTO public.delivery_personnel
-          (id,name,phone,password_hash,status,is_active,onboarding_required)
-          VALUES(${id},${input.name},${item.phone},${passwordHash},'offline',false,true)`);
+          (id,name,phone,email,password_hash,status,is_active,onboarding_required)
+          VALUES(${id},${input.name},${phone ?? null},${email ?? null},${passwordHash},'offline',false,true)`);
+        if (email) await tx.execute(sql`UPDATE public.delivery_personnel SET email_verified_at=now() WHERE id=${id}`);
         await tx.execute(sql`INSERT INTO public.business_onboarding_cases(id,rider_id,rider_mode,requirements)
           VALUES(${id},${id},${input.mode},${JSON.stringify(requirements)}::jsonb)`);
         await tx.execute(sql`INSERT INTO public.business_onboarding_events(case_id,revision,action,to_state,actor_id)
           VALUES(${id},1,'create','draft',${id})`);
-        const data = JSON.stringify(sealEvidence(Buffer.from(JSON.stringify({ mobile: item.phone })), `step:${id}:verified_mobile:1`));
-        await tx.execute(sql`INSERT INTO public.business_onboarding_submissions(case_id,requirement,revision,sealed_data,submitted_by)
-          VALUES(${id},'verified_mobile',1,${data}::jsonb,${id})`);
-        await tx.execute(sql`INSERT INTO public.business_onboarding_reviews
-          (case_id,requirement,revision,outcome,provenance,reference_digest,reviewer_id)
-          VALUES(${id},'verified_mobile',1,'verified','operational_review',${digest(input.proof)},${riderProviderReviewer})`);
+        if (phone) await recordVerifiedMobile(tx, id, phone, id, input.proof, riderProviderReviewer);
         return riderSession(tx, id);
       });
+      if (email) consumeEmailProof(input.proof);
       return session(req, res, value, true);
-    } finally { item.pending = false; }
+    } finally { state.pending = false; }
   }));
 
   app.post(path + "/session", endpoint(async (req, res) => {

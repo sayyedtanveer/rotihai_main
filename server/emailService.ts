@@ -1,5 +1,5 @@
 import { businessOn } from "./businessSwitchState";
-import { hostedRestricted, qaRecipientAllowed } from "./hostedQaPolicy";
+import { hostedFeatures, hostedRestricted, qaRecipientAllowed } from "./hostedQaPolicy";
 import { Resend } from "resend";
 
 let resend: Resend | null = null;
@@ -661,7 +661,8 @@ export function workforceEmailEnabled() {
 
 export async function sendWorkforceSignInEmail(email: Omit<TransactionalEmail, "from">, idempotencyKey: string) {
   if (!workforceEmailEnabled()) throw new Error("Email sign-in delivery is disabled");
-  return sendResendEmail({ ...email, from: "RotiHai <noreply@rotihai.com>" }, idempotencyKey);
+  const from = hostedFeatures() ? "RotiHai QA <noreply@qa.rotihai.com>" : "RotiHai <noreply@rotihai.com>";
+  return sendResendEmail({ ...email, from }, idempotencyKey);
 }
 
 export async function sendOperationsEmail(email: TransactionalEmail, idempotencyKey: string) {

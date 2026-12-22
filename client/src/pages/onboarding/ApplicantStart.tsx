@@ -1,5 +1,6 @@
 import { invitationCode } from "./invitation";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, ChefHat, ClipboardCheck, Bike, MapPin, Languages, ShieldCheck, Smartphone, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WorkforceEmailSignIn } from "@/components/WorkforceEmailSignIn";
@@ -24,6 +25,14 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
 }) {
   const [stage, setStage] = useState<Stage>(entry && (available || (resumeOnly && entry==="resume") || entry === "invite") ? entry : "welcome");
   const [values, setValues] = useState<Record<string, string>>({});
+  const [channel, setChannel] = useState<"phone" | "email">("phone");
+  const emailOptions = useQuery({
+    queryKey: ["application-email-registration", rider],
+    queryFn: () => request<{ available: boolean }>("/otp/email"),
+    enabled: available,
+    retry: false,
+  });
+  const emailRegistration = channel === "email";
   const [businessType, setBusinessType] = useState("home");
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [challenge, setChallenge] = useState("");
@@ -51,7 +60,9 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
 
   async function send() {
     const details = await request<{ categories: typeof categories }>("/start");
-    const response = await request<{ challenge: string }>("/otp/send", "POST", { phone: values.phone });
+    const response = emailRegistration
+      ? await request<{ challenge: string }>("/otp/email/send", "POST", { email: values.email })
+      : await request<{ challenge: string }>("/otp/send", "POST", { phone: values.phone });
     setCategories(details.categories);
     setChallenge(response.challenge);
     setValues(current => ({ ...current, code: "" }));
@@ -114,8 +125,11 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
         void run(async () => {
           if (stage === "phone") await send();
           if (stage === "code") {
-            const result = await request<{ proof: string }>("/otp/verify", "POST", { challenge, code: values.code });
-            setProof(result.proof); setStage("identity");
+            const result = await request<{ proof: string; email?: string }>(emailRegistration ? "/otp/email/verify" : "/otp/verify",
+              "POST", { challenge, code: values.code });
+            if (result.email) setValues(current => ({ ...current, email: result.email! }));
+            setProof(result.proof);
+            setStage("identity");
           }
           if (stage === "identity") {
             const { name, email, username, password, categoryId } = values;
@@ -145,17 +159,37 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
               </label>;
             })}</div>
           </fieldset>}
-          {field("phone", words.phone, { type: "tel", autoComplete: "tel" })}
-          {riderTestMode ? <p className="rh-muted text-sm">{testCopy.testNumberHelp}</p> : <p className="rh-muted text-sm">{words.phoneHelp}</p>}
+          {emailOptions.data?.available && <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">{locale === "hi" ? "Code kahan bhejein?" : "Where should we send your code?"}</legend>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" aria-pressed={!emailRegistration} disabled={busy}
+                onClick={() => { setChannel("phone"); setError(""); }}>Mobile OTP</Button>
+              <Button type="button" variant="outline" aria-pressed={emailRegistration} disabled={busy}
+                onClick={() => { setChannel("email"); setError(""); }}>Email OTP</Button>
+            </div>
+          </fieldset>}
+          {emailRegistration ? <>
+            {field("email", words.email, { type: "email", autoComplete: "email", maxLength: 254 })}
+            <p className="rh-muted text-sm">{locale === "hi"
+              ? "Email code se application shuru karein. Approval se pehle mobile number verify karna hoga."
+              : "Use an email code to start your application. Verify your mobile number before approval."}</p>
+          </> : <>
+            {field("phone", words.phone, { type: "tel", autoComplete: "tel" })}
+            <p className="rh-muted text-sm">{riderTestMode ? testCopy.testNumberHelp : words.phoneHelp}</p>
+          </>}
         </>}
         {stage === "code" && <>
           <h2 className="rh-heading text-2xl">{words.verify}</h2>
+          {emailRegistration && <p className="rh-muted text-sm" role="status">{locale === "hi"
+            ? "Apne email inbox mein 6-digit code dekhein."
+            : "Check your inbox for the six-digit email code."}</p>}
           {field("code", words.code, { minLength: 6, maxLength: 6, pattern: "[0-9]{6}", inputMode: "numeric", autoComplete: "one-time-code" })}
           <Button className="rh-text-button" type="button" variant="ghost" disabled={busy} onClick={() => void run(send)}>{words.resend}</Button>
         </>}
         {(stage === "identity" || stage === "resume") && <>
           <h2 className="rh-heading text-2xl">{stage === "identity" ? words.identity : words.resumeTitle}</h2>
           {stage === "identity" && <>
+            {emailRegistration && <p className="rh-muted text-sm">{locale === "hi" ? "Email verified" : "Verified email"} · {values.email}</p>}
             {field("name", words.name, { autoComplete: "name" })}
             {rider ? <label className="grid gap-2 text-sm font-semibold">{riderStartCopy[locale].mode}
               <select className="rh-control" value={values.mode ?? ""} required
@@ -165,7 +199,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
                 <option value="motor_vehicle">{riderStartCopy[locale].motorbike}</option>
               </select>
             </label> : <>
-            {field("email", words.email, { type: "email", autoComplete: "email" })}
+            {!emailRegistration && field("email", words.email, { type: "email", autoComplete: "email" })}
             <label className="grid gap-2 text-sm font-semibold">{words.category}
               <select className="rh-control" value={values.categoryId ?? ""} required
                 onChange={event => setValues(current => ({ ...current, categoryId: event.target.value }))}>
@@ -189,7 +223,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="rh-secondary" disabled={busy} onClick={() => { setError(""); setStage(stage === "code" ? "phone" : "welcome"); }}><ArrowLeft size={16} aria-hidden="true" />{words.back}</Button>
           <Button type="submit" className="rh-primary grow" disabled={busy}>
-            {busy ? words.working : { phone: words.sendCode, code: words.verify, identity: words.register, resume: words.resume, invite: "Open application" }[stage]}
+            {busy ? words.working : { phone: emailRegistration ? (locale === "hi" ? "Email code bhejein" : "Send email code") : words.sendCode, code: words.verify, identity: words.register, resume: words.resume, invite: "Open application" }[stage]}
           </Button>
         </div>
       </form>}

@@ -381,7 +381,9 @@ export function registerPartnerRoutes(app: Express): void {
           // 📱 Send WhatsApp notifications to available delivery personnel (non-blocking)
           try {
             const allDeliveryPersonnel = await storage.getAllDeliveryPersonnel();
-            const activeDeliveryPersonnel = allDeliveryPersonnel.filter(dp => dp.isActive);
+            const activeDeliveryPersonnel = allDeliveryPersonnel.filter(
+              (dp): dp is typeof dp & { phone: string } => dp.isActive && Boolean(dp.phone),
+            );
 
             if (activeDeliveryPersonnel.length > 0) {
               const deliveryPersonIds = activeDeliveryPersonnel.map(dp => dp.id);

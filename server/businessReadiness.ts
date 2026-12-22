@@ -708,6 +708,19 @@ export function registerBusinessReadinessRoutes(app: Express) {
       if (!phone) throw new OtpError(409, "Ask RotiHai to check the mobile number on this application.");
       return { record, phone, testOnly: !saved, caseId: record.id, scope: invite.tokenDigest };
     }
+    async function ownerPhoneTarget(tx: Tx, req: Request, phone: string, lock = false) {
+      const invite = await currentInvite(tx, req);
+      const record = await getCase(tx, invite.caseId, lock);
+      if (lock) await currentInvite(tx, req);
+      if (!invite.ownerSession || Boolean(record.rider_id) !== (kind === "rider") || await hasAssistedIntake(tx, record.id)) {
+        throw new OtpError(403, "Sign in to your own application to verify your mobile number.");
+      }
+      editable(record);
+      const saved = await contactPhone(tx, record);
+      if (saved && saved !== phone) throw new OtpError(409, "Use the mobile number already on your application.");
+      return { record, phone, saved, scope: "owner-phone:" + invite.tokenDigest, actor: invite.tokenDigest };
+    }
+
     registerPartnerSelfOnboarding(app, kind, {
       target: req => db.transaction(tx => intakeOtpTarget(tx, req)),
       verified: (req, phone, scope, test) => db.transaction(async tx => {
@@ -732,6 +745,33 @@ export function registerBusinessReadinessRoutes(app: Express) {
         }
         if (test && target.testOnly) await logEvent(tx, record.id, "qa_invitation_test_contact", "qa_test", String(revision));
         await logEvent(tx, record.id, assistedOtpAction, scope, String(revision));
+      }),
+    }, {
+      target: (req, phone) => db.transaction(tx => ownerPhoneTarget(tx, req, phone)),
+      verified: (req, phone, scope) => db.transaction(async tx => {
+        const { record, saved, scope: expectedScope, actor } = await ownerPhoneTarget(tx, req, phone, true);
+        if (scope !== expectedScope) throw new OtpError(409, "Your application changed. Request a new code.");
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"onboarding:" + kind + ":" + phone},0))`);
+        const table = record.chef_id ? sql`public.chefs` : sql`public.delivery_personnel`;
+        const subject = record.chef_id ?? record.rider_id;
+        const duplicates = await tx.execute(sql`SELECT 1 FROM ${table} WHERE id<>${subject}
+          AND regexp_replace(phone,'[^0-9]','','g') IN (${phone},${"91" + phone}) LIMIT 1`);
+        if (duplicates.rows.length) throw new OtpError(409, "This number is already registered. Contact RotiHai for help.");
+        if (!saved) {
+          const updated = await tx.execute(sql`UPDATE ${table} SET phone=${phone} WHERE id=${subject} AND phone IS NULL RETURNING id`);
+          if (!updated.rows.length) throw new OtpError(409, "Ask RotiHai to check the mobile number on this application.");
+        }
+        const latest = (await tx.execute(sql`SELECT s.revision,r.reviewer_id,r.outcome FROM public.business_onboarding_submissions s
+          LEFT JOIN public.business_onboarding_reviews r USING(case_id,requirement,revision)
+          WHERE s.case_id=${record.id} AND s.requirement='verified_mobile' ORDER BY s.revision DESC LIMIT 1`)).rows[0];
+        if (latest?.outcome === "verified" && isSelfRegistrationReview(latest.reviewer_id) &&
+            (await readSubmittedStep(tx, record.id, "verified_mobile", Number(latest.revision)))?.mobile === phone) return;
+        const revision = await saveApplicationStep(tx, record, "verified_mobile", { mobile: phone }, actor);
+        await tx.execute(sql`INSERT INTO public.business_onboarding_reviews
+          (case_id,requirement,revision,outcome,provenance,reference_digest,reviewer_id)
+          VALUES (${record.id},'verified_mobile',${revision},'verified','operational_review',${digest(req.body.challenge)},
+            ${record.chef_id ? providerReviewer : riderProviderReviewer})`);
+        await logEvent(tx, record.id, "self_service_phone_verified", actor, String(revision));
       }),
     });
   }
@@ -915,6 +955,8 @@ export function registerBusinessReadinessRoutes(app: Express) {
         canRequestChange, caseId: record.id, kind: record.chef_id ? "partner" : "rider", mode: record.rider_mode, state: record.state,
         approvalState: record.approval_state, ready: result.ready, agreement: result.agreement, businessType: chef?.chef_type,
         correction, timeline: await applicantOnboardingTimeline(tx, record.id), supportedPickup, menuSubmitted, suggestedProfile, assisted,
+        canVerifyMobile: invite.ownerSession && !assisted && record.approval_state === "pending" &&
+          ["draft", "needs_correction"].includes(record.state) && result.steps.some(step => step.requirement === "verified_mobile" && !step.verifiedByOtp),
         signedCopyAllowed:r2Enabled() && !result.localQa, acceptedAt: result.acceptedAt, canAcceptAgreement: canAcceptAgreement(record) && result.steps.some(step => step.requirement === "agreement"),
         localQa: result.localQa ? { enrolled: true, enabled: qaEligible, steps: localQaRequiredSteps(Boolean(record.chef_id)),
           missing: result.localQa.missing, phase: result.localQa.phase }
