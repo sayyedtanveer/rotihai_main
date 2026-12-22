@@ -94,24 +94,24 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
    date("from","Effective from","First day covered in India."),date("until","End date (exclusive)","First day no longer covered. An open period prevents overlapping versions.",true),
    f("category","Supply classification","Choose only the classification confirmed by Finance.",Object.fromEntries(allowed[v.template].map(k=>[k,categories[k]]))),
    f("classificationCode","HSN or SAC","Enter 4 to 8 digits from the official classification."));
-  if(v.category&&charge(v.category)&&v.template!=="adjustment")add("Where this rule applies",f("scope","Rule purpose","Only existing product, delivery and platform charges are supported. Approving the first checkout rule requires complete coverage.",{billing:"Invoice classification only",global:"Shared policy for eligible Partners",checkout:"Individual checkout rule"}));
+  if(v.category&&charge(v.category)&&v.template!=="adjustment")add("Where this rule applies",f("scope","Rule purpose","Choose shared for a group, individual for one kitchen or invoice only to leave checkout unchanged.",{billing:"Invoice classification only",global:"Shared policy for eligible Partners",checkout:"Individual checkout rule"}));
   if(v.scope==="global")add("Which Partners and responsibilities are covered?",
-   f("partnerType","Eligible Partner type","Choose both only if the professional decision explicitly covers both.",{HOME_CHEF:"Home Chef",RESTAURANT:"Restaurant / Hotel",both:"Both explicitly covered"}),
-   f("constitution","Legal constitution","Match the exact constitution in the verified legal identity."),
-   f("stateCode","Business state code","Two digits from the business registration."),
-   f("registration","Registration class","Match the verified declaration. Unregistered does not imply exemption.",{regular:"Regular",composition:"Composition",other:"Other reviewed registration",unregistered:"Unregistered"}),
+   f("partnerType","Eligible Partner type","Choose Home Chef or Restaurant / Hotel. Select both only if the same approved treatment covers both.",{HOME_CHEF:"Home Chef",RESTAURANT:"Restaurant / Hotel",both:"Both explicitly covered"}),
+   f("constitution","Legal constitution","Use the legal structure on the Partner’s verified ownership proof, such as sole proprietorship. Use a separate scope for another structure."),
+   f("stateCode","Business state code","Choose the Partner’s registered business state. The delivery PIN is entered separately."),
+   f("registration","Registration class","Use the GST status verified during onboarding. Unregistered alone does not make food exempt.",{regular:"Regular",composition:"Composition",other:"Other reviewed registration",unregistered:"Unregistered"}),
    f("issuerRole","Invoice issuer",v.section95==="yes"?"Section 9(5) requires the operator. Confirm the company details and liable party below.":"Choose who issues the invoice. An unregistered Partner cannot issue this GST invoice.",{partner:"Partner",platform:"RotiHai",operator:"E-commerce operator",other:"Other approved issuer"}),
-   f("reporterId","Reporting entity","Entity reference from the signed assessment."),
-   f("payeeId","Payment recipient","Use the contract reference, never bank details."),
+   f("reporterId","Reporting entity","Use the entity that reports this supply in its GST return. Select the company only if confirmed."),
+   f("payeeId","Payment recipient","Choose the party entitled to receive payment under the agreement. Do not enter bank details."),
    f("tcs","TCS decision","Where TCS needs further treatment, checkout application is blocked.",{not_applicable:"Reviewed as not applicable",review_required:"Requires separate review"}));
   if(v.scope==="global"&&v.assignment){
-    add("Assignment",f("assignment","Automatic assignment","Only verified matching Partners qualify after approval and rollout.",{manual:"Manual application",auto:"Automatic for eligible Partners"}));
+    add("Assignment",f("assignment","Automatic assignment","Automatic covers matching verified Partners after rollout. Manual requires one application per Partner.",{manual:"Manual application",auto:"Automatic for eligible Partners"}));
     if(v.assignment==="auto"){
       const food=charge(v.category)==="food";
       add("Approved coverage",notes("pincodes","Covered PIN codes","Enter all approved PINs for this treatment, separated by commas. This does not change delivery pricing."),
         ...(charge(v.category)==="delivery"?[f("provider","Delivery supplier","Use the service agreement.",{company:"Company",partner:"Partner"})]:[]),
-        ...(food?[f("mapping","Menu coverage","Match the approved type of food.",{category:"Menu categories",product:"Specific products",variant:"Specific variants"}),
-          notes("mappingIds","Classification scope","Select eligible catalog entries or enter their IDs.")]:[]),
+        ...(food?[f("mapping","Menu coverage","Choose categories for a common treatment. Use individual items or variants only when their treatment differs.",{category:"Menu categories",product:"Specific products",variant:"Specific variants"}),
+          notes("mappingIds","Classification scope","Tick every menu entry covered by the same classification. Leave differently taxed items out.")]:[]),
         f("documentModel","Approved document","Only supported, confirmed tax invoices can be issued.",{tax_invoice:"Tax invoice",finance_review:"Require Finance review"}),
         notes("exceptions","Allowed exception rules","Select approved exceptions only. Without permission, conflicts block checkout.",true));
     }
@@ -126,10 +126,10 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
    f("issuerId","Issuer reference","Entity ID from the issuer register."),f("liablePartyId","Liable party reference","Entity responsible for remittance under the reviewed decision."),
    f("name","Issuer legal name","As printed on the registration certificate."),f("gstin","Issuer GSTIN","15-character registration number."),
    f("address","Registered address","Use the issuer’s GST registration address."),f("fssai","Food licence number","14-digit FSSAI number for restaurant service.",undefined,v.category!=="restaurant_service"));
-  add("Tax treatment",...place,f("treatment","Tax treatment","Use the approved legal decision.",treatment),f("rate","Total GST (%)","Enter the verified combined percentage, up to two decimals. Enter 0 explicitly where applicable."),
-   f("inclusive","Price treatment","Confirm against the price agreement.",{yes:"Tax included in price",no:"Tax added to price"}),
-   f("section95","Does section 9(5) apply?","Check the liability decision.",yn),f("itcRestricted","Is input tax credit restricted?","Check the ITC decision.",yn),f("irnRequired","Is an invoice reference number required?","Confirm e-invoicing applicability. Issue requires independent clearance.",yn),
-   f("discountTreatment","Discount treatment","Use the approved taxable basis.",{reduce_taxable_value:"Reduce taxable value",no_discount_allowed:"Discounts prohibited"}));
+  add("Tax treatment",...place,f("treatment","Tax treatment","Choose the treatment from the tax assessment. Missing registration alone is not an exemption.",treatment),f("rate","Total GST (%)","Enter the verified combined percentage, up to two decimals. Enter 0 explicitly where applicable."),
+   f("inclusive","Price treatment","Included keeps the displayed price unchanged. Added increases the customer total by GST.",{yes:"Tax included in price",no:"Tax added to price"}),
+   f("section95","Does section 9(5) apply?","Select Yes only if the approved assessment makes the e-commerce operator responsible for GST on this supply.",yn),f("itcRestricted","Is input tax credit restricted?","Check whether the approved rate restricts input tax credit on purchases.",yn),f("irnRequired","Is an invoice reference number required?","Follow the e-invoicing decision. If an IRN is required, Finance must review before automatic checkout.",yn),
+   f("discountTreatment","Discount treatment","Check whether discounts reduce the amount on which GST is calculated.",{reduce_taxable_value:"Reduce taxable value",no_discount_allowed:"Discounts prohibited"}));
   add("Authority and evidence",f("reference","Notification or circular number","Copy the official reference and paragraph."),f("sourceUrl","Official document URL","HTTPS link from the Gazette, CBIC, GST Council, GST tutorial portal or PIB.",undefined,false,"url"),date("sourceDate","Notification effective date","Must be on or before the rule start."),f("legalBasis","Business justification","Explain why the notification applies to this supply."),proof);
  }else if(["customer","commission","debit"].includes(action)){
   add("Supply details",order,day,...place);

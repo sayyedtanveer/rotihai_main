@@ -15,6 +15,8 @@ const fixture=()=>{
    approved_at:'2026-01-01',prepared_by:'a',approved_by:'b',valid_from:'2026-01-01',valid_until:'2098-01-01',category,rate_bps:i?1800:500,
    facts:{category,classificationCode:i?'9999':'996331',supplierId:i?'fixture':'verified-partner',legalBasis:'Synthetic test data',section95:false,irnRequired:false,itcRestricted:false,discountTreatment:'reduce_taxable_value',issuer:profile,issuerId:'fixture',liablePartyId:'fixture',policy:{partnerType:'both',registration:'regular',stateCode:'27',constitution:'Sole proprietorship',issuerRole:'operator',reporterId:'fixture',payeeId:'fixture',tcs:'not_applicable'},
     documentation:{template:i?'delivery':'food',treatment:'taxable',sourceDate:'2026-01-01',jurisdiction:'cgst_sgst',placeOfSupply:'27',reference:'QA only',sourceUrl:'https://cbic-gst.gov.in/qa'},rateBps:i?1800:500,inclusive:false,automatic:{match:i?'fee':'category',ids:i?[]:['meals'],pincodes:['400070'],provider:i?'company':'partner',allowedExceptions:[],document:'tax_invoice'}}}));
+ rules.push({...rules[0],id:'00000000-0000-4000-8000-000000000002',supply_key:'Restaurant profile',facts:{...rules[0].facts,policy:{...rules[0].facts.policy,partnerType:'RESTAURANT',stateCode:'29'}}});
+ rules.push({...rules[0],id:'00000000-0000-4000-8000-000000000003',supply_key:'Home Chef profile',facts:{...rules[0].facts,policy:{...rules[0].facts.policy,partnerType:'HOME_CHEF'}}});
  return {post:async(url,body)=>{window.reviewed={url,body};return {data:{}}},get:async url=>({data:url.endsWith('partner-overview')?{day:'2026-01-01',rows,exceptions:[],statements:[],transactions:[],invoices:{}}:url.endsWith('company-tax')?{profile,revision:1,editable:true}:url.endsWith('tax-rules')?{rows:rules}:url.endsWith('/status')?{financeWrites:true}:url.startsWith('/api/admin')?{revision:0}:[]})}
 };
 (async()=>{
@@ -60,7 +62,29 @@ const fixture=()=>{
  }
  if(!before){
  assert.equal(await page.locator('input[name=rate]:visible').count(),0);
- await page.getByRole('button',{name:'Manage Prepared food',exact:true}).click();
+ await page.getByRole('button',{name:'Add Partner group for Prepared food'}).click();
+ const select=key=>page.locator('select[name="'+key+'"]');
+ assert.equal(await select('assignment').inputValue(),'auto');
+ assert.equal(await select('mapping').inputValue(),'category');
+ await select('partnerType').selectOption('HOME_CHEF');
+ assert.equal(await select('stateCode').inputValue(),'27');
+ assert.equal(await select('registration').inputValue(),'regular');
+ assert.equal(await page.locator('[name=rate]').inputValue(),'');
+ assert.equal(await page.locator('[name=irnRequired]').inputValue(),'');
+ assert.equal(await page.locator('#tax-partnerType-help').isVisible(),true);
+ await snap('home-chef');
+ await select('partnerType').selectOption('RESTAURANT');
+ assert.equal(await select('stateCode').inputValue(),'29');
+ await snap('restaurant');
+ await select('assignment').selectOption('manual');
+ assert.equal(await page.locator('[name=mapping]').count(),0);
+ await select('assignment').selectOption('auto');
+ assert.equal(await select('mapping').inputValue(),'category');
+ await select('partnerType').selectOption('');
+ assert.equal(await select('stateCode').inputValue(),'');
+ await page.keyboard.press('Escape');
+ await page.getByText('All scopes and versions (3)',{exact:true}).click();
+ await page.getByRole('button',{name:'New version',exact:true}).first().click();
  await page.locator('input[name=rate]').waitFor();
  await snap('simple');
  await page.getByText('Advanced Tax & Compliance',{exact:true}).click();
@@ -76,7 +100,12 @@ const fixture=()=>{
  assert.equal(request.body.facts.policy.partnerType,'both');
  assert.equal(request.body.facts.checkout,undefined);
  await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'Manage Platform fee',exact:true}).click();
+ await page.getByRole('button',{name:'Set up Partner commission',exact:true}).click();
+ assert.equal(await select('scope').count(),0);
+ assert.equal(await page.getByText('Invoice only. This does not change checkout.').isVisible(),true);
+ assert.equal(await page.locator('[name=rate]').inputValue(),'');
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Set up Platform fee',exact:true}).click();
  await page.getByRole('button',{name:'Preview',exact:true}).click();
  await page.locator('[name=issuerRole]:visible').waitFor();
  assert.equal(await page.locator('[name=rate]').inputValue(),'');

@@ -50,10 +50,10 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
  },[action,disabled]);
  const company=useCompany(action==="tax"&&!disabled).data?.profile;
  useEffect(()=>{
-   if(!company||!seed?.focused||!v.issuerRole||!["platform","operator"].includes(v.issuerRole)||v.issuerId||v.gstin||v.name||v.address)return;
+   if(!company||action!=="tax"||v.policyId||v.scope!=="global"||!v.issuerRole||!["platform","operator"].includes(v.issuerRole)||v.issuerId||v.gstin||v.name||v.address)return;
    set(old=>({...old,issuerId:company.entity,name:company.name,address:company.address,gstin:company.gstin,fssai:company.fssai||"",
      ...(old.section95==="yes"?{liablePartyId:company.entity}:{})}));
- },[company,v.issuerRole,seed?.focused]);
+ },[company,v.issuerRole,seed?.focused,v.scope]);
  const [expandedEvidence,toggleEvidence]=useState(false);
  const [checkedNotice,checkNotice]=useState(false);
  const usingNotice=action==="tax"&&!v.policyId&&Object.entries(restaurantNotice).every(([k,x])=>v[k]===x);
@@ -65,13 +65,30 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
  const checkCode=action==="tax"&&!v.policyId&&!!v.classificationCode&&(codes.includes(v.classificationCode)||(v.category==="restaurant_service"&&v.classificationCode==="996331"));
  const groups=fields(action,v,execute,approve);
  const simplified=action==="tax"&&!!seed?.focused&&!preview&&!done;
- const basic=["from","until","rate","inclusive","scope","assignment","partnerType"];
+ const shared=v.scope==="global";
+ const automatic=shared&&v.assignment==="auto";
+ const steps:[string,string[]][]=[
+   ["Who should this cover?",["scope","partnerType","assignment"]],
+   ["Which profiles match?",["registration","constitution","stateCode"]],
+   ["Where does it apply?",["provider","pincodes","mapping","mappingIds"]],
+   ["Price and dates",["treatment","rate","inclusive","from","until"]]
+ ];
+ const basic=steps.flatMap(([,keys])=>keys);
+ const audience=v.partnerType==="HOME_CHEF"?"Home Chefs":v.partnerType==="RESTAURANT"?"Restaurants and Hotels":v.partnerType==="both"?"Home Chefs and Restaurants":"Partners";
+
  const [advanced,setAdvanced]=useState(false);
+ const criteria=["registration","constitution","stateCode"];
+ const approvedProfiles=(kind:string)=>policies.filter(p=>p.category===v.category&&p.partnerType===kind&&criteria.every(k=>p[k]));
+ const profiles=approvedProfiles(v.partnerType);
+ function profileFields(p:Values){
+   return {registration:p.registration,constitution:p.constitution,stateCode:p.stateCode};
+ }
  const isOriginal=["credit","debit"].includes(action);
  const originals=useQuery({queryKey:[base,"invoices?kind=customer"],queryFn:async()=>(await api.get<{rows:{id:string;invoice_number:string;order_id:string}[]}>(base+"/invoices?kind=customer")).data.rows,enabled:isOriginal});
  const approved=useQuery({queryKey:[base,"settlements?view=runs"],queryFn:async()=>(await api.get<{rows:{id:string;kind:string;payee_id:string;state:string;total_paise:number}[]}>(base+"/settlements?view=runs")).data.rows,enabled:action==="runs"});
 
  const list=groups.flatMap(g=>g[1]);
+ const missingAdvanced=list.filter(x=>!basic.includes(x.key)&&!x.optional&&!v[x.key]?.trim());
  const kitchens=useQuery({queryKey:["gst-preview-kitchens"],queryFn:async()=>(await api.get<Entry[]>("/api/chefs")).data,enabled:v.scope==="checkout"});
  const eligibility=useQuery({queryKey:[base,"profile",v.chefId],enabled:!!v.policyId&&!!v.chefId,
    queryFn:async()=>(await api.get<{rows:{status:string;version?:string}[]}>(base+"/partner-overview",{params:{partner:v.chefId}})).data.rows[0]??null});
@@ -95,7 +112,16 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
     if(key==="scope"&&value!=="global")delete next.assignment;
   }
 
-  if(key==="scope"&&value==="global")next.assignment="manual";
+  if(key==="scope"&&value==="global")next.assignment=seed?.focused?"auto":"manual";
+  if(next.scope==="global"&&next.assignment==="auto"&&next.template==="food"&&!next.mapping)next.mapping="category";
+  if(["constitution","stateCode","partnerType","registration","assignment","issuerRole","scope"].includes(key)){
+    confirmCode(false);checkNotice(false);
+  }
+  if(simplified&&key==="partnerType"&&shared&&(criteria.every(k=>!next[k])||profiles.some(p=>criteria.every(k=>p[k]===v[k])))){
+    for(const k of criteria)delete next[k];
+    const matches=value?approvedProfiles(value):[];
+    if(matches.length===1)Object.assign(next,profileFields(matches[0]));
+  }
   set(next);warn("");inform("");
   const remaining={...errors,[key]:""};
   if(key==="section95"||key==="registration")delete remaining.issuerRole;
@@ -151,7 +177,12 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
    }
    if(simplified&&Object.keys(issues).some(k=>!basic.includes(k)))setAdvanced(true);
    show(issues);
-   if(Object.keys(issues).length){warn("Check the highlighted fields before continuing.");form.current?.querySelector<HTMLElement>('[name="'+Object.keys(issues)[0]+'"]')?.focus();return}
+   if(Object.keys(issues).length){
+    const first=list.find(x=>issues[x.key]&&basic.includes(x.key))||list.find(x=>issues[x.key]);
+    warn(first?"Check "+first.label+" and the highlighted fields before continuing.":"Check the highlighted fields before continuing.");
+    requestAnimationFrame(()=>form.current?.querySelector<HTMLElement>('[name="'+(first?.key||Object.keys(issues)[0])+'"]')?.focus());
+    return
+   }
    set(clean);
    if(!preview){review(true);form.current?.scrollIntoView();return}
    lock(true);
@@ -180,10 +211,21 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
    {v.policyId&&<p className="rounded-lg bg-muted p-3 text-sm">Applying {v.policyName||v.policyId} · v{v.policyVersion}. Enter a unique rule name and select a Partner. Check issuer and liability against their registration. Separate approval is required. {v.chefId&&("Profile: "+(eligibility.data?.status||"Checking…"))}</p>}
    {action==="approveTax"&&!done&&<p className="rounded-lg bg-muted p-3 text-sm">Approval reference generated automatically when you approve. Your account and approval time will be recorded.</p>}
    {seed?.soloTest&&action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
-   {simplified&&<div className="rounded-xl bg-muted p-3 text-sm"><strong>{v.supplyKey} · v{v.version}</strong><p>Check the coverage and price. Finance must confirm the legal basis before approval.</p></div>}
+   {simplified&&<div className="rounded-xl bg-muted p-3 text-sm"><strong>{v.supplyKey} · v{v.version}</strong><p>{automatic?"After approval and rollout, existing and new "+audience+" qualify only when their verified profile, PIN and supply match.":shared?"Manual application means selecting one Partner at a time after approval. Choose automatic for a matching group.":v.scope==="checkout"?"This applies to one kitchen. Choose a shared policy for multiple Partners.":"Invoice only. This does not change checkout."}</p>
+    {automatic&&<p className="mt-2 font-medium">PIN codes {new Set(split(v.pincodes)).size}{v.template==="food"?" · Menu selections "+new Set(split(v.mappingIds)).size:""} · Check readiness in GST Overview</p>}
+    {automatic&&v.irnRequired==="yes"&&<p className="mt-2 text-amber-800">Finance review needed. Automatic checkout cannot issue an invoice requiring an IRN. Keep the approved requirement.</p>}</div>}
    {(() => {
     const render=(name:string,items:typeof list,index:number)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
     <legend className="px-2 text-sm font-semibold">{index>=0?(index+1)+". ":""}{name}</legend>
+    {name==="Which profiles match?"&&profiles.length>0&&<div className="mb-3 rounded-lg bg-muted p-3 text-sm">
+      <p>Check eligibility against an active policy. Only the three profile fields below are copied. Confirm the tax treatment separately.</p>
+      {profiles.map(p=><button type="button" key={p.supplyKey} className="mt-2 block text-left font-medium underline" onClick={()=>{
+        set(old=>({...old,...profileFields(p)}));confirmCode(false);checkNotice(false);warn("");
+        show(old=>Object.fromEntries(Object.entries(old).filter(([key])=>!criteria.includes(key))));
+      }}>
+        {criteria.every(k=>v[k]===p[k])?"Matches ":"Use "}{p.supplyKey} · {p.registration} · {p.constitution} · {p.stateCode}
+      </button>)}
+    </div>}
     {action==="tax" && name==="Supplier and legal issuer" && <p className="mb-3 text-sm">The supplier provides the goods or service. The issuer appears on the invoice. The liable party remits GST. Use the approved entity references and the issuer’s registration, even when these parties differ.</p>}
     {action==="tax" && name==="Tax treatment" && <p className="mb-3 text-sm">Use the reviewed rate and pricing agreement. Tax included splits the existing price. Tax added increases the total. Ask Finance to confirm liability, credits and invoicing.</p>}
     {action==="tax" && name==="Authority and evidence" && !collapsible && <p className="mb-3 text-sm">Record the official notification supporting this decision, when it took effect and why it covers this supply.</p>}
@@ -237,17 +279,21 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
        </div>}
       </div>
       :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} disabled={key==="issuerRole"&&(v.section95==="yes"?k!=="operator":v.registration==="unregistered"&&k==="partner")} value={k}>{x}</option>)}</select>
+      :simplified&&(key==="mappingIds"||key==="exceptions")?<details open={!!errors[key]||undefined}><summary className="cursor-pointer text-xs">Review or enter reference IDs ({split(value).length})</summary><textarea {...props} rows={2}/></details>
       :type==="lines"?<textarea {...props} rows={key==="mappingIds"||key==="exceptions"?1:3}/>:<input {...props} type={type||"text"}/>}
-      <p className={simplified&&basic.includes(key)&&!["until","assignment"].includes(key)?"sr-only":"text-xs leading-5 text-muted-foreground"} id={id+"-help"}>{help}</p>
+      <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
       {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}
      </div>
     })}</div></fieldset>;
     if(!simplified)return groups.map(([name,items],i)=>render(name,items,i));
     return <>
-      {render("Policy settings",list.filter(x=>basic.includes(x.key)),-1)}
+      {steps.map(([label,keys])=>{
+        const items=keys.flatMap(key=>list.filter(x=>x.key===key));
+        return items.length?render(label,items,-1):null
+      })}
       <details open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)} className="space-y-3 rounded-xl border p-4">
-       <summary className="cursor-pointer font-semibold text-sm">Advanced Tax &amp; Compliance</summary>
-       <p className="text-sm text-muted-foreground">Review the supplier, classification, issuer and evidence. Suggested codes need confirmation.</p>
+       <summary className="cursor-pointer font-semibold text-sm"><span>Advanced Tax &amp; Compliance</span><span className="block text-xs font-normal text-muted-foreground">{missingAdvanced.length?missingAdvanced.length+" required fields left · First complete "+missingAdvanced[0].label:"Check the legal details and confirmations before preview"}</span></summary>
+       <p className="text-sm text-muted-foreground">Confirm the classification, issuer and evidence with Finance. Select the approved company issuer to fill its saved registration.</p>
        {groups.map(([name,items])=>{
         const extra=items.filter(x=>!basic.includes(x.key)&&(!["supplyKey","version","template"].includes(x.key)||errors[x.key]));
         return extra.length?render(name,extra,-1):null
