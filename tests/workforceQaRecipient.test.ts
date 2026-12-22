@@ -8,7 +8,7 @@ test("QA workforce OTP only, with normalized limits and single use", async t => 
     ROTIHAI_QA_FEATURES_ENABLED:"true", ROTIHAI_QA_SUPABASE_REF:ref, ROTIHAI_PRODUCTION_SUPABASE_REFS:"a".repeat(20),
     DATABASE_URL:"postgresql://postgres:fake@db."+ref+".supabase.co:5432/postgres?sslmode=verify-full",
     JWT_SECRET:"0123456789abcdefghijklmnopqrstuvwxyz", ROTIHAI_QA_FRONTEND_ORIGINS:"https://qa.invalid",
-    ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED:"true", RESEND_API_KEY:"mock", ROTIHAI_QA_TEST_EMAILS:"" };
+    ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED:"true  ", RESEND_API_KEY:"mock", ROTIHAI_QA_TEST_EMAILS:"" };
   const original = process.env;
   process.env = env;
   t.after(() => { process.env = original });
