@@ -82,7 +82,7 @@ function status(row:Row){
 function amend(row:Row):Values{
  const f=row.facts as any,d=f.documentation||{},c=f.checkout||{};
  const a=f.automatic;
- const raw={...f,assignment:a?"auto":"manual",...(a?{mapping:a.match,mappingIds:a.ids.join(","),exceptions:a.allowedExceptions.join(","),pincodes:a.pincodes.join(","),provider:a.provider,documentModel:a.document}:{}),...f.policy,...f.binding,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.policy?"global":f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
+ const raw={...f,assignment:a?"auto":"manual",...(a?{mapping:a.match,mappingIds:a.ids.join(","),exceptions:a.allowedExceptions.join(","),pincodes:a.pincodes.join(","),provider:a.provider,documentModel:a.document}:{}),...f.issuer,...f.policy,...f.binding,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.policy?"global":f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
  return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["automatic","policy","binding","revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
 }
 const term:Values={gstin:"GSTIN",fssai:"FSSAI licence",section95:"Section 9(5)",itcRestricted:"Input tax credit restricted",irnRequired:"IRN required",classificationCode:"HSN or SAC",documentation:"Official source",facts:"Supply and issuer",reviews:"Review history",sourceDate:"Notification effective date",sourceUrl:"Official document",legalBasis:"Business justification",prepared_by:"Prepared by",approval_reference:"Approval reference and remarks",approved_by:"Approved by",supplierId:"Supplier reference",issuerId:"Issuer reference",liablePartyId:"Liable party",checkout:"Checkout coverage",template:"Template",rateBps:"GST rate",valid_until:"End date (exclusive)",inclusive:"Price treatment"};
@@ -123,7 +123,7 @@ export default function AdminBusinessFinance(){
   ];
   function openPolicy(label:string,template:string,category:string,row?:Row){
     const seed:Values=row?amend(row):{template,category,version:"1",assignment:"auto",scope:category==="commission"?"billing":"global",
-      supplyKey:label+" · "+crypto.randomUUID().slice(0,8)};
+      ...(template==="food"?{mapping:"category"}:{}),supplyKey:label+" · "+crypto.randomUUID().slice(0,8)};
     if(row){
       const revisions=table.data?.filter(r=>r.supply_key===row.supply_key).map(r=>Number(r.version))??[];
       seed.version=String(Math.max(Number(row.version),...revisions)+1);
@@ -186,20 +186,29 @@ export default function AdminBusinessFinance(){
      {section==="tax"&&table.data&&<>
       <section className="overflow-hidden rounded-xl border bg-card text-sm">
        <div className="p-4"><h2 className="text-lg font-semibold">Central GST configuration</h2>
-        <p className="text-muted-foreground">Set the treatment once for matching Partners. Checkout uses approved, effective coverage only.</p></div>
+        <p className="text-muted-foreground">Start with a template. Rates stay blank until you enter a reviewed treatment. Only approved, effective rules can apply.</p></div>
+       <p className="px-4 py-3 text-sm text-muted-foreground">Use Manage for a new version. Choose Add Partner group for a different profile. Manual policies need one application per Partner.</p>
        {chargeRows.map(([label,template,category])=>{
          const choices=table.data.filter(r=>r.category===category&&!(r.facts as Row)?.checkout&&((r.facts as Row)?.policy||category==="commission"));
          const active=choices.filter(r=>status(r)==="Active");
          const latest=active[0]??choices[0], f=latest?.facts as any;
+         const instructions:Values={
+           restaurant_service:"Group verified Home Chefs or Restaurants by tax treatment and menu category.",
+           delivery_service:"For paid delivery, check who delivers and which PINs are covered.",
+           platform_service:"Set up when a platform fee is charged to the customer.",
+           commission:"For Partner invoices only. This does not add a customer charge.",
+           packaged_goods:"Use the product HSN for eligible packaged items."
+         };
          return <div key={category} className="grid items-center gap-2 border-t px-4 py-3 sm:grid-cols-[1.3fr_1fr_1.3fr_1fr_auto]">
-          <strong>{label}</strong><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):"No rate set"}</span>
+          <div><strong>{label}</strong><small className="mt-1 block text-muted-foreground">{instructions[category]}</small></div><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):"No approved rate"}</span>
           <span>{active.length>1?active.length+" active scopes":!latest?"—":f?.automatic?"Automatic":f?.policy?"Manual application":"Invoice only"}{active.length<=1&&f?.policy&&<small className="block">{f.policy.partnerType==="both"?"Both Partner types":f.policy.partnerType==="HOME_CHEF"?"Home Chefs":"Restaurants"} · {f.policy.registration}</small>}</span>
-          <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):"Not configured"}<small className="block">{String(latest?.valid_from||"")}</small></span>
-          {available.includes("tax")&&<Button size="sm" variant="outline" aria-label={"Manage "+label} onClick={()=>openPolicy(label,template,category,active.length===1?active[0]:undefined)}>Manage</Button>}
+          <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):"Template only"}<small className="block">{String(latest?.valid_from||"")}</small></span>
+          {available.includes("tax")&&<Button size="sm" variant="outline" aria-label={(latest?"Manage ":"Set up ")+label} onClick={()=>openPolicy(label,template,category,active.length===1?active[0]:undefined)}>{latest?"Manage":"Set up"}</Button>}
+          {available.includes("tax")&&choices.length>0&&category!=="commission"&&<button className="text-left font-medium underline sm:col-span-5" aria-label={"Add Partner group for "+label} onClick={()=>openPolicy(label,template,category)}>Add Partner group</button>}
           {choices.length>0&&<details className="sm:col-span-5"><summary className="cursor-pointer text-xs text-primary">All scopes and versions ({choices.length})</summary>
            {choices.map(r=><div className="mt-2 flex flex-wrap items-center gap-3" key={String(r.id)}>{String(r.supply_key)} · v{String(r.version)} · {Number(r.rate_bps)/100}% · {status(r)}
             {available.includes("tax")&&<button className="underline" onClick={()=>openPolicy(label,template,category,r)}>New version</button>}</div>)}
-           {available.includes("tax")&&<button className="mt-2 underline" onClick={()=>openPolicy(label,template,category)}>Add a different scope</button>}</details>}
+           {available.includes("tax")&&category==="commission"&&<button className="mt-2 underline" onClick={()=>openPolicy(label,template,category)}>Add a different scope</button>}</details>}
          </div>
        })}
       </section>
