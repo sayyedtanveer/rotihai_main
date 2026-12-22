@@ -104,13 +104,25 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
    f("reporterId","Reporting entity","Entity reference from the signed assessment."),
    f("payeeId","Payment recipient","Use the contract reference, never bank details."),
    f("tcs","TCS decision","Where TCS needs further treatment, checkout application is blocked.",{not_applicable:"Reviewed as not applicable",review_required:"Requires separate review"}));
+  if(v.scope==="global"&&v.assignment){
+    add("Assignment",f("assignment","Automatic assignment","Only verified matching Partners qualify after approval and rollout.",{manual:"Manual application",auto:"Automatic for eligible Partners"}));
+    if(v.assignment==="auto"){
+      const food=charge(v.category)==="food";
+      add("Approved coverage",notes("pincodes","Covered PIN codes","Enter all approved PINs for this treatment, separated by commas. This does not change delivery pricing."),
+        ...(charge(v.category)==="delivery"?[f("provider","Delivery supplier","Use the service agreement.",{company:"Company",partner:"Partner"})]:[]),
+        ...(food?[f("mapping","Menu coverage","Match the approved type of food.",{category:"Menu categories",product:"Specific products",variant:"Specific variants"}),
+          notes("mappingIds","Classification scope","Select eligible catalog entries or enter their IDs.")]:[]),
+        f("documentModel","Approved document","Only supported, confirmed tax invoices can be issued.",{tax_invoice:"Tax invoice",finance_review:"Require Finance review"}),
+        notes("exceptions","Allowed exception rules","Select approved exceptions only. Without permission, conflicts block checkout.",true));
+    }
+  }
   if(v.scope==="checkout"){
    add("Kitchen coverage",f("chefId","Partner kitchen","Select the Home Chef or restaurant supplying the basket.",{}),
     notes("pincodes","Delivery PIN codes","Use six digits per PIN, separated by commas or new lines."),
     ...(charge(v.category)==="food"?[f("productIds","Menu items","Select every item covered by this classification.",{},false,"products")]:[]),
     f("reportingCategory","Reporting category","Copy the category from the approved tax register."));
   }
-  add("Supplier and legal issuer",...(v.scope==="checkout"&&charge(v.category)==="food"?[]:[f("supplierId","Supplier reference","Use the supplier identifier in the signed contract.")]),
+  add("Supplier and legal issuer",...((v.scope==="checkout"&&charge(v.category)==="food")||(v.scope==="global"&&v.assignment==="auto"&&(charge(v.category)==="food"||v.provider==="partner"&&charge(v.category)==="delivery"))?[]:[f("supplierId","Supplier reference","Use the supplier identifier in the signed contract.")]),
    f("issuerId","Issuer reference","Entity ID from the issuer register."),f("liablePartyId","Liable party reference","Entity responsible for remittance under the reviewed decision."),
    f("name","Issuer legal name","As printed on the registration certificate."),f("gstin","Issuer GSTIN","15-character registration number."),
    f("address","Registered address","Use the issuer’s GST registration address."),f("fssai","Food licence number","14-digit FSSAI number for restaurant service.",undefined,v.category!=="restaurant_service"));
@@ -161,9 +173,9 @@ export function validate(groups:Group[],v:Values){
   if((options&&Object.keys(options).length&&!Object.hasOwn(options,x))||tests[key]&&!tests[key].test(x))errors[key]="Check "+label.toLowerCase()+". "+field.help;
   if(type==="date"&&(!/^\d{4}-\d\d-\d\d$/.test(x)||!Number.isFinite(Date.parse(x))||new Date(x).toISOString().slice(0,10)!==x))errors[key]="Enter a valid date.";
   if(key==="issuerJurisdictions"&&x.split("\n").some(row=>{const [id,j,...rest]=row.split(",").map(s=>s.trim());return !gst.test(id)||!["igst","cgst_sgst","cgst_utgst"].includes(j)||rest.length}))errors[key]=field.help;
-  if(["statementIds","pincodes","productIds"].includes(key)){
+  if(["statementIds","pincodes","productIds","mappingIds","exceptions"].includes(key)){
    const ids=split(x);
-   if(!ids.length||ids.length> (key==="statementIds"?100:400)||new Set(ids).size!==ids.length||ids.some(s=>key==="statementIds"?!uuid.test(s):key==="pincodes"?!/^\d{6}$/.test(s):false))errors[key]="Use valid, unique entries.";
+   if(!ids.length||ids.length> (key==="statementIds"?100:400)||new Set(ids).size!==ids.length||ids.some(s=>key==="statementIds"||key==="exceptions"?!uuid.test(s):key==="pincodes"?!/^\d{6}$/.test(s):false))errors[key]="Use valid, unique entries.";
   }
   if(["until","to"].includes(key)&&x<=v.from)errors[key]="End date must be later than the start.";
   if(key==="sourceDate"&&x>v.from)errors[key]="Source must already apply on the start date.";
@@ -186,11 +198,14 @@ export function payload(action:string,v:Values){
  const supply={orderId,supplyDay,placeOfSupply,jurisdiction};
  if(action==="tax"){
   const {template,sourceUrl,sourceDate,treatment,category,chefId,reportingCategory,legalBasis,classificationCode,issuerId,liablePartyId,name,address,gstin,fssai,discountTreatment}=v;
+  const auto=v.scope==="global"&&v.assignment==="auto";
+  const provider=charge(category)==="food"?"partner":charge(category)==="platform"?"company":v.provider;
   const checkout=v.scope==="checkout"?{charge:charge(category),chefId,productIds:charge(category)==="food"?split(v.productIds):[],pincodes:split(v.pincodes),placeOfSupply,jurisdiction,treatment,sourceUrl,sourceEffectiveDate:sourceDate,reportingCategory}:undefined;
   return {supplyKey,version:Number(v.version),from,until:until||undefined,attachment,facts:{
+   ...(auto?{automatic:{provider,pincodes:split(v.pincodes),match:charge(category)==="food"?v.mapping:"fee",ids:charge(category)==="food"?split(v.mappingIds):[],allowedExceptions:split(v.exceptions),document:v.documentModel}}:{}),
    ...(v.scope==="global"?{policy:{partnerType:v.partnerType,constitution:v.constitution,stateCode:v.stateCode,registration:v.registration,issuerRole:v.issuerRole,reporterId:v.reporterId,payeeId:v.payeeId,tcs:v.tcs}}:{}),
    ...(checkout&&v.policyId?{binding:{policyId:v.policyId,policyVersion:Number(v.policyVersion),profileVersion:v.profileVersion}}:{}),
-   category,legalBasis,classificationCode,supplierId:checkout?.charge==="food"?chefId:v.supplierId,issuerId,liablePartyId,
+   category,legalBasis,classificationCode,supplierId:auto&&provider==="partner"?"verified-partner":checkout?.charge==="food"?chefId:v.supplierId,issuerId,liablePartyId,
    issuer:{name,address,gstin,fssai:fssai||undefined},rateBps:Math.round(Number(v.rate)*100),inclusive:v.inclusive==="yes",section95:v.section95==="yes",itcRestricted:v.itcRestricted==="yes",irnRequired:v.irnRequired==="yes",discountTreatment,checkout,
    documentation:{template,revision:1,sourceUrl,sourceDate,reference,treatment,placeOfSupply,jurisdiction}}};
  }

@@ -50,7 +50,7 @@ export function creditInvoiceLines(original:InvoiceLine[], previous:InvoiceLine[
   return remaining.map(({line})=>{
     const amounts=Object.fromEntries(grossFields.map(field=>[field,allocated.get(line.id+":"+field) ?? 0])) as Pick<InvoiceLine,typeof grossFields[number]>;
     const totalPaise=Object.values(amounts).reduce((sum,value)=>sum+value,0);
-    return {...line,...amounts,grossPaise:totalPaise,discountPaise:0,totalPaise};
+    return {...line,...amounts,...("gstPaise" in line?{gstPaise:totalPaise-amounts.taxablePaise}:{}),grossPaise:totalPaise,discountPaise:0,totalPaise};
   }).filter(line=>line.totalPaise>0);
 }
 

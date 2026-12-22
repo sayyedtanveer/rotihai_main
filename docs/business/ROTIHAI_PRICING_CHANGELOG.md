@@ -153,3 +153,7 @@ The Finance approval form requests optional reviewer remarks. On approval the se
 ### RH-152 · Incomplete fee tax coverage
 
 Web checkout shows a non-payable estimate with a refresh action when delivery or platform fee GST coverage is missing or ambiguous. Rates and settlement calculations are unchanged.
+
+### Local GST policy worktree
+
+Added opt-in automatic resolution and preview readiness, enrollment gating, charge-specific pending fee messaging and in-place Finance UX. No statutory rates, invoice series, commercial amounts, settlement sources or historical rows were changed. Local regression and rollout notes are in GST_POLICY_VALIDATION.md.

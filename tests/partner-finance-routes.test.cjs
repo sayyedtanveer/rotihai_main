@@ -19,6 +19,8 @@ function setup(){
  const state={profile:binding.profileVersion,overlap:false,approvals:0};
  const adapter={execute:async q=>{
    const text=dialect.sqlToQuery(q).sql;
+   if(text.includes("FROM public.business_company_tax_profiles"))return {rows:state.company?[state.company]:[]};
+   if(text.startsWith("SELECT prepared_by")&&state.automatic)return {rows:[{...row,id:ruleId,facts:state.automatic,supply_key:"automatic"}]};
    if(text.includes("JOIN public.business_onboarding_cases"))return {rows:state.rh140?[{}]:[]};
    if(text.includes("AS today"))return {rows:[{...row,today:"2026-04-01",id:shared,facts:{...facts,policy},supply_key:"global"}]};
    if(text.includes("FROM public.products"))return {rows:state.foreign?[]:[{id:"p"}]};
@@ -34,7 +36,7 @@ function setup(){
    if(text.includes("daterange")&&state.overlap)return {rows:[{}]};
    return {rows:[]};
  },transaction:fn=>fn(adapter)};
- const js=esbuild.buildSync({stdin:{resolveDir:process.cwd(),contents:'export * from "./server/businessGstRegistry"; export * from "./server/businessCheckoutTax"'},
+ const js=esbuild.buildSync({stdin:{resolveDir:process.cwd(),contents:'export * from "./server/businessGstRegistry"; export * from "./server/businessCheckoutTax"; export {sealEvidence} from "./server/onboardingPrivateData"'},
    bundle:true,supported:{"dynamic-import":false},platform:"node",write:false,format:"cjs",packages:"external",external:["./hostedQaPolicy","@shared/db","./adminAuth","./financeWorkspace","./businessFinanceAccess","./partnerFinance","./billing"]}).outputFiles[0].text;
  const mods={"./hostedQaPolicy":{hostedFeatures:()=>state.qa},"@shared/db":{sql,db:adapter},"./adminAuth":{requireAdminOrManager:()=>()=>{}},
    "./financeWorkspace":{registerFinanceWorkspace:()=>{},attachProof:()=>{}},
@@ -46,7 +48,7 @@ function setup(){
  m.exports.registerBusinessGstRoutes({get(){},post(path,auth,fn){routes[path]=fn}});
  const invokeApplication=body=>routes["/api/admin/business-finance/tax-applications"]({body,admin:{adminId:"maker"}},{json:x=>x,status(){return this}});
  const invoke=(suffix,body,adminId="checker",role="manager")=>routes["/api/admin/business-finance/tax-rules"+suffix]({body,admin:{adminId,role},params:{id:ruleId}},{json:x=>x,status(){return this}});
- return {schema:m.exports.companyTax,state,invoke,apply:body=>invokeApplication(body),quote:(deliveryFee=0,platformFee=0)=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee,platformFee},new Date("2026-03-01"))};
+ return {seal:m.exports.sealEvidence,schema:m.exports.companyTax,state,invoke,apply:body=>invokeApplication(body),quote:(deliveryFee=0,platformFee=0)=>m.exports.calculateCheckoutTax(adapter,{chefId:"qa",pincode:"400070",items:[{id:"p",name:"QA",quantity:1,lineTotalPaise:20000}],discount:0,deliveryFee,platformFee},new Date("2026-03-01"))};
 }
 test("shared policy cannot change rate during adoption, maker cannot publish, conflicting scope refused",async()=>{
  const {invoke,state}=setup();
@@ -130,4 +132,24 @@ test("missing delivery or platform tax returns food estimate only and never auth
  }
  state.profile="b".repeat(64);
  await assert.rejects(quote(3000),/changed or expired/);
+});
+
+test("central policy submission and approval recheck registered issuer and preserve maker separation",async()=>{
+ const previous=process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY;
+ try{
+  process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY=require("crypto").randomBytes(32).toString("base64");
+  const {state,invoke,seal}=setup();
+  state.automatic={...facts,policy,supplierId:"verified-partner",automatic:{pincodes:["400070"],provider:"partner",match:"category",ids:["meals"],allowedExceptions:[],document:"tax_invoice"}};
+  const body={supplyKey:"Central",version:1,from:"2026-01-01",facts:state.automatic};
+  await assert.rejects(invoke("",body),/company roles/);
+  state.company={revision:1,sealed:seal(Buffer.from(JSON.stringify({...facts.issuer,entity:"operator",stateCode:"27",constitution:"sole"})),"company-tax:1")};
+  assert.ok((await invoke("",body)).id);
+  await assert.rejects(invoke("/:id/approve",{},"maker"),/different Finance/);
+  const original=state.company;
+  state.company=null;
+  await assert.rejects(invoke("/:id/approve",{}),/company roles/);
+  state.company=original;
+  await invoke("/:id/approve",{});
+  assert.equal(state.approvals,1);
+ }finally{if(previous===undefined)delete process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY;else process.env.ROTIHAI_ONBOARDING_EVIDENCE_KEY=previous}
 });

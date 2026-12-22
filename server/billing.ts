@@ -290,6 +290,7 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
   try {
    return await calculateCheckoutTax(connection,{
     chefId:chef.id,pincode:input.pincode,items,deliveryFee,platformFee:platform,discount,
+    deliveryProvider:chef.chefType==="restaurant"&&hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED==='true')?undefined:'company',
     deferred:!!requestedDay && requestedDay!==indiaGstDay(now),
     needsHybridFinanceReview:chef.chefType==='restaurant' && hybridForNewOrders(process.env.ROTIHAI_HYBRID_DELIVERY_RUNTIME_ENABLED==='true'),
     promoWithCoupon:hasPromotion && discount>0,

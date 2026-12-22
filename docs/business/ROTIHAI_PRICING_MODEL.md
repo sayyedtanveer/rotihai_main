@@ -166,3 +166,9 @@ The Finance approval form requests optional reviewer remarks. On approval the se
 ### RH-152 · Incomplete fee tax coverage
 
 Only validated food tax appears in the estimate. Fee amounts exclude pending tax. A fresh quote with exactly one applicable classification per charged fee is required before payment.
+
+### Reusable GST coverage for food delivery
+
+Finance keeps effective-dated versions in business_gst_rules.facts. An automatic scope adds provider, covered PINs, catalog selector, allowed exceptions and document decision. An approved policy is evaluated against the verified Partner profile and server catalog at quote time. No per-Partner copy is created. The approved provider token verified-partner resolves to the current supplier ID only for Partner-provided supplies. Different approved treatments require separate scopes. A category must represent a tax-homogeneous set of products.
+
+ROTIHAI_TAX_RESOLUTION defaults to legacy checkout. Only the exact value enforce selects strict resolution. The Partner overview previews strict coverage independently. Unverified, conflicting and unsupported decisions block strict quotes. A fee estimate has no payable quote ID. Reuse the existing arithmetic and snapshots. See GST_POLICY_VALIDATION.md for boundaries.

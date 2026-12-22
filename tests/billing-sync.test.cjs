@@ -25,7 +25,7 @@ function harness(deliveryPricingVersion=1, additionalMocks={}){
  mocks['./businessInvoiceModel']={};
  mocks['./businessGstRegistry']={};
  Object.assign(mocks, additionalMocks);
- const cache={};function load(name){if(name==="./businessCheckoutTax")return moduleFile("server/businessCheckoutTax.ts");if(name==="./businessSwitchState")return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);if(mocks[name])return mocks[name];if(!name.startsWith('@shared/'))return require(name);const file='shared/'+name.slice(8)+'.ts';return moduleFile(file);}
+ const cache={};function load(name){if(name==="./gstResolution")return require("tsx/cjs/api").require("../server/gstResolution.ts",__filename);if(name==="./businessCheckoutTax")return moduleFile("server/businessCheckoutTax.ts");if(name==="./businessSwitchState")return require("tsx/cjs/api").require("../server/businessSwitchState.ts",__filename);if(mocks[name])return mocks[name];if(!name.startsWith('@shared/'))return require(name);const file='shared/'+name.slice(8)+'.ts';return moduleFile(file);}
  function moduleFile(file){if(cache[file])return cache[file].exports;const m={exports:{}};cache[file]=m;const code=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports','process',code)(load,m,m.exports,{env});return m.exports;}
  const api=moduleFile('server/billing.ts');
  const input={chefId:'c',items:[{id:'p',quantity:1}],customerLatitude:19.071,customerLongitude:72.881,address:'Flat 1, Road',addressPincode:'400070'};

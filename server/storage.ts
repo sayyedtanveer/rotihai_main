@@ -2421,11 +2421,11 @@ export class MemStorage implements IStorage {
 
   async getChefPayoutDetails(from: Date, to: Date, chefId?: string) {
     try {
-      // Get all orders in date range
-      const allOrders = await db.query.orders.findMany({ where: order => directEarningsFilter(order) });
-      const periodOrders = allOrders.filter(o => {
-        const createdAt = new Date(o.createdAt);
-        return createdAt >= from && createdAt <= to;
+      // The DB writes local wall time into created_at. Compare instants in the same
+      // session zone before Drizzle interprets a zone-less timestamp as UTC.
+      const periodOrders = await db.query.orders.findMany({
+        where: order => sql`${directEarningsFilter(order)}
+          AND ${order.createdAt} BETWEEN ${from.toISOString()}::timestamptz AND ${to.toISOString()}::timestamptz`,
       });
       // Managed delivery and agreed food figures are shown in the order reconciliation panel.
       const filteredOrders = periodOrders.filter(order => !hybridManaged(order));

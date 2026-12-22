@@ -94,8 +94,12 @@ async function main(){
     await financePage.route("**/*",r=>r.request().url().startsWith(origin+"/")?r.continue():r.abort());
     await financePage.addInitScript(token=>{localStorage.setItem("adminToken",token);localStorage.setItem("adminUser",JSON.stringify({id:"ops-super",role:"super_admin",username:"ops-super"}))},maker);
     await financePage.goto(origin+"/admin/business-finance?view=tax");
-    const panel=financePage.locator("details").filter({has:financePage.locator("summary").filter({hasText:"Prepare GST rule"})});
-    await panel.locator("summary").click({timeout:15000});
+    const panel=financePage.getByRole("dialog");
+    async function exceptionForm(){
+      await financePage.getByText("Partner-specific exceptions",{exact:true}).click({timeout:15000});
+      await financePage.getByRole("button",{name:"Prepare an exception"}).click();
+    }
+    await exceptionForm();
     const btn=name=>panel.getByRole("button",{name,exact:true});
     const field=key=>panel.locator('[name="'+key+'"]');
     await btn("Preview").click();
@@ -110,7 +114,9 @@ async function main(){
     await call("POST",finance+"/drafts/tax",409,{revision:0,values:{supplyKey:"stale"}},maker);
     await call("GET",finance+"/drafts/tax",403,undefined,viewer);
     await financePage.reload();
+    await exceptionForm();
     await panel.getByText(/Saved draft · revision/).waitFor();
+    await btn("Resume saved details").click();
     assert.equal(await field("supplyKey").inputValue(),"Training draft");
     const vals={supplyKey:"Training commission",version:"1",from:day,category:"commission",classificationCode:"9963",supplierId:"fixture",issuerId:"fixture",liablePartyId:"fixture",name:"Training issuer",gstin:fixtureIssuer,address:"Training address",placeOfSupply:"27",jurisdiction:"cgst_sgst",treatment:"taxable",rate:"5",inclusive:"no",section95:"no",itcRestricted:"yes",irnRequired:"no",discountTreatment:"reduce_taxable_value",reference:"Fixture only",sourceUrl:food.facts.checkout.sourceUrl,sourceDate:day,legalBasis:"Test decision only"};
     for(const [key,value] of Object.entries(vals)){
@@ -127,7 +133,7 @@ async function main(){
     assert.equal(await field("rate").inputValue(),"5");
     await field("legalBasis").fill("Updated training decision");
     await btn("Preview").click();
-    await btn("Prepare GST rule").click();
+    await btn("Submit for review").click();
     await panel.getByText(/Recorded · Prepare GST rule/).waitFor();
     await btn("Start another").waitFor();
     const training=(await call("GET",finance+"/tax-rules",200,undefined,maker)).rows.find(r=>r.supply_key==="Training commission");
@@ -225,13 +231,13 @@ async function main(){
     const includedFoodGst=checkoutBill.getByText("CGST (2.5%) (included in price)",{exact:true});
     assert.equal(await includedFoodGst.isVisible(),false);
     await checkoutTax.click();
-    await includedFoodGst.waitFor();
+    await checkoutBill.getByText("CGST (2.5%)",{exact:true}).waitFor();
     const expandedBill=await checkoutBill.innerText();
     for(const component of ["CGST","SGST"]){
-      assert.ok(expandedBill.includes(component+" (2.5%) (included in price)"));
+      assert.ok(!expandedBill.includes(component+" (2.5%) (included in price)"));
       assert.ok(expandedBill.includes(component+" (2.5%)"));
     }
-    assert.equal(expandedBill.split("₹1.19").length-1,2);
+    assert.equal(expandedBill.split("₹1.19").length-1,0);
     assert.equal(expandedBill.split("₹3.00").length-1,2);
     assert.doesNotMatch(expandedBill,/Additional GST payable|Total GST accounted for/);
     assert.match(expandedBill,/To Pay\s+₹176\.00/);
@@ -370,6 +376,19 @@ async function main(){
     assert.equal(await documents.getByRole("button",{name:"Download credit note",exact:true}).count(),1);
     if (folder) await documents.screenshot({path:path.join(folder,"customer-web-invoice-full-refund.png")});
     console.log("PASS full refund from confirmed ledger entries; further credit note action stays hidden until issued");
+    const lastCredit=await call("POST",finance+"/invoices/"+invoiceId+"/credit-note",201,{refundId:remaining.refundId},maker);
+    const exportLines=async()=> (await call("GET",finance+"/partner-overview?export=transactions&partner=gst-kitchen",200,undefined,maker)).lines;
+    const creditTotal=lines=>lines.reduce((sum,l)=>sum+Number(l.creditTaxable)+Number(l.creditCgst)+Number(l.creditSgst)+Number(l.creditUtgst)+Number(l.creditIgst),0);
+    assert.equal(creditTotal(await exportLines()),1000);
+    await call("POST",finance+"/invoices/"+lastCredit.id+"/issue",200,{series:"TEST"},checker);
+    const reconciled=await exportLines();
+    assert.equal(creditTotal(reconciled),17600);
+    for(const line of reconciled){
+      assert.equal(line.creditTaxable,line.taxable);
+      assert.equal(line.creditCgst,line.cgst);assert.equal(line.creditSgst,line.sgst);
+    }
+    assert.deepEqual((await db.query("SELECT billing_snapshot FROM orders WHERE id=$1",[order.id])).rows[0].billing_snapshot.tax,quote.tax);
+    console.log("PASS issued partial and remaining credits reconcile to all original GST lines");
     // Reproduce the QA basket on loopback. Delivery and the pending Partner liability are fixtures.
     await db.query("UPDATE products SET price=12 WHERE id='gst-food'");
     await db.query("UPDATE delivery_settings SET price=30 WHERE name='GST fixture delivery'");

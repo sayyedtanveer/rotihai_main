@@ -65,11 +65,15 @@ async function orderSnapshot(tx:FinanceTransaction,input:z.infer<typeof inputSch
   }
   const receipt=(await tx.execute(sql`SELECT provider,transaction_id,amount_paise FROM public.payment_receipts
     WHERE order_id=${order.id} AND currency='INR' AND outcome='confirmed' FOR SHARE`)).rows[0];
+  if(!receipt && bill.payablePaise===0 && bill.walletCreditPaise>0){
+    throw new FinanceError(409,"Wallet-funded order requires verified settlement evidence before issuance.");
+  }
   if(!receipt || Number(receipt.amount_paise)!==bill.payablePaise) {
     throw new FinanceError(409,"Confirmed payment evidence must reconcile to the saved payable amount.");
   }
   if (tax) {
-    if (tax.supplyDay!==input.supplyDay || tax.additionalPaise!==(bill.gstAdditionalPaise ?? 0) ||
+    if(tax.supplyDay!==input.supplyDay)throw new FinanceError(409,"Checkout and delivery fall on different supply days. Finance must confirm the tax point.");
+    if (tax.additionalPaise!==(bill.gstAdditionalPaise ?? 0) ||
       tax.lines.reduce((sum,line)=>sum+line.totalPaise,0)!==bill.payablePaise+bill.walletCreditPaise ||
       tax.lines.some(line=>line.treatment!=="taxable")) {
       throw new FinanceError(409,"The frozen tax point, bill of supply or mixed tax adjustment needs Finance review.");
@@ -301,9 +305,7 @@ export function registerBusinessInvoiceRoutes(app:Express) {
       const issuerCount=(await tx.execute(sql`SELECT count(*)::int AS count FROM public.business_invoices
         WHERE order_id=${invoice.order_id} AND kind='customer'`)).rows[0];
       if(Number(issuerCount.count)>1) throw new FinanceError(409,"This refund requires verified allocation between issuers.");
-      const groups=(await tx.execute(sql`SELECT count(*)::int AS count FROM public.business_invoices
-        WHERE order_id=${invoice.order_id} AND kind='customer'`)).rows[0];
-      if (groups?.count !== 1) throw new FinanceError(409,"Allocate this refund to its original issuer documents before issuing a credit note.");
+      if (Number(issuerCount.count)!==1) throw new FinanceError(409,"Allocate this refund to its original issuer documents before issuing a credit note.");
       const key="refund:"+input.data.refundId;
       const prior=(await tx.execute(sql`SELECT id,original_id FROM public.business_invoices WHERE source_key=${key}`)).rows[0];
       if(prior){
