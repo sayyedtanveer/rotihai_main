@@ -103,6 +103,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
   if(key==="template"&&value==="adjustment")delete next.scope;
   if(key==="template"||key==="category"){delete next.scope;delete next.chefId;delete next.productIds;delete next.pincodes;delete next.reportingCategory;}
   if(key==="template"){if(action!=='tax')delete next.category;if(!next.version)next.version="1";}
+  if(["scope","assignment","category","template","provider","partnerType","registration","constitution","stateCode"].includes(key))delete next.replaces;
   if(key==="scope"||key==="chefId")delete next.productIds;
   if(key==="scope")delete next.chefId;
   if(key==="chefId")delete next.profileVersion;
@@ -166,6 +167,10 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
      if(v.documentModel==="tax_invoice"&&v.treatment!=="taxable")issues.documentModel="This treatment requires Finance review.";
    }
    if(v.assignment==="auto"&&v.scope==="global"&&v.exceptions&&split(v.exceptions).some(id=>!exceptions.some(x=>x.id===id)))issues.exceptions="Choose only current exceptions for this charge.";
+   if(automatic&&v.replaces){
+     if(split(v.replaces).some(id=>!exceptions.some(x=>x.id===id)||split(v.exceptions).includes(id)))issues.replaces="Select an active rule to replace and remove it from Keep individual rules.";
+     else if(v.irnRequired!=="no"||v.documentModel!=="tax_invoice"||v.tcs!=="not_applicable")issues.replaces="Finance must confirm a supported invoice and reporting decision before replacement.";
+   }
    if(checkCode&&!confirmed)issues.classificationCode="Confirm this code for the selected supply before preview.";
    if(v.reattach&&!v.attachment)issues.attachment="Reattach the PDF saved separately from this draft.";
    if(v.scope==="checkout"&&!kitchens.data?.some(k=>k.id===v.chefId))issues.chefId="Choose an available kitchen.";
@@ -246,7 +251,8 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
      const value=v[key]||"";
      const id=action+"-"+key;
      const props={id,disabled:(action==="tax"&&((key==="liablePartyId"&&v.section95==="yes")||(key==="rate"&&!!v.treatment&&v.treatment!=="taxable")))||!!v.policyId&&["template","category","scope","classificationCode","rate","inclusive","section95","itcRestricted","irnRequired","discountTreatment","sourceDate","sourceUrl","legalBasis","reference","placeOfSupply","jurisdiction","treatment"].includes(key),name:key,"aria-label":label,"aria-invalid":!!errors[key],"aria-describedby":id+"-help",required:!optional,className:input,value,onChange:(e:{target:{value:string}})=>change(key,e.target.value)};
-     const display=type==="file"?v.filename:type==="products"?products.filter(x=>split(value).includes(x.id)).map(x=>x.name).join(", "):choices?.[value]||value;
+     const individual=key==="exceptions"||key==="replaces";
+     const display=individual?split(value).map(id=>exceptions.find(x=>x.id===id)?.name||id).join(", "):type==="file"?v.filename:type==="products"?products.filter(x=>split(value).includes(x.id)).map(x=>x.name).join(", "):choices?.[value]||value;
      if(preview)return <div key={key} className="min-w-0 text-sm"><div className="text-muted-foreground">{label}</div><strong className="whitespace-pre-wrap break-words">{display||"—"}</strong></div>;
      return <div key={key} className={"space-y-1.5 text-sm "+(type==="products"?"md:col-span-2":"")}>
       <label htmlFor={id} className="font-medium">{label} <span className="text-xs text-muted-foreground">{optional?"Optional":"Required"}</span></label>
@@ -258,11 +264,11 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
           set({...updateTax(v,"issuerId",use?company.entity:"",policies),name:use?company.name:"",address:use?company.address:"",gstin:use?company.gstin:"",fssai:use?company.fssai||"":"","placeOfSupply":v.placeOfSupply||""});
           show({});warn("");
         }}><option value="">Other registered entity · enter reference below</option><option value="company">{company.name}</option></select>}
-      {(key==="mappingIds"||key==="exceptions")&&<fieldset className="max-h-40 overflow-auto rounded-md border p-2">
-        {(key==="exceptions"?exceptions:catalog||[]).map(x=><label key={x.id} className="flex items-center gap-2 py-1">
+      {(key==="mappingIds"||individual)&&<fieldset className="max-h-40 overflow-auto rounded-md border p-2">
+        {(individual?exceptions:catalog||[]).map(x=><label key={x.id} className="flex items-center gap-2 py-1">
          <input type="checkbox" checked={split(value).includes(x.id)} onChange={e=>change(key,(e.target.checked?[...split(value),x.id]:split(value).filter(a=>a!==x.id)).join(","))}/>{x.name}
         </label>)}
-        {key==="exceptions"&&!exceptions.length&&<span>No active individual rules for this charge.</span>}
+        {individual&&!exceptions.length&&<span>No active individual rules for this charge.</span>}
         {key==="mappingIds"&&!catalog?.length&&<span>Select a mapping and check the catalog. Use only confirmed references.</span>}
        </fieldset>}
       {key==="constitution"&&legalChoices.includes(value)||company&&value===company.entity&&["supplierId","issuerId","liablePartyId","reporterId","payeeId"].includes(key)?<input {...props} type="hidden"/>:type==="products"?<div className="max-h-52 overflow-auto rounded-lg border p-2">{products.length?<><Button type="button" size="sm" variant="outline" disabled={products.length>400} onClick={()=>change(key,products.map(p=>p.id).join(","))}>Select all {products.length} items</Button> <Button type="button" size="sm" variant="ghost" onClick={()=>change(key,"")}>Clear</Button><p>Only group items with the same classification and tax treatment.</p>{products.map(p=><label key={p.id} className="flex gap-2 p-2"><input name={key} type="checkbox" checked={split(value).includes(p.id)} onChange={e=>change(key,(e.target.checked?[...split(value),p.id]:split(value).filter(x=>x!==p.id)).join(","))}/>{p.name}</label>)}</>:v.chefId?"No menu items loaded. Check the kitchen and retry.":"Choose a kitchen first."}</div>
@@ -279,7 +285,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
        </div>}
       </div>
       :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} disabled={key==="issuerRole"&&(v.section95==="yes"?k!=="operator":v.registration==="unregistered"&&k==="partner")} value={k}>{x}</option>)}</select>
-      :simplified&&(key==="mappingIds"||key==="exceptions")?<details open={!!errors[key]||undefined}><summary className="cursor-pointer text-xs">Review or enter reference IDs ({split(value).length})</summary><textarea {...props} rows={2}/></details>
+      :key==="replaces"?null:simplified&&(key==="mappingIds"||key==="exceptions")?<details open={!!errors[key]||undefined}><summary className="cursor-pointer text-xs">Review or enter reference IDs ({split(value).length})</summary><textarea {...props} rows={2}/></details>
       :type==="lines"?<textarea {...props} rows={key==="mappingIds"||key==="exceptions"?1:3}/>:<input {...props} type={type||"text"}/>}
       <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
       {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}
