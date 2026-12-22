@@ -1,20 +1,16 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { db, sql } from "@shared/db";
-import { businessOn } from "./businessSwitchState";
+import { workforceEmailEnabled } from "./emailService";
 import { verifyPassword } from "./partnerAuth";
 import { normalizeCustomerPhone, OtpError } from "./services/customerOtp";
-import { createWorkforceEmailCodes, emailChallengeId, workforceEmail, workforceEmailEnabled } from "./services/workforceEmailCodes";
+import { createWorkforceEmailCodes, emailChallengeId, workforceEmail } from "./services/workforceEmailCodes";
 
 type Role = "partner" | "rider";
 type EmailAccount = { id: string; email: string | null; password_hash: string };
 
-export function workforceCodeAllowed(kind: Role) {
-  return workforceEmailEnabled() && businessOn(kind === "partner" ? "partnerCode" : "riderCode");
-}
-
 export async function workforceEmailAvailable(kind: Role) {
-  if (!workforceCodeAllowed(kind)) return false;
+  if (!workforceEmailEnabled()) return false;
   const table = kind === "partner" ? "public.partner_users" : "public.delivery_personnel";
   const { rows } = await db.execute(sql`SELECT EXISTS (SELECT 1 FROM pg_attribute
     WHERE attrelid=to_regclass(${table}) AND attname='email_verified_at' AND NOT attisdropped) AS ready`);
@@ -108,7 +104,7 @@ export function registerWorkforceEmailSignIn(
     return res.json(await codes.send(input.email, ip, id ? { id, email: input.email } : null, true));
   }));
   app.post(path + "/verify", route(async (req, res) => {
-    if (!workforceCodeAllowed(kind)) throw new OtpError(503, "Email sign-in is currently unavailable.");
+    if (!workforceEmailEnabled()) throw new OtpError(503, "Email sign-in is currently unavailable.");
     const input = verifyCode.parse(req.body);
     const result = codes.confirm(input.challenge, input.code, req.ip ?? "");
     if (result.setup) {

@@ -1,8 +1,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { businessOn } from "../businessSwitchState";
-import { sendOperationsEmail } from "../emailService";
-import { hostedRestricted, qaRecipientAllowed } from "../hostedQaPolicy";
+import { sendWorkforceSignInEmail, workforceEmailEnabled } from "../emailService";
+import { qaRecipientAllowed } from "../hostedQaPolicy";
 import { OtpError } from "./customerOtp";
 
 export const workforceEmail = z.string().trim().toLowerCase().email().max(254);
@@ -11,11 +10,6 @@ const windowMs = 15 * 60_000;
 const expiresMs = 5 * 60_000;
 const secret = randomBytes(32);
 const genericFailure = () => new OtpError(400, "The email code is invalid or expired. Request a new code.");
-
-export function workforceEmailEnabled() {
-  return process.env.ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED === "true" &&
-    !hostedRestricted() && businessOn("email") && Boolean(process.env.RESEND_API_KEY?.trim());
-}
 
 function createLimit() {
   const uses = new Map<string, { count: number; until: number }>();
@@ -32,8 +26,7 @@ function createLimit() {
 const limitDelivery = createLimit();
 
 async function deliver(email: string, code: string, id: string) {
-  await sendOperationsEmail({
-    from: "RotiHai <noreply@rotihai.com>",
+  await sendWorkforceSignInEmail({
     to: email,
     subject: "Your RotiHai verification code",
     text: "Your RotiHai verification code is " + code + ". It expires in 5 minutes. If you did not request this code, you can ignore this message.",

@@ -652,12 +652,26 @@ export async function sendAdminOrderNotification(
   }
 }
 
-export async function sendOperationsEmail(
-  email: { from: string; to: string; subject: string; text: string },
-  idempotencyKey: string,
-) {
-  if (!businessOn("email") || !qaRecipientAllowed("email", email.to)) throw new Error("Email delivery is disabled in hosted QA");
-  const key = process.env.RESEND_API_KEY;
+type TransactionalEmail = { from: string; to: string; subject: string; text: string };
+
+export function workforceEmailEnabled() {
+  return process.env.ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED === "true" &&
+    !hostedRestricted() && Boolean(process.env.RESEND_API_KEY?.trim());
+}
+
+export async function sendWorkforceSignInEmail(email: Omit<TransactionalEmail, "from">, idempotencyKey: string) {
+  if (!workforceEmailEnabled()) throw new Error("Email sign-in delivery is disabled");
+  return sendResendEmail({ ...email, from: "RotiHai <noreply@rotihai.com>" }, idempotencyKey);
+}
+
+export async function sendOperationsEmail(email: TransactionalEmail, idempotencyKey: string) {
+  if (!businessOn("email")) throw new Error("Email delivery is disabled");
+  return sendResendEmail(email, idempotencyKey);
+}
+
+async function sendResendEmail(email: TransactionalEmail, idempotencyKey: string) {
+  if (!qaRecipientAllowed("email", email.to)) throw new Error("Email recipient is not approved for this environment");
+  const key = process.env.RESEND_API_KEY?.trim();
   if (!key) throw new Error("Email provider unavailable");
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
