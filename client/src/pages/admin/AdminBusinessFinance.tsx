@@ -228,7 +228,7 @@ export default function AdminBusinessFinance(){
      {section==="tax"&&<p className="text-sm">Select a submitted version for review. Existing orders retain their original tax amounts.</p>}
      {available.filter(action=>section!=="tax"||(start?.section===section&&start.action===action)).map(action=>{
        const form=<FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
-       exceptions={table.data?.filter(r=>action==="tax"&&r.category===start?.values.category&&(r.facts as Row)?.checkout&&status(r)==="Active").map(r=>({name:String(r.supply_key)+" · v"+r.version,id:String(r.id)}))}
+       exceptions={table.data?.filter(r=>action==="tax"&&r.category===start?.values.category&&(r.facts as Row)?.checkout&&status(r)==="Active").map(r=>({name:String(r.supply_key)+" · v"+r.version+((r.facts as Row).irnRequired?" · IRN required":""),id:String(r.id)}))}
        policies={action==="tax"?table.data?.filter(row=>row.facts&&(row.facts as Row).policy&&status(row)==="Active"&&row.approved_by&&row.prepared_by&&row.approved_by!==row.prepared_by).map(amend):undefined}
        seed={start?.action===action&&start.section===section?start.values:undefined}
        disabled={!session||readiness.data?.financeWrites!==true||(action==="issue"&&readiness.data?.invoiceIssue!==true)}
@@ -249,6 +249,7 @@ export default function AdminBusinessFinance(){
       const id=String(row.id||""),state=status(row),own=[row.prepared_by,row.created_by,row.maker_id].includes(session?.id);
       const pending=section==="tax"&&["Submitted for review","Under review"].includes(state);
       const solo=pending&&own&&session?.role==="super_admin"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&String(row.supply_key).startsWith("QA RH140 ")&&!!(row.facts as Row)?.checkout;
+      const replacements:string[]=(row.facts as any)?.automatic?.replaces??[];
       const rule={id,ruleTitle:String(row.supply_key)+" · v"+row.version};
       const button=(key:string,title:string,values:Values={id})=>available.includes(key)&&<Button size="sm" variant="outline" onClick={()=>begin({section,action:key,values,serial:Date.now()})}>{title}</Button>;
       return <article className="space-y-3 rounded-xl border bg-card p-4" key={id||i}>
@@ -257,6 +258,10 @@ export default function AdminBusinessFinance(){
         {Boolean((row.facts as Row)?.policy)&&<span className="text-sm">{(row.facts as Row)?.automatic?"Automatic policy":"Shared policy · requires Partner application"}</span>}
         {Boolean((row.facts as Row)?.binding)&&<span className="text-sm">Partner application</span>}
         <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize">{state}</span></div>
+       {replacements.length>0&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">For matching orders during these dates this policy replaces {replacements.map(id=>{
+         const old=table.data?.find(r=>r.id===id);
+         return old?String(old.supply_key)+" v"+old.version+" (IRN "+((old.facts as Row)?.irnRequired?"required":"not required")+")":id;
+       }).join(", ")}. Check the new invoice decision before approval.</p>}
        <div className="flex flex-wrap gap-x-5 gap-y-2 break-all text-sm">{["issuer_name","rate_bps","valid_from","valid_until","kind","period_start","period_end","total_paise","statements","revision","code"].filter(k=>row[k]!=null).map(k=><span key={k}><span className="text-muted-foreground">{label(k)} </span>{cell(k,row[k])}</span>)}</div>
        {pending&&<div className="flex flex-wrap gap-2">
         {own?button("cancel","Withdraw submission",rule):<>{button("review","Review or reject",rule)}{button("approveTax","Approve rule",rule)}</>}

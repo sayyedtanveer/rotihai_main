@@ -107,6 +107,24 @@ test("explicit exception only and stale profile rejected",()=>{
  assert.equal(match([common,override]).id,override.id);
  override.binding.profileVersion="changed";assert.throws(()=>match([common,override]),/profile/);
 });
+test("only an approved explicit replacement takes precedence for the matching supply and dates",()=>{
+ const base=policy("restaurant_service"),common=parseApprovedGstRule(base);
+ const match=(r,d=day,i=item)=>resolveScope(r,profile,company,d,pin,"food",i);
+ const prior={...match([common]),id:randomUUID(),automatic:undefined,policy:undefined,irnRequired:true};
+ const snapshot=JSON.stringify(prior);
+ const replacement=parseApprovedGstRule({...base,valid_from:day,valid_until:"2026-06-03",facts:{...base.facts,automatic:{...base.facts.automatic,replaces:[prior.id]}}});
+ assert.equal(match([prior,replacement]).id,common.id);
+ assert.equal(match([replacement,prior]).irnRequired,false);
+ for(const d of ["2026-05-31","2026-06-03"])assert.throws(()=>match([prior,replacement],d),/document/);
+ assert.throws(()=>match([prior,{...replacement,approvalReference:""}]),/document/);
+ assert.throws(()=>match([prior,replacement],day,{...item,categoryId:"other"}),/document/);
+ assert.throws(()=>match([prior,{...replacement,category:"packaged_goods"}]),/classification/);
+ assert.throws(()=>match([prior,{...replacement,id:randomUUID()},replacement]),/Conflicting/);
+ assert.throws(()=>match([{...prior,id:randomUUID()},replacement]),/exception/);
+ assert.equal(JSON.stringify(prior),snapshot);
+ for(const bad of [{replaces:[prior.id,prior.id]},{replaces:[prior.id],allowedExceptions:[prior.id]}])
+  assert.throws(()=>parseApprovedGstRule({...base,facts:{...base.facts,automatic:{...base.facts.automatic,...bad}}}));
+});
 test("readiness distinguishes disabled platform, missing delivery and unverified profiles",async()=>{
  const report=async(rows,enabled)=> (await coverageReport(adapter(source,rows,enabled),day,[profile])).get("a").issues;
  assert.deepEqual(await report(rules.slice(0,2),false),[]);

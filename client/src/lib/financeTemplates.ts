@@ -113,7 +113,8 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
         ...(food?[f("mapping","Menu coverage","Choose categories for a common treatment. Use individual items or variants only when their treatment differs.",{category:"Menu categories",product:"Specific products",variant:"Specific variants"}),
           notes("mappingIds","Classification scope","Tick every menu entry covered by the same classification. Leave differently taxed items out.")]:[]),
         f("documentModel","Approved document","Only supported, confirmed tax invoices can be issued.",{tax_invoice:"Tax invoice",finance_review:"Require Finance review"}),
-        notes("exceptions","Allowed exception rules","Select approved exceptions only. Without permission, conflicts block checkout.",true));
+        notes("exceptions","Keep individual rules","These approved exceptions keep priority over this policy for matching orders.",true),
+        notes("replaces","Replace individual rules","Only where both rules match. The new approved policy takes priority during its effective dates. Previous orders stay unchanged. Review any change to invoice requirements.",true));
     }
   }
   if(v.scope==="checkout"){
@@ -173,9 +174,9 @@ export function validate(groups:Group[],v:Values){
   if((options&&Object.keys(options).length&&!Object.hasOwn(options,x))||tests[key]&&!tests[key].test(x))errors[key]="Check "+label.toLowerCase()+". "+field.help;
   if(type==="date"&&(!/^\d{4}-\d\d-\d\d$/.test(x)||!Number.isFinite(Date.parse(x))||new Date(x).toISOString().slice(0,10)!==x))errors[key]="Enter a valid date.";
   if(key==="issuerJurisdictions"&&x.split("\n").some(row=>{const [id,j,...rest]=row.split(",").map(s=>s.trim());return !gst.test(id)||!["igst","cgst_sgst","cgst_utgst"].includes(j)||rest.length}))errors[key]=field.help;
-  if(["statementIds","pincodes","productIds","mappingIds","exceptions"].includes(key)){
+  if(["statementIds","pincodes","productIds","mappingIds","exceptions","replaces"].includes(key)){
    const ids=split(x);
-   if(!ids.length||ids.length> (key==="statementIds"?100:400)||new Set(ids).size!==ids.length||ids.some(s=>key==="statementIds"||key==="exceptions"?!uuid.test(s):key==="pincodes"?!/^\d{6}$/.test(s):false))errors[key]="Use valid, unique entries.";
+   if(!ids.length||ids.length> (key==="statementIds"?100:400)||new Set(ids).size!==ids.length||ids.some(s=>key==="statementIds"||key==="exceptions"||key==="replaces"?!uuid.test(s):key==="pincodes"?!/^\d{6}$/.test(s):false))errors[key]="Use valid, unique entries.";
   }
   if(["until","to"].includes(key)&&x<=v.from)errors[key]="End date must be later than the start.";
   if(key==="sourceDate"&&x>v.from)errors[key]="Source must already apply on the start date.";
@@ -202,7 +203,7 @@ export function payload(action:string,v:Values){
   const provider=charge(category)==="food"?"partner":charge(category)==="platform"?"company":v.provider;
   const checkout=v.scope==="checkout"?{charge:charge(category),chefId,productIds:charge(category)==="food"?split(v.productIds):[],pincodes:split(v.pincodes),placeOfSupply,jurisdiction,treatment,sourceUrl,sourceEffectiveDate:sourceDate,reportingCategory}:undefined;
   return {supplyKey,version:Number(v.version),from,until:until||undefined,attachment,facts:{
-   ...(auto?{automatic:{provider,pincodes:split(v.pincodes),match:charge(category)==="food"?v.mapping:"fee",ids:charge(category)==="food"?split(v.mappingIds):[],allowedExceptions:split(v.exceptions),document:v.documentModel}}:{}),
+   ...(auto?{automatic:{provider,pincodes:split(v.pincodes),match:charge(category)==="food"?v.mapping:"fee",ids:charge(category)==="food"?split(v.mappingIds):[],allowedExceptions:split(v.exceptions),...(split(v.replaces).length?{replaces:split(v.replaces)}:{}),document:v.documentModel}}:{}),
    ...(v.scope==="global"?{policy:{partnerType:v.partnerType,constitution:v.constitution,stateCode:v.stateCode,registration:v.registration,issuerRole:v.issuerRole,reporterId:v.reporterId,payeeId:v.payeeId,tcs:v.tcs}}:{}),
    ...(checkout&&v.policyId?{binding:{policyId:v.policyId,policyVersion:Number(v.policyVersion),profileVersion:v.profileVersion}}:{}),
    category,legalBasis,classificationCode,supplierId:auto&&provider==="partner"?"verified-partner":checkout?.charge==="food"?chefId:v.supplierId,issuerId,liablePartyId,

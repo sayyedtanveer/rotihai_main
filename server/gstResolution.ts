@@ -48,9 +48,19 @@ export function resolveScope(rules:Rule[],profile:Profile,company:Company|undefi
     jurisdiction:m.jurisdiction,treatment:m.treatment,sourceUrl:m.sourceUrl,sourceEffectiveDate:m.sourceDate,reportingCategory:r.category}});
  }
  if(scoped.length>1||defaults.length>1)throw Error("Conflicting approved "+charge+" rules");
- if(scoped.length&&defaults.length&&!defaults[0].automatic?.allowedExceptions.includes(scoped[0].id))
-   throw Error("Unapproved exception to shared "+charge+" policy");
- const selected=scoped[0]??defaults[0];
+ // Only a matching approved default can replace a named individual rule.
+ // For every other item, date and Partner the original decision remains in force.
+ const prior=scoped[0],shared=defaults[0];
+ const replace=prior&&shared?.automatic?.replaces?.includes(prior.id);
+ if(prior&&shared){
+   if(replace){
+     if(shared.automatic?.allowedExceptions.includes(prior.id)||prior.category!==shared.category||
+       prior.checkout?.jurisdiction!==shared.checkout?.jurisdiction||prior.supplierId!==shared.supplierId)
+       throw Error("Review replacement classification and supplier");
+   }else if(!shared.automatic?.allowedExceptions.includes(prior.id))
+     throw Error("Unapproved exception to shared "+charge+" policy");
+ }
+ const selected=replace?shared:prior??shared;
  if(!selected)throw Error((expired?"Expired ":scheduled?"Future ":"Missing ")+charge+" classification for PIN "+pin);
  if(!selected.checkout||selected.checkout.treatment!=="taxable"||selected.irnRequired)
    throw Error("Finance review required for document treatment");

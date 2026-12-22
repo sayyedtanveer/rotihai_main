@@ -235,6 +235,24 @@ function policy(category){
  assert.equal(new Set([...first.rows,...second.rows].map(x=>x.id)).size,111);
  assert.equal(second.next,undefined);
  console.log("PASS all 111 history rows with equal creation timestamps");
+ const submit=(facts,supplyKey,status=201)=>call("POST",finance+"/tax-rules",status,{facts,supplyKey,version:1,from:day},maker);
+ const sign=id=>call("POST",finance+"/tax-rules/"+id+"/approve",200,{remarks:"Synthetic replacement"},checker);
+ const prior=policy("restaurant_service").facts;
+ delete prior.policy;delete prior.automatic;
+ prior.irnRequired=true;prior.supplierId="gst-kitchen";
+ prior.checkout={charge:"food",chefId:"gst-kitchen",productIds:["gst-food"],pincodes:[pin],placeOfSupply:"27",jurisdiction:"cgst_sgst",treatment:"taxable",sourceUrl:prior.documentation.sourceUrl,sourceEffectiveDate:prior.documentation.sourceDate,reportingCategory:"restaurant_service"};
+ const old=await submit(prior,"fixture-old");
+ const change=policy("restaurant_service").facts;
+ change.automatic.replaces=[old.id];
+ await submit(change,"not-approved",409);
+ await sign(old.id);
+ change.automatic.pincodes=["499999"];
+ await submit(change,"wrong-pin",409);
+ change.automatic.pincodes=[pin];
+ const replacement=await submit(change,"fixture-switch");
+ await sign(replacement.id);
+ assert.equal((await db.query("SELECT facts FROM business_gst_rules WHERE id=$1",[old.id])).rows[0].facts.irnRequired,true);
+ console.log("PASS reviewed replacement, wrong PIN and unapproved reference rejected, original IRN retained");
  }finally{await db.end()}
 }
 main().catch(e=>{console.error(e.message,e.stack?.split("\n").slice(-3));process.exitCode=1});

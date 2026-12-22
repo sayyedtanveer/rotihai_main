@@ -39,6 +39,7 @@ const automatic = z.object({
   match:z.enum(["fee","category","product","variant"]),
   ids:z.array(identity).max(400),
   allowedExceptions:z.array(z.string().uuid()).max(100),
+  replaces:z.array(z.string().uuid()).min(1).max(100).optional(),
   document:z.enum(["tax_invoice","finance_review"])
 }).strict();
 const facts = z.object({
@@ -58,6 +59,9 @@ const facts = z.object({
   const a=value.automatic;
   if(a){
     const food=["restaurant_service","packaged_goods"].includes(value.category);
+    if(a.replaces && (new Set(a.replaces).size!==a.replaces.length || a.replaces.some(id=>a.allowedExceptions.includes(id)) ||
+       value.irnRequired || a.document!=="tax_invoice" || value.policy?.tcs!=="not_applicable"))
+      ctx.addIssue({code:"custom",message:"A replacement needs distinct approved rules and a supported invoice decision."});
     if((a.provider==="partner" && value.supplierId!=="verified-partner") || !value.policy || !value.documentation || value.category==="commission" ||
        (food && a.provider!=="partner") || (value.category==="platform_service" && a.provider!=="company") ||
        (food ? a.match==="fee" || !a.ids.length : a.match!=="fee" || a.ids.length>0) ||
@@ -141,7 +145,7 @@ async function verifyBinding(tx:FinanceTransaction,document:z.infer<typeof facts
 
 export const companyTax=taxParty.extend({entity:identity,constitution:identity,stateCode:z.string()}).strict()
   .refine(p=>Object.hasOwn(stateChoices,p.stateCode)&&p.gstin.startsWith(p.stateCode));
-async function validateAutomatic(tx:FinanceTransaction,rule:z.infer<typeof facts>){
+async function validateAutomatic(tx:FinanceTransaction,rule:z.infer<typeof facts>,from:string,until?:string){
   const a=rule.automatic;
   if(!a)return;
   const company=await currentTaxCompany(tx);
@@ -153,6 +157,18 @@ async function validateAutomatic(tx:FinanceTransaction,rule:z.infer<typeof facts
     throw new FinanceError(409,"Verify the company roles and issuer against the registered profile. Use an individual rule for a Partner issuer.");
   if(new Set(a.ids).size!==a.ids.length||new Set(a.pincodes).size!==a.pincodes.length)
     throw new FinanceError(400,"Remove repeated classifications or PINs.");
+  if(a.replaces){
+    // Validate the exact prior approvals at preparation and again at independent approval.
+    const old=await tx.execute(sql`SELECT r.id FROM public.business_gst_rules r
+      JOIN public.business_gst_approvals b ON b.rule_id=r.id
+      WHERE r.id::text IN (SELECT jsonb_array_elements_text(${JSON.stringify(a.replaces)}::jsonb))
+        AND r.facts ? 'checkout' AND r.facts->>'category'=${rule.category}
+        AND r.facts->'checkout'->>'placeOfSupply'=${rule.documentation!.placeOfSupply}
+        AND r.facts->'checkout'->>'jurisdiction'=${rule.documentation!.jurisdiction}
+        AND r.facts->'checkout'->'pincodes' ?| ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(a.pincodes)}::jsonb))
+        AND daterange(r.valid_from,r.valid_until,'[)') && daterange(${from}::date,${until??null}::date,'[)')`);
+    if(old.rows.length!==a.replaces.length)throw new FinanceError(409,"Select previously approved individual rules with matching charge, state, PIN and dates.");
+  }
   if(a.allowedExceptions.length){
     const approved=await tx.execute(sql`SELECT r.id FROM public.business_gst_rules r
       JOIN public.business_gst_approvals a ON r.id=a.rule_id
@@ -291,7 +307,7 @@ export function registerBusinessGstRoutes(app:Express) {
     const id=randomUUID();
     await db.transaction(async tx=>{
       await financePermission(tx,actor,"tax_prepare");
-      await validateAutomatic(tx,document);
+      await validateAutomatic(tx,document,from,until);
       await verifyBinding(tx,document,from,until);
       await tx.execute(sql`INSERT INTO public.business_gst_rules(id,supply_key,version,valid_from,valid_until,facts,prepared_by)
         VALUES(${id},${supplyKey},${version},${from}::date,${until ?? null}::date,${JSON.stringify(document)}::jsonb,${actor})`);
@@ -336,7 +352,7 @@ export function registerBusinessGstRoutes(app:Express) {
       }
       const current=rule.rows[0];
       const candidate=facts.parse(current.facts);
-      await validateAutomatic(tx,candidate);
+      await validateAutomatic(tx,candidate,String(current.valid_from),current.valid_until?String(current.valid_until):undefined);
       await verifyBinding(tx,candidate,String(current.valid_from),current.valid_until?String(current.valid_until):undefined);
       if(candidate.checkout){
         const scope=candidate.checkout;

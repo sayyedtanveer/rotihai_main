@@ -17,6 +17,7 @@ const fixture=()=>{
     documentation:{template:i?'delivery':'food',treatment:'taxable',sourceDate:'2026-01-01',jurisdiction:'cgst_sgst',placeOfSupply:'27',reference:'QA only',sourceUrl:'https://cbic-gst.gov.in/qa'},rateBps:i?1800:500,inclusive:false,automatic:{match:i?'fee':'category',ids:i?[]:['meals'],pincodes:['400070'],provider:i?'company':'partner',allowedExceptions:[],document:'tax_invoice'}}}));
  rules.push({...rules[0],id:'00000000-0000-4000-8000-000000000002',supply_key:'Restaurant profile',facts:{...rules[0].facts,policy:{...rules[0].facts.policy,partnerType:'RESTAURANT',stateCode:'29'}}});
  rules.push({...rules[0],id:'00000000-0000-4000-8000-000000000003',supply_key:'Home Chef profile',facts:{...rules[0].facts,policy:{...rules[0].facts.policy,partnerType:'HOME_CHEF'}}});
+ rules.push({...rules[0],id:"00000000-0000-4000-8000-000000000004",supply_key:"Previous kitchen",facts:{category:"restaurant_service",irnRequired:true,checkout:{chefId:"a"}}});
  return {post:async(url,body)=>{window.reviewed={url,body};return {data:{}}},get:async url=>({data:url.endsWith('partner-overview')?{day:'2026-01-01',rows,exceptions:[],statements:[],transactions:[],invoices:{}}:url.endsWith('company-tax')?{profile,revision:1,editable:true}:url.endsWith('tax-rules')?{rows:rules}:url.endsWith('/status')?{financeWrites:true}:url.startsWith('/api/admin')?{revision:0}:[]})}
 };
 (async()=>{
@@ -91,6 +92,9 @@ const fixture=()=>{
  await page.locator('[name=classificationCode]').first().waitFor();
  await page.getByText('Advanced Tax & Compliance',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));
  await snap('advanced');
+ const previous=page.getByRole('checkbox',{name:/Previous kitchen/});
+ assert.equal(await previous.count(),2);
+ await previous.last().check();
  await page.getByLabel("I checked 996331 for this supply").check();
  await page.getByRole('button',{name:'Preview',exact:true}).click();
  await page.getByRole('button',{name:'Submit for review'}).click();
@@ -99,6 +103,7 @@ const fixture=()=>{
  assert.equal(request.body.facts.supplierId,'verified-partner');
  assert.equal(request.body.facts.policy.partnerType,'both');
  assert.equal(request.body.facts.checkout,undefined);
+ assert.deepEqual(request.body.facts.automatic.replaces,["00000000-0000-4000-8000-000000000004"]);
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Set up Partner commission',exact:true}).click();
  assert.equal(await select('scope').count(),0);
