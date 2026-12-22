@@ -1,3 +1,4 @@
+import { WorkforceEmailSignIn } from "@/components/WorkforceEmailSignIn";
 import { PortalEntry } from "@/components/PortalEntry";
 import { useState } from "react";
 import { useLocation } from "wouter";
@@ -14,6 +15,15 @@ export default function PartnerLogin() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+
+  function finishLogin(data: { accessToken: string; partner: { chefId: string; chefName: string } }) {
+    if (!data.accessToken || !data.partner) throw new Error("Invalid response from server");
+    localStorage.setItem("partnerToken", data.accessToken);
+    localStorage.setItem("partnerChefId", data.partner.chefId);
+    localStorage.setItem("partnerChefName", data.partner.chefName || "Partner");
+    toast({ title: "Login successful", description: `Welcome back, ${data.partner.chefName}!` });
+    setLocation("/partner/dashboard");
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,22 +55,7 @@ export default function PartnerLogin() {
         password
       });
 
-      const data = response.data;
-
-      if (!data.accessToken || !data.partner) {
-        throw new Error("Invalid response from server");
-      }
-
-      localStorage.setItem("partnerToken", data.accessToken);
-      localStorage.setItem("partnerChefId", data.partner.chefId);
-      localStorage.setItem("partnerChefName", data.partner.chefName || "Partner");
-
-      toast({
-        title: "Login successful",
-        description: `Welcome back, ${data.partner.chefName}!`,
-      });
-
-      setLocation("/partner/dashboard");
+      finishLogin(response.data);
     } catch (error: any) {
       toast({
         title: "Login failed",
@@ -119,5 +114,6 @@ export default function PartnerLogin() {
                 {isLoading ? "Logging in..." : "Login to Dashboard"}
               </Button>
             </form>
+    <WorkforceEmailSignIn path="/api/partner/auth/email-code" signedIn={finishLogin} />
   </PortalEntry>;
 }

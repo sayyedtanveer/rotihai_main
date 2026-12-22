@@ -35,6 +35,7 @@ type Application = {
   kind: "partner" | "rider"; state: string; approvalState: string; canRequestChange?:boolean; ready: boolean;
   steps: Step[]; acceptedAt: string | null; canAcceptAgreement?: boolean; signedCopyAllowed?:boolean;
   intakeOtpRequired?: boolean;
+  canVerifyMobile?: boolean;
   assisted?: boolean;
   agreement?: { id: string; terms: string; version: number; content_digest: string; effective_from?: string };
   localQa?: { enabled: boolean; enrolled: boolean; steps?: string[]; missing?: string[]; phase?: string };
@@ -75,7 +76,7 @@ class ApplicationError extends Error {
 async function request<T>(token: string, suffix = "", method = "GET", body?: unknown, caseId?: string): Promise<T> {
   if (method !== "GET" && !navigator.onLine) throw new Error("You’re offline. Your edits are still here. Reconnect to save them.");
   const rider = new URLSearchParams(window.location.search).get("kind") === "rider";
-  const riderAccountRoute = rider && /^\/(start|otp\/|register|session$)/.test(suffix);
+  const riderAccountRoute = rider && /^\/(start|otp\/|register|contact\/phone\/|session$|session\/email-code(?:\/|$))/.test(suffix);
   const response = await fetch(getApiUrl(path + (riderAccountRoute ? "/rider" : "") + suffix + (rider ? "?kind=rider" : "")), {
     method, credentials: token ? "omit" : "include", cache: "no-store", referrerPolicy: "no-referrer",
     headers: {
@@ -95,35 +96,43 @@ const initialToken = () => {
   return /^[0-9a-f]{64}$/.test(value) ? value : "";
 };
 
-function AssistedMobileVerification({ kind, send, verified }: {
+function ApplicationMobileVerification({ kind, send, verified, collectMobile = false }: {
   kind: Application["kind"];
   send: <T>(suffix: string, method: string, body?: unknown) => Promise<T>;
   verified: () => void;
+  collectMobile?: boolean;
 }) {
+  const [phone, setPhone] = useState("");
   const [challenge, setChallenge] = useState("");
   const [code, setCode] = useState("");
-  const prefix = (kind === "rider" ? "/rider" : "") + "/assisted/otp";
+  const prefix = collectMobile ? "/contact/phone" : (kind === "rider" ? "/rider" : "") + "/assisted/otp";
   const requestCode = useMutation({
-    mutationFn: () => send<{ challenge: string; qaTest?: boolean }>(prefix + "/send", "POST"),
+    mutationFn: () => send<{ challenge: string; qaTest?: boolean }>(prefix + "/send", "POST", collectMobile ? { phone } : undefined),
     onSuccess: data => { setChallenge(data.challenge); setCode(""); },
   });
   const verify = useMutation({
-    mutationFn: () => send(prefix + "/verify", "POST", { challenge, code }),
+    mutationFn: () => send(prefix + "/verify", "POST", { challenge, code, ...(collectMobile ? { phone } : {}) }),
     onSuccess: () => { setCode(""); verified(); },
   });
   const failure = verify.error ?? requestCode.error;
   const busy = requestCode.isPending || verify.isPending;
   return <section className="rh-card mx-auto max-w-lg space-y-4 p-5">
     <h2 className="rh-heading text-xl">Verify your mobile number</h2>
-    <p className="text-sm">{requestCode.data?.qaTest ? "QA test mode. Enter the six-digit test code from the Super Admin. No SMS was sent." : "Request a code for the mobile number on this application to review the saved details and read the agreement."}</p>
+    <p className="text-sm">{requestCode.data?.qaTest ? "QA test mode. Enter the six-digit test code from the Super Admin. No SMS was sent." : collectMobile
+      ? "Verify the mobile number you will use for this account. This step is required before approval."
+      : "Request a code for the mobile number on this application to review the saved details and read the agreement."}</p>
     <form className="space-y-3" onSubmit={event => { event.preventDefault(); if (!busy && /^\d{6}$/.test(code)) verify.mutate(); }}>
+      {collectMobile && <label className="grid gap-1 text-sm font-medium">Mobile number
+        <input className="rh-control" value={phone} onChange={event => { setPhone(event.target.value); setChallenge(""); setCode(""); }}
+          type="tel" autoComplete="tel" inputMode="tel" disabled={busy} />
+      </label>}
       {challenge && <label className="grid gap-1 text-sm font-medium">Verification code
         <input className="rh-control" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
           inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
       </label>}
       <div className="flex flex-wrap gap-2">
         {challenge && <Button type="submit" className="rh-primary" disabled={busy || code.length !== 6}>Verify code</Button>}
-        <Button type="button" variant={challenge ? "outline" : "default"} disabled={busy} onClick={() => { verify.reset(); requestCode.mutate(); }}>
+        <Button type="button" variant={challenge ? "outline" : "default"} disabled={busy || (collectMobile && !phone.trim())} onClick={() => { verify.reset(); requestCode.mutate(); }}>
           {requestCode.isPending ? "Sending…" : challenge ? "Send a new code" : "Send verification code"}
         </Button>
       </div>
@@ -523,7 +532,7 @@ export default function BusinessApplication() {
         </li>)}
       </ol>
     </details>}
-    {record?.intakeOtpRequired && !sessionExpired && <AssistedMobileVerification key={record.caseId} kind={record.kind}
+    {record?.intakeOtpRequired && !sessionExpired && <ApplicationMobileVerification key={record.caseId} kind={record.kind}
       send={authenticatedRequest} verified={() => void application.refetch()} />}
     {record && !record.intakeOtpRequired && <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]">
       <section className="rh-card space-y-2.5 p-4 sm:p-5" aria-label="Readiness Passport">
@@ -606,6 +615,9 @@ export default function BusinessApplication() {
           <p role="status" className="text-sm text-destructive">Compare this section against the original evidence, correct the details and save a new version.</p>}
         {activeStep?.verifiedByOtp ? <div className="space-y-3"><p className="flex items-center gap-2"><CheckCircle2 size={18} /> Your mobile number is verified by OTP.</p>
           {next && <Button className="min-h-11" onClick={() => changeStep(next.requirement)}>{words.next}</Button>}</div>
+        : active === "verified_mobile" && record.canVerifyMobile
+          ? <ApplicationMobileVerification key={record.caseId} kind={record.kind} collectMobile
+              send={authenticatedRequest} verified={() => void application.refetch()} />
         : active === "agreement" ? agreementPanel
         : active === "legal_identity" && record.localQa?.enrolled ? <div className="space-y-2">
           <p className="text-sm">The labeled synthetic identity document is saved for local QA review.</p>

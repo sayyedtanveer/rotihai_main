@@ -212,7 +212,7 @@ export const deliveryPersonnelStatusEnum = pgEnum("delivery_personnel_status", [
 export const deliveryPersonnel = pgTable("delivery_personnel", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
-  phone: text("phone").notNull().unique(),
+  phone: text("phone").unique(),
   email: text("email"),
   passwordHash: text("password_hash").notNull(),
   status: deliveryPersonnelStatusEnum("status").notNull().default("available"),

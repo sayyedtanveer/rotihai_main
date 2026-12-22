@@ -1,8 +1,34 @@
-import type { Express } from "express";
+import type { Express, Response } from "express";
+import { registerWorkforceEmailSignIn } from "./workforceEmailSignIn";
 import { generateAccessToken, generateRefreshToken, verifyPassword, hashPassword, partnerDashboardAvailable, requirePartner, type AuthenticatedPartnerRequest } from "./partnerAuth";
 import { storage } from "./storage";
 
 export function registerPartnerAccountRoutes(app: Express) {
+  async function finishSignIn(res: Response, partner: NonNullable<Awaited<ReturnType<typeof storage.getPartnerById>>>) {
+    const chef = await storage.getChefById(partner.chefId);
+    if (!chef) return res.status(500).json({ message: "Account configuration error. Please contact admin." });
+    if (!await partnerDashboardAvailable(partner.chefId)) {
+      return res.status(403).json({ message: "Your kitchen is awaiting activation. Continue your application to check its status." });
+    }
+    await storage.updatePartnerLastLogin(partner.id);
+    res.cookie("partnerRefreshToken", generateRefreshToken(partner), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    });
+    return res.json({
+      accessToken: generateAccessToken(partner),
+      partner: { id: partner.id, username: partner.username, chefId: partner.chefId, chefName: chef.name },
+    });
+  }
+
+  registerWorkforceEmailSignIn(app, "/api/partner/auth/email-code", "partner", async (_req, res, id) => {
+    const partner = await storage.getPartnerById(id);
+    if (!partner) return res.status(401).json({ message: "We could not verify those sign-in details." });
+    return finishSignIn(res, partner);
+  }, { allowSetup: true });
+
   // Partner auth routes
   app.post("/api/partner/auth/login", async (req, res) => {
     try {
@@ -49,42 +75,7 @@ export function registerPartnerAccountRoutes(app: Express) {
         return;
       }
 
-      // Verify chef exists
-      const chef = await storage.getChefById(partner.chefId);
-      if (!chef) {
-        console.log("❌ Chef not found for partner:", partner.chefId);
-        res.status(500).json({ message: "Account configuration error. Please contact admin." });
-        return;
-      }
-
-      if (!await partnerDashboardAvailable(partner.chefId)) return res.status(403).json({ message: "Your kitchen is awaiting activation. Continue your application to check its status." });
-
-      await storage.updatePartnerLastLogin(partner.id);
-
-      const accessToken = generateAccessToken(partner);
-      const refreshToken = generateRefreshToken(partner);
-
-      // Set refresh token in httpOnly cookie
-      res.cookie("partnerRefreshToken", refreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-      });
-
-      // Get chef name (chef variable already declared above)
-      const chefName = chef ? chef.name : "Unknown Chef";
-
-      console.log("✅ Partner login successful:", partner.username, "Chef:", chefName);
-      res.json({
-        accessToken,
-        partner: {
-          id: partner.id,
-          username: partner.username,
-          chefId: partner.chefId,
-          chefName: chefName
-        }
-      });
+      return await finishSignIn(res, partner);
     } catch (error: any) {
       console.error("❌ Partner login error:", error);
       res.status(500).json({ message: "Internal server error" });

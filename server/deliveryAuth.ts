@@ -39,22 +39,17 @@ export async function verifyPassword(
   return bcrypt.compare(password, hash);
 }
 
+function deliveryTokenPayload(deliveryPerson: DeliveryPersonnel): DeliveryTokenPayload {
+  if (!deliveryPerson.phone) throw new Error("Delivery sign-in requires an assigned mobile number");
+  return { deliveryId: deliveryPerson.id, name: deliveryPerson.name, phone: deliveryPerson.phone };
+}
+
 export function generateDeliveryToken(deliveryPerson: DeliveryPersonnel): string {
-  const payload: DeliveryTokenPayload = {
-    deliveryId: deliveryPerson.id,
-    name: deliveryPerson.name,
-    phone: deliveryPerson.phone,
-  };
-  return jwt.sign(payload, deliverySigningKey(), { expiresIn: JWT_EXPIRES_IN });
+  return jwt.sign(deliveryTokenPayload(deliveryPerson), deliverySigningKey(), { expiresIn: JWT_EXPIRES_IN });
 }
 
 export function generateRefreshToken(deliveryPerson: DeliveryPersonnel): string {
-  const payload: DeliveryTokenPayload = {
-    deliveryId: deliveryPerson.id,
-    name: deliveryPerson.name,
-    phone: deliveryPerson.phone,
-  };
-  return jwt.sign(payload, deliverySigningKey(), { expiresIn: REFRESH_TOKEN_EXPIRES_IN });
+  return jwt.sign(deliveryTokenPayload(deliveryPerson), deliverySigningKey(), { expiresIn: REFRESH_TOKEN_EXPIRES_IN });
 }
 
 export function verifyToken(token: string): DeliveryTokenPayload | null {
