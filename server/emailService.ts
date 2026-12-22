@@ -1,5 +1,6 @@
 import { businessOn } from "./businessSwitchState";
 import { hostedFeatures, hostedRestricted, qaRecipientAllowed } from "./hostedQaPolicy";
+import { z } from "zod";
 import { Resend } from "resend";
 
 let resend: Resend | null = null;
@@ -654,6 +655,12 @@ export async function sendAdminOrderNotification(
 
 type TransactionalEmail = { from: string; to: string; subject: string; text: string };
 
+export const workforceEmail = z.string().trim().toLowerCase().email().max(254);
+
+export const workforceRecipientAllowed: typeof qaRecipientAllowed = (kind, recipient, env = process.env) =>
+  kind === "email" && workforceEmail.safeParse(recipient).success &&
+  (hostedFeatures(env) || qaRecipientAllowed(kind, recipient, env));
+
 export function workforceEmailEnabled() {
   return process.env.ROTIHAI_WORKFORCE_EMAIL_OTP_ENABLED === "true" &&
     !hostedRestricted() && Boolean(process.env.RESEND_API_KEY?.trim());
@@ -662,7 +669,7 @@ export function workforceEmailEnabled() {
 export async function sendWorkforceSignInEmail(email: Omit<TransactionalEmail, "from">, idempotencyKey: string) {
   if (!workforceEmailEnabled()) throw new Error("Email sign-in delivery is disabled");
   const from = hostedFeatures() ? "RotiHai QA <noreply@qa.rotihai.com>" : "RotiHai <noreply@rotihai.com>";
-  return sendResendEmail({ ...email, from }, idempotencyKey);
+  return sendResendEmail({ ...email, from }, idempotencyKey, workforceRecipientAllowed);
 }
 
 export async function sendOperationsEmail(email: TransactionalEmail, idempotencyKey: string) {
@@ -670,8 +677,8 @@ export async function sendOperationsEmail(email: TransactionalEmail, idempotency
   return sendResendEmail(email, idempotencyKey);
 }
 
-async function sendResendEmail(email: TransactionalEmail, idempotencyKey: string) {
-  if (!qaRecipientAllowed("email", email.to)) throw new Error("Email recipient is not approved for this environment");
+async function sendResendEmail(email: TransactionalEmail, idempotencyKey: string, allowed = qaRecipientAllowed) {
+  if (!allowed("email", email.to)) throw new Error("Email recipient is not approved for this environment");
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) throw new Error("Email provider unavailable");
   const response = await fetch("https://api.resend.com/emails", {

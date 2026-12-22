@@ -1,10 +1,10 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sendWorkforceSignInEmail, workforceEmailEnabled } from "../emailService";
-import { qaRecipientAllowed } from "../hostedQaPolicy";
+import { workforceRecipientAllowed, workforceEmail } from "../emailService";
 import { OtpError } from "./customerOtp";
 
-export const workforceEmail = z.string().trim().toLowerCase().email().max(254);
+export { workforceEmail };
 export const emailChallengeId = z.string().regex(/^[0-9a-f]{64}$/);
 const windowMs = 15 * 60_000;
 const expiresMs = 5 * 60_000;
@@ -39,11 +39,11 @@ function digest(id: string, code: string) {
 
 /** A distinct store per role and action keeps codes scoped to their issuing flow. */
 export function createWorkforceEmailCodes<T>({
-  send = deliver, now = Date.now, allowed = qaRecipientAllowed, enabled = workforceEmailEnabled,
+  send = deliver, now = Date.now, allowed = workforceRecipientAllowed, enabled = workforceEmailEnabled,
 }: {
   send?: typeof deliver;
   now?: () => number;
-  allowed?: typeof qaRecipientAllowed;
+  allowed?: typeof workforceRecipientAllowed;
   enabled?: () => boolean;
 } = {}) {
   const limit = createLimit();
@@ -52,6 +52,7 @@ export function createWorkforceEmailCodes<T>({
   return {
     async send(email: string, ip: string, context: T | null, privateResponse = false) {
       if (!enabled()) throw new OtpError(503, "Email verification is currently unavailable.");
+      email = workforceEmail.parse(email);
       const started = now();
       limit("send-ip:" + ip, 8, started);
       limit("send-address:" + email, 1, started, 30_000);
