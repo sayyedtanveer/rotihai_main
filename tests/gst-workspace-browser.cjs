@@ -1,0 +1,88 @@
+// Offline screenshots of actual Finance content. Only the authenticated shell and data are fixtures.
+const {chromium}=require(process.env.ROTIHAI_OPS_PLAYWRIGHT_MODULE||'@playwright/test');
+const {build}=require('esbuild'),fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
+const folder=process.env.GST_CAPTURE;
+const before=process.argv.includes('--before');
+const fixture=()=>{
+ const rows=['Kira Kitchen','Asha Meals','Savi Rasoi','Coastal Kitchen'].map((name,i)=>({
+   name,chefId:String(i),status:i===3?'Expired':'Verified',active:true,partnerType:i<2?'HOME_CHEF':'RESTAURANT',
+   registration:'regular',charges:i===3?[]:['food','delivery'],coverage:{products:5,pins:2,legacy:false,
+    issues:i===3?['Expired profile']:[],warnings:[],policies:i===3?[]:['Prepared food · v1','Delivery · v1'],delivery:true,platform:false}
+ }));
+ const profile={entity:'fixture',stateCode:'27',address:'Mumbai QA Office',name:'RotiHai QA',gstin:'27ABCDE1234F1Z5',fssai:'12345678901234'};
+ const rules=['restaurant_service','delivery_service'].map((category,i)=>({
+   id:'00000000-0000-4000-8000-00000000000'+i,supply_key:i?'Delivery':'Prepared food',version:1,
+   approved_at:'2026-01-01',prepared_by:'a',approved_by:'b',valid_from:'2026-01-01',valid_until:'2098-01-01',category,rate_bps:i?1800:500,
+   facts:{category,classificationCode:i?'9999':'996331',supplierId:i?'fixture':'verified-partner',legalBasis:'Synthetic test data',section95:false,irnRequired:false,itcRestricted:false,discountTreatment:'reduce_taxable_value',issuer:profile,issuerId:'fixture',liablePartyId:'fixture',policy:{partnerType:'both',registration:'regular',stateCode:'27',constitution:'Sole proprietorship',issuerRole:'operator',reporterId:'fixture',payeeId:'fixture',tcs:'not_applicable'},
+    documentation:{template:i?'delivery':'food',treatment:'taxable',sourceDate:'2026-01-01',jurisdiction:'cgst_sgst',placeOfSupply:'27',reference:'QA only',sourceUrl:'https://cbic-gst.gov.in/qa'},rateBps:i?1800:500,inclusive:false,automatic:{match:i?'fee':'category',ids:i?[]:['meals'],pincodes:['400070'],provider:i?'company':'partner',allowedExceptions:[],document:'tax_invoice'}}}));
+ return {post:async(url,body)=>{window.reviewed={url,body};return {data:{}}},get:async url=>({data:url.endsWith('partner-overview')?{day:'2026-01-01',rows,exceptions:[],statements:[],transactions:[],invoices:{}}:url.endsWith('company-tax')?{profile,revision:1,editable:true}:url.endsWith('tax-rules')?{rows:rules}:url.endsWith('/status')?{financeWrites:true}:url.startsWith('/api/admin')?{revision:0}:[]})}
+};
+(async()=>{
+ const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ import React from 'react';import {createRoot} from 'react-dom/client';
+ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+ import Finance from './client/src/pages/admin/AdminBusinessFinance';
+ createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><Finance/></QueryClientProvider>)`},
+  bundle:true,write:false,jsx:'automatic',plugins:[{name:'isolated',setup(b){
+   b.onResolve({filter:/\/(apiClient|AdminLayout|useAdminAuth)$/},a=>({path:a.path,namespace:'fixture'}));
+   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const AdminLayout=({children})=>children;export const useVerifiedAdminSession=()=>({data:{id:"qa",role:"super_admin"}});export default ('+fixture.toString()+')()'}));
+   if(before)b.onLoad({filter:/client[\\/]src[\\/].*\.(ts|tsx)$/},a=>{
+    const file=path.relative(process.cwd(),a.path).split(path.sep).join('/');
+    if(!/Finance|financeTemplates/.test(file))return;
+    return {contents:require('child_process').execFileSync('git',['show','HEAD:'+file],{encoding:'utf8'}),loader:path.extname(file).slice(1)}
+   })
+  }}]});
+ const css=(await require('postcss')([require('tailwindcss')('./tailwind.config.ts')]).process(fs.readFileSync('client/src/index.css','utf8'),{from:'client/src/index.css'})).css;
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+ const page=await browser.newPage({viewport:{width:1360,height:1000}});
+ page.setDefaultTimeout(5000);page.on('pageerror',e=>console.error(e.message));
+ await page.route('**/*',route=>route.request().isNavigationRequest()?route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><div id="root"></div>'}):route.abort());
+ async function snap(name){if(folder)await page.screenshot({path:path.join(folder,(before?'before-':'after-')+name+'.png'),fullPage:!["advanced","simple"].includes(name)})}
+ for(const view of ['gst-overview','tax']){
+ await page.goto('http://127.0.0.1/admin/business-finance?view='+view);
+ await page.addStyleTag({content:css});await page.addScriptTag({content:bundle.outputFiles[0].text});
+ await (view==='tax'?page.getByText('Company tax profile',{exact:true}):page.locator('tbody tr').first()).waitFor();
+ await snap(view);
+ if(folder&&view==="gst-overview"){
+   if(!before)await page.getByText("View applied policies",{exact:true}).first().click();
+   const area=page.locator("table").first();
+   await area.screenshot({path:path.join(folder,(before?"before":"after")+"-readiness.png")});
+ }
+ }
+ if(before){
+ const form=page.locator('details').filter({has:page.locator('summary').filter({hasText:'Prepare GST rule'})}).first();
+ await form.locator('summary').first().click();
+ await form.locator('[name=template]').selectOption("food");
+ await form.locator('[name=category]').selectOption("restaurant_service");
+ await form.evaluate(el=>el.scrollIntoView({block:"start"}));await snap("simple");
+ await form.locator('[name=classificationCode]').first().evaluate(el=>el.scrollIntoView({block:"start"}));await snap("advanced");
+ }
+ if(!before){
+ assert.equal(await page.locator('input[name=rate]:visible').count(),0);
+ await page.getByRole('button',{name:'Manage Prepared food',exact:true}).click();
+ await page.locator('input[name=rate]').waitFor();
+ await snap('simple');
+ await page.getByText('Advanced Tax & Compliance',{exact:true}).click();
+ await page.locator('[name=classificationCode]').first().waitFor();
+ await page.getByText('Advanced Tax & Compliance',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));
+ await snap('advanced');
+ await page.getByLabel("I checked 996331 for this supply").check();
+ await page.getByRole('button',{name:'Preview',exact:true}).click();
+ await page.getByRole('button',{name:'Submit for review'}).click();
+ const request=await page.evaluate(()=>window.reviewed);
+ assert.equal(request.body.version,2);assert.deepEqual(request.body.facts.automatic.ids,['meals']);
+ assert.equal(request.body.facts.supplierId,'verified-partner');
+ assert.equal(request.body.facts.policy.partnerType,'both');
+ assert.equal(request.body.facts.checkout,undefined);
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:'Manage Platform fee',exact:true}).click();
+ await page.getByRole('button',{name:'Preview',exact:true}).click();
+ await page.locator('[name=issuerRole]:visible').waitFor();
+ assert.equal(await page.locator('[name=rate]').inputValue(),'');
+ await page.locator('[name=issuerRole]').selectOption('platform');
+ assert.equal(await page.locator('[name=gstin]').inputValue(),'27ABCDE1234F1Z5');
+ }
+ console.log('PASS '+(before?'baseline':'simplified')+' workspace');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

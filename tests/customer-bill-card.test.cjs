@@ -58,7 +58,7 @@ for (const entry of cases) {
     assert.ok(html.includes('To Pay'));
     assert.ok(html.includes(entry.totalText));
     assert.doesNotMatch(html, /Fixture secret|fixture-food|internal-rule|9968|Fixture issuer/);
-    if (!gstPaise) {
+    if (!additionalPaise) {
       assert.doesNotMatch(html, /<details|GST &amp; Other Charges/);
       return;
     }
@@ -69,8 +69,8 @@ for (const entry of cases) {
     assert.doesNotMatch(html, /<details\b[^>]*\sopen[\s=>]/);
     assert.doesNotMatch(html,/Total GST accounted for|Additional GST payable/);
     assert.doesNotMatch(html, /GST included in (?:item )?prices|Included GST is already part/);
-    assert.equal(html.includes('Food GST (included in price)'), includedPaise > 0);
-    if (includedPaise === 238) assert.match(html, /Food GST \(included in price\)<\/dt><dd[^>]*>₹2\.38<\/dd>/);
+    assert.equal(html.includes('Food GST (included in price)'), false);
+    assert.doesNotMatch(html, /included in price|₹2\.38/);
 
     assert.equal(html.includes('Delivery GST'), !!entry.delivery);
     assert.equal(html.includes('Coupon discount'), !!entry.discountPaise);

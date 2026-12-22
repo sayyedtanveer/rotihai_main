@@ -27,8 +27,8 @@ export const operations:Record<string,[string,string,string]>={
 export const actions:Record<string,string[]>={tax:["tax","review","approveTax","cancel"],customer:["customer","issue"],commission:["commission","issue"],notes:["credit","debit","issue"],partner:["partner","statement","replace"],rider:["rider","statement","replace"],runs:["runs","approveRun","statement"]};
 const input="w-full min-h-11 rounded-lg border bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-primary";
 const message=(e:any)=>e?.response?.data?.message||e?.message||"Unable to save. Check your connection and retry.";
-type Entry={name:string;id:string;chefId?:string};
-export function FinanceForm({action,policies=[],seed,disabled,execute,approve,onSave}:{action:string;policies?:Values[];seed?:Values;disabled:boolean;execute:boolean;approve:boolean;onSave:()=>void}){
+type Entry={name:string;id:string;chefId?:string;variants?:Entry[]};
+export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,execute,approve,onSave}:{action:string;exceptions?:Entry[];policies?:Values[];seed?:Values;disabled:boolean;execute:boolean;approve:boolean;onSave:()=>void}){
  const [title,route,hint]=operations[action];
  const draftable=["tax","commission","customer","partner","rider","runs","credit","debit"].includes(action);
  const restore=(values:Values)=>action==="tax"?prepareRule(values):values;
@@ -40,7 +40,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
  const draftUrl=base+"/drafts/"+action;
  useEffect(()=>{
   let alive=true;
-  if(seed)form.current?.scrollIntoView({block:"start"});
+  if(seed&&!seed.focused)form.current?.scrollIntoView({block:"start"});
   if(draftable&&!disabled)api.get(draftUrl).then(({data})=>{
    if(!alive)return;
    rev(data.revision);enable(true);
@@ -49,6 +49,11 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   return ()=>{alive=false};
  },[action,disabled]);
  const company=useCompany(action==="tax"&&!disabled).data?.profile;
+ useEffect(()=>{
+   if(!company||!seed?.focused||!v.issuerRole||!["platform","operator"].includes(v.issuerRole)||v.issuerId||v.gstin||v.name||v.address)return;
+   set(old=>({...old,issuerId:company.entity,name:company.name,address:company.address,gstin:company.gstin,fssai:company.fssai||"",
+     ...(old.section95==="yes"?{liablePartyId:company.entity}:{})}));
+ },[company,v.issuerRole,seed?.focused]);
  const [expandedEvidence,toggleEvidence]=useState(false);
  const [checkedNotice,checkNotice]=useState(false);
  const usingNotice=action==="tax"&&!v.policyId&&Object.entries(restaurantNotice).every(([k,x])=>v[k]===x);
@@ -59,6 +64,9 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
  const codes=codeOptions(v,policies);
  const checkCode=action==="tax"&&!v.policyId&&!!v.classificationCode&&(codes.includes(v.classificationCode)||(v.category==="restaurant_service"&&v.classificationCode==="996331"));
  const groups=fields(action,v,execute,approve);
+ const simplified=action==="tax"&&!!seed?.focused&&!preview&&!done;
+ const basic=["from","until","rate","inclusive","scope","assignment","partnerType"];
+ const [advanced,setAdvanced]=useState(false);
  const isOriginal=["credit","debit"].includes(action);
  const originals=useQuery({queryKey:[base,"invoices?kind=customer"],queryFn:async()=>(await api.get<{rows:{id:string;invoice_number:string;order_id:string}[]}>(base+"/invoices?kind=customer")).data.rows,enabled:isOriginal});
  const approved=useQuery({queryKey:[base,"settlements?view=runs"],queryFn:async()=>(await api.get<{rows:{id:string;kind:string;payee_id:string;state:string;total_paise:number}[]}>(base+"/settlements?view=runs")).data.rows,enabled:action==="runs"});
@@ -67,7 +75,9 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
  const kitchens=useQuery({queryKey:["gst-preview-kitchens"],queryFn:async()=>(await api.get<Entry[]>("/api/chefs")).data,enabled:v.scope==="checkout"});
  const eligibility=useQuery({queryKey:[base,"profile",v.chefId],enabled:!!v.policyId&&!!v.chefId,
    queryFn:async()=>(await api.get<{rows:{status:string;version?:string}[]}>(base+"/partner-overview",{params:{partner:v.chefId}})).data.rows[0]??null});
- const menu=useQuery({queryKey:["gst-preview-menu"],queryFn:async()=>(await api.get<Entry[]>("/api/products")).data,enabled:!!v.chefId});
+ const menu=useQuery({queryKey:["gst-preview-menu"],queryFn:async()=>(await api.get<Entry[]>("/api/products")).data,enabled:!!v.chefId||v.assignment==="auto"&&["product","variant"].includes(v.mapping)});
+ const categories=useQuery({queryKey:["finance-menu-categories"],queryFn:async()=>(await api.get<Entry[]>("/api/categories")).data,enabled:v.assignment==="auto"&&v.mapping==="category"});
+ const catalog=v.mapping==="category"?categories.data:v.mapping==="variant"?menu.data?.flatMap(p=>(p.variants||[]).map(opt=>({...opt,name:p.name+" · "+opt.name}))):menu.data;
  const products=(menu.data||[]).filter(x=>x.chefId===v.chefId);
  function change(key:string,value:string){
   if(['template','category','classificationCode','treatment','rate','jurisdiction','itcRestricted','sourceDate','sourceUrl','reference','chefId','scope'].includes(key))checkNotice(false);
@@ -79,6 +89,13 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   if(key==="scope"||key==="chefId")delete next.productIds;
   if(key==="scope")delete next.chefId;
   if(key==="chefId")delete next.profileVersion;
+  if(key==="mapping")delete next.mappingIds;
+  if(key==="provider"||key==="assignment"||key==="scope"){
+    if(next.supplierId==="verified-partner")delete next.supplierId;
+    if(key==="scope"&&value!=="global")delete next.assignment;
+  }
+
+  if(key==="scope"&&value==="global")next.assignment="manual";
   set(next);warn("");inform("");
   const remaining={...errors,[key]:""};
   if(key==="section95"||key==="registration")delete remaining.issuerRole;
@@ -115,6 +132,14 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
    const issues=validate(groups,clean);
    if(usingNotice&&(!matchesNotice(clean)||!checkedNotice))issues.reference="Check the restaurant notification and confirm applicability before preview.";
    if(seed?.soloTest&&!solo)issues.remarks="Confirm the QA self-approval checkbox.";
+   if(v.assignment==="auto"&&v.scope==="global"){
+     if(!["operator","platform"].includes(v.issuerRole))issues.issuerRole="Use a verified company issuer for automatic coverage. Partner issuers need a reviewed individual rule.";
+     if(!company||v.issuerId!==company.entity||v.gstin!==company.gstin||v.name!==company.name||v.address!==company.address)
+       issues.issuerId="Choose the saved company issuer and check its registration.";
+     if(v.liablePartyId!==company?.entity)issues.liablePartyId="Confirm company liability or choose individual coverage.";
+     if(v.documentModel==="tax_invoice"&&v.treatment!=="taxable")issues.documentModel="This treatment requires Finance review.";
+   }
+   if(v.assignment==="auto"&&v.scope==="global"&&v.exceptions&&split(v.exceptions).some(id=>!exceptions.some(x=>x.id===id)))issues.exceptions="Choose only current exceptions for this charge.";
    if(checkCode&&!confirmed)issues.classificationCode="Confirm this code for the selected supply before preview.";
    if(v.reattach&&!v.attachment)issues.attachment="Reattach the PDF saved separately from this draft.";
    if(v.scope==="checkout"&&!kitchens.data?.some(k=>k.id===v.chefId))issues.chefId="Choose an available kitchen.";
@@ -124,6 +149,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
      if(!current||eligibility.isFetching||eligibility.isError||v.profileVersion&&current!==v.profileVersion)issues.chefId="Check the current Partner profile and reselect the Partner.";
      else clean.profileVersion=current;
    }
+   if(simplified&&Object.keys(issues).some(k=>!basic.includes(k)))setAdvanced(true);
    show(issues);
    if(Object.keys(issues).length){warn("Check the highlighted fields before continuing.");form.current?.querySelector<HTMLElement>('[name="'+Object.keys(issues)[0]+'"]')?.focus();return}
    set(clean);
@@ -136,9 +162,9 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
   }catch(e){warn(message(e))}finally{lock(false)}
  }
  return <details open={expanded} onToggle={event=>expand(event.currentTarget.open)} className="group rounded-xl border bg-card shadow-sm">
-  <summary className="cursor-pointer p-4 text-sm font-semibold marker:text-primary">{title}</summary>
+  <summary className={simplified?"hidden":"cursor-pointer p-4 text-sm font-semibold marker:text-primary"}>{title}</summary>
   <form ref={form} className="scroll-mt-24 space-y-4 border-t p-4 sm:p-6" noValidate onSubmit={event=>{event.preventDefault();void run()}}>
-   <p className="text-sm text-muted-foreground">{hint}</p>
+   {!simplified&&<p className="text-sm text-muted-foreground">{hint}</p>}
    <div className="flex flex-wrap gap-2 text-xs font-semibold">{["1 · Details","2 · Preview","3 · Recorded"].map((s,i)=><span key={s} className={"rounded-full px-3 py-2 "+(i===(done?2:preview?1:0)?"bg-primary text-primary-foreground":"bg-muted")}>{s}</span>)}</div>
    {saved&&!done&&!preview&&<div className="rounded-lg bg-muted p-3 text-sm">Saved draft · revision {revision} <Button type="button" variant="ghost" disabled={busy} onClick={()=>edit(saved)}>Resume saved details</Button></div>}
    {!preview&&isOriginal&&<label className="block text-sm font-medium">Find an issued invoice
@@ -150,12 +176,14 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
     {approved.data.filter(x=>x.state==="approved").map(x=><label key={x.id} className="flex gap-2 py-2"><input type="checkbox" checked={split(v.statementIds).includes(x.id)} onChange={e=>change("statementIds",(e.target.checked?[...split(v.statementIds),x.id]:split(v.statementIds).filter(id=>id!==x.id)).join("\n"))}/>{x.kind} · {x.payee_id} · ₹{(x.total_paise/100).toFixed(2)}</label>)}</fieldset>}
    {v.template==="adjustment"&&<p className="text-sm">Use this for an approved debit classification. For refunds, open Credit/Debit Notes and select the original customer invoice.</p>}
    {v.template==="packaging"&&<p className="text-sm">Select an existing packaged item or platform service. This form cannot introduce a new checkout fee.</p>}
-   {v.scope==="global"&&<p className="text-sm">Approval publishes a reusable policy. It never changes checkout by itself. Open its history to apply it to a verified Partner.</p>}
+   {v.scope==="global"&&!simplified&&<p className="text-sm">{v.assignment==="auto"?"After rollout, approved coverage applies to matching Partners and menu items automatically.":"Shared policy • Apply manually after approval."}</p>}
    {v.policyId&&<p className="rounded-lg bg-muted p-3 text-sm">Applying {v.policyName||v.policyId} · v{v.policyVersion}. Enter a unique rule name and select a Partner. Check issuer and liability against their registration. Separate approval is required. {v.chefId&&("Profile: "+(eligibility.data?.status||"Checking…"))}</p>}
    {action==="approveTax"&&!done&&<p className="rounded-lg bg-muted p-3 text-sm">Approval reference generated automatically when you approve. Your account and approval time will be recorded.</p>}
    {seed?.soloTest&&action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
-   {groups.map(([name,items],index)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
-    <legend className="px-2 text-sm font-semibold">{index+1}. {name}</legend>
+   {simplified&&<div className="rounded-xl bg-muted p-3 text-sm"><strong>{v.supplyKey} · v{v.version}</strong><p>Check the coverage and price. Finance must confirm the legal basis before approval.</p></div>}
+   {(() => {
+    const render=(name:string,items:typeof list,index:number)=><fieldset disabled={busy||disabled} key={name} className="min-w-0 rounded-xl border p-4">
+    <legend className="px-2 text-sm font-semibold">{index>=0?(index+1)+". ":""}{name}</legend>
     {action==="tax" && name==="Supplier and legal issuer" && <p className="mb-3 text-sm">The supplier provides the goods or service. The issuer appears on the invoice. The liable party remits GST. Use the approved entity references and the issuer’s registration, even when these parties differ.</p>}
     {action==="tax" && name==="Tax treatment" && <p className="mb-3 text-sm">Use the reviewed rate and pricing agreement. Tax included splits the existing price. Tax added increases the total. Ask Finance to confirm liability, credits and invoicing.</p>}
     {action==="tax" && name==="Authority and evidence" && !collapsible && <p className="mb-3 text-sm">Record the official notification supporting this decision, when it took effect and why it covers this supply.</p>}
@@ -180,7 +208,7 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
      if(preview)return <div key={key} className="min-w-0 text-sm"><div className="text-muted-foreground">{label}</div><strong className="whitespace-pre-wrap break-words">{display||"—"}</strong></div>;
      return <div key={key} className={"space-y-1.5 text-sm "+(type==="products"?"md:col-span-2":"")}>
       <label htmlFor={id} className="font-medium">{label} <span className="text-xs text-muted-foreground">{optional?"Optional":"Required"}</span></label>
-      {action==="tax"&&key==="constitution"&&<select className={input} aria-label="Choose legal structure" value={legalChoices.includes(value)?value:""} onChange={e=>change(key,e.target.value)}><option value="">Choose a structure or enter the exact verified wording below</option>{legalChoices.map(x=><option key={x}>{x}</option>)}</select>}
+      {action==="tax"&&key==="constitution"&&<select className={input} aria-label="Choose legal structure" value={legalChoices.includes(value)?value:""} onChange={e=>change(key,e.target.value)}><option value="">Choose a structure or enter another verified value</option>{legalChoices.map(x=><option key={x}>{x}</option>)}</select>}
       {company&&action==="tax"&&!v.policyId&&["supplierId","issuerId","liablePartyId","reporterId","payeeId"].includes(key)&&
         <select aria-label={"Choose "+label} className={input} value={value===company.entity?"company":""} onChange={e=>{
           const use=e.target.value==="company";
@@ -188,7 +216,14 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
           set({...updateTax(v,"issuerId",use?company.entity:"",policies),name:use?company.name:"",address:use?company.address:"",gstin:use?company.gstin:"",fssai:use?company.fssai||"":"","placeOfSupply":v.placeOfSupply||""});
           show({});warn("");
         }}><option value="">Other registered entity · enter reference below</option><option value="company">{company.name}</option></select>}
-      {type==="products"?<div className="max-h-52 overflow-auto rounded-lg border p-2">{products.length?<><Button type="button" size="sm" variant="outline" disabled={products.length>400} onClick={()=>change(key,products.map(p=>p.id).join(","))}>Select all {products.length} items</Button> <Button type="button" size="sm" variant="ghost" onClick={()=>change(key,"")}>Clear</Button><p>Only group items with the same classification and tax treatment.</p>{products.map(p=><label key={p.id} className="flex gap-2 p-2"><input name={key} type="checkbox" checked={split(value).includes(p.id)} onChange={e=>change(key,(e.target.checked?[...split(value),p.id]:split(value).filter(x=>x!==p.id)).join(","))}/>{p.name}</label>)}</>:v.chefId?"No menu items loaded. Check the kitchen and retry.":"Choose a kitchen first."}</div>
+      {(key==="mappingIds"||key==="exceptions")&&<fieldset className="max-h-40 overflow-auto rounded-md border p-2">
+        {(key==="exceptions"?exceptions:catalog||[]).map(x=><label key={x.id} className="flex items-center gap-2 py-1">
+         <input type="checkbox" checked={split(value).includes(x.id)} onChange={e=>change(key,(e.target.checked?[...split(value),x.id]:split(value).filter(a=>a!==x.id)).join(","))}/>{x.name}
+        </label>)}
+        {key==="exceptions"&&!exceptions.length&&<span>No active individual rules for this charge.</span>}
+        {key==="mappingIds"&&!catalog?.length&&<span>Select a mapping and check the catalog. Use only confirmed references.</span>}
+       </fieldset>}
+      {key==="constitution"&&legalChoices.includes(value)||company&&value===company.entity&&["supplierId","issuerId","liablePartyId","reporterId","payeeId"].includes(key)?<input {...props} type="hidden"/>:type==="products"?<div className="max-h-52 overflow-auto rounded-lg border p-2">{products.length?<><Button type="button" size="sm" variant="outline" disabled={products.length>400} onClick={()=>change(key,products.map(p=>p.id).join(","))}>Select all {products.length} items</Button> <Button type="button" size="sm" variant="ghost" onClick={()=>change(key,"")}>Clear</Button><p>Only group items with the same classification and tax treatment.</p>{products.map(p=><label key={p.id} className="flex gap-2 p-2"><input name={key} type="checkbox" checked={split(value).includes(p.id)} onChange={e=>change(key,(e.target.checked?[...split(value),p.id]:split(value).filter(x=>x!==p.id)).join(","))}/>{p.name}</label>)}</>:v.chefId?"No menu items loaded. Check the kitchen and retry.":"Choose a kitchen first."}</div>
       :type==="file"?<><input id={id} name={key} type="file" accept="application/pdf" className={v.filename?"sr-only":input} onChange={e=>{const pick=e.target.files?.[0];e.target.value="";if(pick)void file(pick)}}/>
        {v.filename&&<div className="space-y-2 rounded-lg border p-3"><p className="break-all font-medium">{v.filename}</p><p className="text-xs">Attached · Scanned when you submit</p>
         <div className="flex flex-wrap gap-3"><button type="button" className="font-medium underline" onClick={()=>document.getElementById(id)?.click()}>Replace PDF</button>
@@ -202,11 +237,23 @@ export function FinanceForm({action,policies=[],seed,disabled,execute,approve,on
        </div>}
       </div>
       :choices?<select {...props}><option value="">Select…</option>{Object.entries(choices).map(([k,x])=><option key={k} disabled={key==="issuerRole"&&(v.section95==="yes"?k!=="operator":v.registration==="unregistered"&&k==="partner")} value={k}>{x}</option>)}</select>
-      :type==="lines"?<textarea {...props} rows={3}/>:<input {...props} type={type||"text"}/>}
-      <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
+      :type==="lines"?<textarea {...props} rows={key==="mappingIds"||key==="exceptions"?1:3}/>:<input {...props} type={type||"text"}/>}
+      <p className={simplified&&basic.includes(key)&&!["until","assignment"].includes(key)?"sr-only":"text-xs leading-5 text-muted-foreground"} id={id+"-help"}>{help}</p>
       {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}
      </div>
-    })}</div></fieldset>)}
+    })}</div></fieldset>;
+    if(!simplified)return groups.map(([name,items],i)=>render(name,items,i));
+    return <>
+      {render("Policy settings",list.filter(x=>basic.includes(x.key)),-1)}
+      <details open={advanced} onToggle={e=>setAdvanced(e.currentTarget.open)} className="space-y-3 rounded-xl border p-4">
+       <summary className="cursor-pointer font-semibold text-sm">Advanced Tax &amp; Compliance</summary>
+       <p className="text-sm text-muted-foreground">Review the supplier, classification, issuer and evidence. Suggested codes need confirmation.</p>
+       {groups.map(([name,items])=>{
+        const extra=items.filter(x=>!basic.includes(x.key)&&(!["supplyKey","version","template"].includes(x.key)||errors[x.key]));
+        return extra.length?render(name,extra,-1):null
+       })}
+      </details></>;
+   })()}
    {v.reattach&&!v.attachment&&!done&&<p className="text-sm">This draft needs its supporting PDF. Attach the original file again before preview.</p>}
    {problem&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{problem}</p>}
    {notice&&<p role="status" className="break-all rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}

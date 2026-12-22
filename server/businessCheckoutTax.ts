@@ -1,3 +1,4 @@
+import { enforceTaxCoverage,resolveScope,type Item } from "./gstResolution";
 import { db, sql } from "@shared/db";
 import type { CheckoutTaxes, CheckoutTaxLine } from "@shared/checkoutTaxContract";
 import { calculateInvoiceLines } from "./businessInvoiceModel";
@@ -7,13 +8,14 @@ const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", ye
 export const indiaGstDay = (time: Date) => calendar.format(time);
 export class CheckoutTaxUnavailable extends Error {}
 export class PendingFeeTax extends CheckoutTaxUnavailable {
-  constructor(public estimate: {subtotalPaise:number; deliveryFeePaise:number; platformFeePaise:number; discountPaise:number; foodTax:CheckoutTaxes}) {
+  constructor(public estimate: {pendingCharges:string[];subtotalPaise:number; deliveryFeePaise:number; platformFeePaise:number; discountPaise:number; foodTax:CheckoutTaxes}) {
     super("We’re checking tax on fees. Please retry before paying.");
   }
 }
 
-type QuoteLine = { id: string; variantId?: string; name: string; quantity: number; lineTotalPaise: number };
+type QuoteLine = Item & { id: string; variantId?: string; name: string; quantity: number; lineTotalPaise: number };
 type TaxInput = {
+  deliveryProvider?:"company"|"partner";
   chefId: string; pincode: string; items: QuoteLine[]; deliveryFee: number; platformFee: number;
   discount: number; deferred: boolean; needsHybridFinanceReview: boolean; promoWithCoupon: boolean;
 };
@@ -22,11 +24,17 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
   // Legacy installations may predate both tables. A partial install or read failure must block quoting.
   const schema = (await connection.execute(sql`SELECT to_regclass('public.business_gst_rules') IS NULL AND
     to_regclass('public.business_gst_approvals') IS NULL AS absent`)).rows[0];
-  if (schema?.absent === true) return undefined;
+  const strict=enforceTaxCoverage();
+  if (schema?.absent === true) {
+    if(strict)throw new CheckoutTaxUnavailable("Tax coverage unavailable.");
+    return undefined;
+  }
   const supplyDay = indiaGstDay(now);
   // Resolve kitchen participation and current coverage in one snapshot. An expired or
   // incomplete policy must never turn a participating kitchen back into legacy pricing.
-  const { rows } = await connection.execute(sql`WITH approved AS (
+  const { rows } = strict ? await connection.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from::text,r.valid_until::text,r.facts,a.approval_reference
+    FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON r.id=a.rule_id
+    WHERE r.facts->'checkout'->>'chefId'=${input.chefId} OR r.facts ? 'automatic'`) : await connection.execute(sql`WITH approved AS (
     SELECT r.id,r.supply_key,r.version,r.valid_from,r.valid_until,r.facts,a.approval_reference
     FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON r.id=a.rule_id
     WHERE r.facts->'checkout'->>'chefId'=${input.chefId}
@@ -35,13 +43,27 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
     ON r.facts->'checkout'->'pincodes' ? ${input.pincode}
       AND r.valid_from<=${supplyDay}::date AND (r.valid_until IS NULL OR r.valid_until>${supplyDay}::date)
     ORDER BY r.supply_key,r.version`);
+  if(!rows.length && strict)throw new CheckoutTaxUnavailable("Finance review required before checkout.");
   if (!rows.length) return undefined;
   if (!rows[0].id) throw new CheckoutTaxUnavailable("No approved GST coverage for this delivery address and date.");
   if (input.deferred || input.needsHybridFinanceReview || input.promoWithCoupon) {
     throw new CheckoutTaxUnavailable("An independently verified tax policy is required for this scheduled order, delivery arrangement or promotion.");
   }
   const rules = rows.map(parseApprovedGstRule);
-  function assigned(charge: CheckoutTaxLine["charge"], itemId?: string) {
+  const context=strict?await Promise.all([
+    (await import("./partnerFinance")).profiles(connection,supplyDay,input.chefId),
+    (await import("./businessGstRegistry")).currentTaxCompany(connection)
+  ]):undefined;
+  function assigned(charge: CheckoutTaxLine["charge"], item?: Item) {
+    const itemId=item?.id;
+    if(context){
+      const [[profile],company]=context;
+      if(!profile)throw new CheckoutTaxUnavailable("Partner verification pending.");
+      try{
+        const rule=resolveScope(rules,profile,company,supplyDay,input.pincode,charge,item,input.deliveryProvider);
+        return {...rule,checkout:rule.checkout!};
+      }catch{throw new CheckoutTaxUnavailable("Tax coverage requires Finance review. Please try again later.")}
+    }
     const matches = rules.filter(rule => rule.checkout?.charge === charge && (!itemId || rule.checkout.productIds.includes(itemId)));
     if (matches.length !== 1) throw new CheckoutTaxUnavailable("A product or charge needs exactly one approved GST classification for this delivery address.");
     const rule = matches[0];
@@ -50,18 +72,22 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
   }
   const sources = input.items.map((item,index) => ({
     id: "item-" + (index + 1), description: item.name, quantity: item.quantity, grossPaise: item.lineTotalPaise,
-    rule: assigned("food", item.id), couponEligible: true,
+    rule: assigned("food", item), couponEligible: true,
   }));
   // Reconcile food alone when fee coverage is incomplete. Never issue this as a payable quote.
-  const incomplete = (input.deliveryFee > 0 && rules.filter(r=>r.checkout?.charge==="delivery").length!==1) ||
-    (input.platformFee > 0 && rules.filter(r=>r.checkout?.charge==="platform").length!==1);
+  const pending=(charge:"delivery"|"platform")=>{
+    try{assigned(charge);return false}catch(error){if(error instanceof CheckoutTaxUnavailable)return true;throw error}
+  };
+  const pendingCharges=(["delivery","platform"] as const).filter(charge=>
+    (charge==="delivery"?input.deliveryFee:input.platformFee)>0&&pending(charge));
+  const incomplete=pendingCharges.length>0;
   if (!incomplete && input.deliveryFee) sources.push({ id: "delivery", description: "Delivery", quantity: 1,
     grossPaise: input.deliveryFee, rule: assigned("delivery"), couponEligible: false });
   if (!incomplete && input.platformFee) sources.push({ id: "platform", description: "Platform fee", quantity: 1,
     grossPaise: input.platformFee, rule: assigned("platform"), couponEligible: false });
   const byRule = new Map(sources.map(source => [source.rule.id, source.rule]));
   const linked=sources.filter(s=>s.rule.binding);
-  if(linked.length){
+  if(linked.length&&!context){
     const {profiles}=await import("./partnerFinance");
     const [profile]=await profiles(connection,supplyDay,input.chefId);
     if(!profile?.view.version||linked.some(s=>s.rule.binding!.profileVersion!==profile.view.version)){
@@ -73,7 +99,7 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
     lines = calculateInvoiceLines(sources, input.discount, rule => byRule.get(rule.id)!.checkout.jurisdiction, supplyDay)
       .map(line => {
         const rule = byRule.get(line.ruleId)!;
-        return { ...line, ...(rule.binding?{policy:rule.binding,issuerId:rule.issuerId,supplierId:rule.supplierId}:{}), charge: rule.checkout.charge, inclusive: rule.inclusive, treatment: rule.checkout.treatment,
+        return { ...line, ...(rule.binding||strict?{policy:rule.binding,issuerId:rule.issuerId,supplierId:rule.supplierId}:{}), charge: rule.checkout.charge, inclusive: rule.inclusive, treatment: rule.checkout.treatment,
           sourceUrl: rule.checkout.sourceUrl, liablePartyId: rule.liablePartyId, section95: rule.section95,
           ruleVersion: rule.version, placeOfSupply: rule.checkout.placeOfSupply, issuer: rule.issuer,
           irnRequired: rule.irnRequired, gstPaise: line.cgstPaise + line.sgstPaise + line.utgstPaise + line.igstPaise };
@@ -88,7 +114,7 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
     throw new CheckoutTaxUnavailable("GST could not be reconciled to this order.");
   }
   const tax: CheckoutTaxes = { version: 1, supplyDay, lines, gstPaise, includedPaise, additionalPaise };
-  if(incomplete) throw new PendingFeeTax({
+  if(incomplete) throw new PendingFeeTax({pendingCharges,
     subtotalPaise:input.items.reduce((sum,item)=>sum+item.lineTotalPaise,0),
     deliveryFeePaise:input.deliveryFee, platformFeePaise:input.platformFee, discountPaise:input.discount, foodTax:tax
   });

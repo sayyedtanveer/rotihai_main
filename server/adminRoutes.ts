@@ -1320,6 +1320,17 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
+  // Product writes stay available during setup. A failed readiness read must not imply a failed save.
+  async function menuTaxStatus(chefId:string|null){
+    if(!chefId||process.env.ROTIHAI_TAX_RESOLUTION!=="enforce")return {};
+    try{
+      const {profiles}=await import("./partnerFinance");
+      const {coverageReport}=await import("./gstReadiness");
+      const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(new Date());
+      const report=(await coverageReport(db,day,await profiles(db,day,chefId))).get(chefId);
+      return {taxReadiness:report&&!report.issues.length?"covered":"review"};
+    }catch{return {taxReadiness:"review"}}
+  }
   app.post("/api/admin/products", requireAdminOrManager(), async (req, res) => {
     try {
       // Normalise empty/whitespace image to null so it is stored as null (not empty string)
@@ -1339,7 +1350,7 @@ export function registerAdminRoutes(app: Express) {
 
       const product = await storage.createProduct(validation.data, metadataCommand, (req as AuthenticatedAdminRequest).admin);
       invalidateCachePrefix("products");
-      res.status(201).json(product);
+      res.status(201).json({...product,...await menuTaxStatus(product.chefId)});
     } catch (error) {
       if (error instanceof CatalogMetadataError) return res.status(error.status).json({ message: error.message });
       console.error("Create product error:", error);
@@ -1377,7 +1388,7 @@ export function registerAdminRoutes(app: Express) {
       }
 
       invalidateCachePrefix("products");
-      res.json(product);
+      res.json({...product,...await menuTaxStatus(product.chefId)});
     } catch (error) {
       if (error instanceof CatalogMetadataError) return res.status(error.status).json({ message: error.message });
       console.error("Update product error:", error);

@@ -33,7 +33,16 @@ const checkoutFacts = z.object({
   treatment: z.enum(["taxable","exempt","nil_rated","zero_rated","out_of_scope"]),
   sourceUrl, sourceEffectiveDate: z.string().date(), reportingCategory: description,
 }).strict();
+const automatic = z.object({
+  pincodes:z.array(z.string().regex(/^\d{6}$/)).min(1).max(400),
+  provider:z.enum(["partner","company"]),
+  match:z.enum(["fee","category","product","variant"]),
+  ids:z.array(identity).max(400),
+  allowedExceptions:z.array(z.string().uuid()).max(100),
+  document:z.enum(["tax_invoice","finance_review"])
+}).strict();
 const facts = z.object({
+  automatic:automatic.optional(),
   category: z.enum(["restaurant_service","delivery_service","packaged_goods","commission","platform_service"]),
   legalBasis: description, classificationCode:z.string().regex(/^\d{4,8}$/),
   supplierId:identity, issuerId:identity, liablePartyId:identity, issuer:taxParty,
@@ -46,6 +55,16 @@ const facts = z.object({
     revision:z.literal(1),sourceUrl,sourceDate:z.string().date(),reference:description,treatment:checkoutFacts.shape.treatment,
     placeOfSupply:checkoutFacts.shape.placeOfSupply,jurisdiction:checkoutFacts.shape.jurisdiction}).strict().optional(),
 }).strict().superRefine((value,ctx) => {
+  const a=value.automatic;
+  if(a){
+    const food=["restaurant_service","packaged_goods"].includes(value.category);
+    if((a.provider==="partner" && value.supplierId!=="verified-partner") || !value.policy || !value.documentation || value.category==="commission" ||
+       (food && a.provider!=="partner") || (value.category==="platform_service" && a.provider!=="company") ||
+       (food ? a.match==="fee" || !a.ids.length : a.match!=="fee" || a.ids.length>0) ||
+       (a.document==="tax_invoice" && value.documentation.treatment!=="taxable") ||
+       (value.policy?.issuerRole==="partner" && a.provider!=="partner"))
+      ctx.addIssue({code:"custom",message:"Check the service provider, approved classification scope and document mapping."});
+  }
   if ((value.policy && (!value.documentation || value.checkout || value.binding)) ||
       (value.binding && (!value.checkout || !value.documentation))) {
     ctx.addIssue({code:"custom",message:"A shared policy is separate from an individual checkout application."});
@@ -71,6 +90,11 @@ const versionSchema = z.object({
   until:z.string().date().optional(), facts,
 }).strict().refine(value=>!value.until || value.until>value.from)
   .refine(value=>!value.facts.checkout || value.facts.checkout.sourceEffectiveDate<=value.from);
+
+export async function currentTaxCompany(tx:Pick<FinanceTransaction,"execute">){
+  const [row]=(await tx.execute(sql`SELECT revision,sealed FROM public.business_company_tax_profiles ORDER BY revision DESC LIMIT 1`)).rows;
+  return row?companyTax.parse(JSON.parse(openEvidence(row.sealed as ReturnType<typeof sealEvidence>,"company-tax:"+row.revision).toString())):undefined;
+}
 
 export function parseApprovedGstRule(row: Record<string, unknown>) {
   return {
@@ -103,7 +127,7 @@ async function verifyBinding(tx:FinanceTransaction,document:z.infer<typeof facts
   if(!parent)throw new FinanceError(409,"Select an independently approved policy version.");
   const policy=parseApprovedGstRule(parent);
   const fixed=["category","classificationCode","rateBps","inclusive","section95","itcRestricted","irnRequired","discountTreatment","documentation","legalBasis"] as const;
-  if(!policy.policy||from<policy.from||policy.until&&(!until||until>policy.until)||
+  if(policy.automatic||!policy.policy||from<policy.from||policy.until&&(!until||until>policy.until)||
     fixed.some(k=>!isDeepStrictEqual(document[k],policy[k]))||
     policy.policy.issuerRole!=="partner"&&(!isDeepStrictEqual(document.issuer,policy.issuer)||document.issuerId!==policy.issuerId)||
     (policy.liablePartyId===policy.issuerId?document.issuerId:policy.liablePartyId)!==document.liablePartyId||
@@ -117,6 +141,29 @@ async function verifyBinding(tx:FinanceTransaction,document:z.infer<typeof facts
 
 export const companyTax=taxParty.extend({entity:identity,constitution:identity,stateCode:z.string()}).strict()
   .refine(p=>Object.hasOwn(stateChoices,p.stateCode)&&p.gstin.startsWith(p.stateCode));
+async function validateAutomatic(tx:FinanceTransaction,rule:z.infer<typeof facts>){
+  const a=rule.automatic;
+  if(!a)return;
+  const company=await currentTaxCompany(tx);
+  if(!company||rule.issuerId!==company.entity||rule.issuer.name!==company.name||
+    rule.issuer.gstin!==company.gstin||rule.issuer.address!==company.address||
+    (rule.issuer.fssai&&rule.issuer.fssai!==company.fssai)||
+    (a.provider==="company"&&rule.supplierId!==company.entity)||
+    !["operator","platform"].includes(rule.policy!.issuerRole)||rule.liablePartyId!==company.entity)
+    throw new FinanceError(409,"Verify the company roles and issuer against the registered profile. Use an individual rule for a Partner issuer.");
+  if(new Set(a.ids).size!==a.ids.length||new Set(a.pincodes).size!==a.pincodes.length)
+    throw new FinanceError(400,"Remove repeated classifications or PINs.");
+  if(a.allowedExceptions.length){
+    const approved=await tx.execute(sql`SELECT r.id FROM public.business_gst_rules r
+      JOIN public.business_gst_approvals a ON r.id=a.rule_id
+      WHERE r.id::text IN (SELECT jsonb_array_elements_text(${JSON.stringify(a.allowedExceptions)}::jsonb))
+      AND r.facts ? 'checkout' AND r.facts->>'category'=${rule.category}
+      AND r.facts->'checkout'->>'placeOfSupply'=${rule.documentation!.placeOfSupply}
+      AND r.facts->'checkout'->'pincodes' ?| ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(a.pincodes)}::jsonb))`);
+    if(approved.rows.length!==a.allowedExceptions.length)throw new FinanceError(409,"Check the approved exception scope and PIN coverage.");
+  }
+}
+
 export function registerBusinessGstRoutes(app:Express) {
   registerFinanceWorkspace(app);
   const base="/api/admin/business-finance/tax-rules";
@@ -166,7 +213,9 @@ export function registerBusinessGstRoutes(app:Express) {
       throw error;
     }
   }));
-  app.get(base, operator, financeHandler(async (_req,res)=>{
+  app.get(base, operator, financeHandler(async (req,res)=>{
+    const after=z.string().uuid().optional().safeParse(req.query?.after);
+    if(!after.success)throw new FinanceError(400,"Invalid GST history cursor.");
     const extra=await workspaceReady()?sql`
       (SELECT id FROM public.business_finance_evidence WHERE rule_id=r.id) AS evidence,
       (SELECT json_agg(v ORDER BY v.created_at) FROM public.business_gst_reviews v WHERE rule_id=r.id) AS reviews,`:sql``;
@@ -176,8 +225,10 @@ export function registerBusinessGstRoutes(app:Express) {
       r.facts->'issuer'->>'name' AS issuer_name,r.facts->'checkout' AS checkout,
       r.facts->>'legalBasis' AS legal_basis,a.approved_at,
       r.prepared_by,a.approved_by,a.approval_reference FROM public.business_gst_rules r
-      LEFT JOIN public.business_gst_approvals a ON r.id=a.rule_id ORDER BY r.created_at DESC LIMIT 100`);
-    return res.json({rows:result.rows});
+      LEFT JOIN public.business_gst_approvals a ON r.id=a.rule_id
+      ${after.data?sql`WHERE (r.created_at,r.id)<(SELECT created_at,id FROM public.business_gst_rules WHERE id=${after.data}::uuid)`:sql``}
+      ORDER BY r.created_at DESC,r.id DESC LIMIT 101`);
+    return res.json({rows:result.rows.slice(0,100),next:result.rows.length>100?result.rows[99].id:undefined});
   }));
   // Business Admin submits coverage only. No client-supplied issuer, tax terms or approval.
   app.post("/api/admin/business-finance/tax-applications",operator,financeHandler(async(req,res)=>{
@@ -198,6 +249,7 @@ export function registerBusinessGstRoutes(app:Express) {
         FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON a.rule_id=r.id
         WHERE r.id=${binding.policyId} AND r.version=${binding.policyVersion}`)).rows[0];
       if(!row)throw new FinanceError(409,"Select an approved policy.");
+      if((row.facts as {automatic?:unknown}).automatic)throw new FinanceError(409,"Automatic policies are evaluated at checkout.");
       const {id:parentId,supplyKey,version,from,until,status,approvalReference,policy,...terms}=parseApprovedGstRule(row);
       const day=String(row.today),meta=terms.documentation;
       if(!policy||policy.issuerRole==="partner"||meta?.template!=="food"||from>day||until&&until<=day)
@@ -239,6 +291,7 @@ export function registerBusinessGstRoutes(app:Express) {
     const id=randomUUID();
     await db.transaction(async tx=>{
       await financePermission(tx,actor,"tax_prepare");
+      await validateAutomatic(tx,document);
       await verifyBinding(tx,document,from,until);
       await tx.execute(sql`INSERT INTO public.business_gst_rules(id,supply_key,version,valid_from,valid_until,facts,prepared_by)
         VALUES(${id},${supplyKey},${version},${from}::date,${until ?? null}::date,${JSON.stringify(document)}::jsonb,${actor})`);
@@ -283,6 +336,7 @@ export function registerBusinessGstRoutes(app:Express) {
       }
       const current=rule.rows[0];
       const candidate=facts.parse(current.facts);
+      await validateAutomatic(tx,candidate);
       await verifyBinding(tx,candidate,String(current.valid_from),current.valid_until?String(current.valid_until):undefined);
       if(candidate.checkout){
         const scope=candidate.checkout;

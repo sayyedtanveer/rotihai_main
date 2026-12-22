@@ -12,7 +12,7 @@ export type PartnerTaxProfile = {
   chefId:string; name:string; active:boolean; partnerType:"HOME_CHEF"|"RESTAURANT"|"UNKNOWN"; status:string;
   version?:string; registration?:string; stateCode?:string; constitution?:string;
 };
-export function partnerTaxProfile(row:ProfileSource,day:string) {
+export function partnerTaxProfile(row:ProfileSource,day:string,previewActivation=false) {
   const view:PartnerTaxProfile={chefId:row.chefId,name:row.name,active:row.active,partnerType:row.kind==="home"?"HOME_CHEF":row.kind==="restaurant"?"RESTAURANT":"UNKNOWN",status:"Missing"};
   function stop(status:string){view.status=status;return {view,issuer:undefined};}
   if(!row.caseId)return stop("Missing");
@@ -41,10 +41,14 @@ export function partnerTaxProfile(row:ProfileSource,day:string) {
     !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(tax.gstin)))return stop("Check registration proof");
   if(tax.registeredFrom>day)return stop("Scheduled");
   if(tax.registrationUntil<=day||licence.expiryDate<day)return stop("Expired");
-  if(!row.active||row.approval!=="active")return stop(row.approval==="approved"?"Approved":"Activation pending");
   view.status="Verified";
+  if(!row.active||row.approval!=="active"){
+    const status=row.approval==="approved"?"Approved":"Activation pending";
+    if(!previewActivation||!["approved","pending"].includes(row.approval??""))return stop(status);
+    view.status=status;
+  }
   view.version=digest(JSON.stringify([row.chefId,row.kind,row.caseId,versions]));
-  return {view,issuer:{name:legal.legalName as string,gstin:tax.gstin as string|undefined,fssai:licence.number as string|undefined}};
+  return {view,pickupPin:values.confirmed_kitchen?.kitchenAddress?.pincode as string|undefined,issuer:{name:legal.legalName as string,gstin:tax.gstin as string|undefined,fssai:licence.number as string|undefined}};
 }
 
 const reference=z.string().trim().min(1).max(100);

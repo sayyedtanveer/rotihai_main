@@ -1,3 +1,4 @@
+import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
 import {CompanyTax} from "@/components/admin/CompanyTax";
 import { GuidedTax } from "@/components/admin/GuidedTax";
 import {PartnerFinanceOverview} from "@/components/admin/PartnerFinanceOverview";
@@ -7,7 +8,7 @@ import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
 import { FinanceForm, operations, actions } from "@/components/admin/FinanceForm";
 import type { Values } from "@/lib/financeTemplates";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearch } from "wouter";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Button } from "@/components/ui/button";
@@ -80,8 +81,9 @@ function status(row:Row){
 }
 function amend(row:Row):Values{
  const f=row.facts as any,d=f.documentation||{},c=f.checkout||{};
- const raw={...f,...f.policy,...f.binding,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.policy?"global":f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
- return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["policy","binding","revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
+ const a=f.automatic;
+ const raw={...f,assignment:a?"auto":"manual",...(a?{mapping:a.match,mappingIds:a.ids.join(","),exceptions:a.allowedExceptions.join(","),pincodes:a.pincodes.join(","),provider:a.provider,documentModel:a.document}:{}),...f.policy,...f.binding,...f.issuer,...d,...c,sourceDate:d.sourceDate||c.sourceEffectiveDate,scope:f.policy?"global":f.checkout?"checkout":"billing",supplyKey:row.supply_key,version:Number(row.version)+1,rate:Number(f.rateBps)/100};
+ return Object.fromEntries(Object.entries(raw).filter(([k,val])=>!["automatic","policy","binding","revision","checkout","issuer","documentation"].includes(k)&&val!=null).map(([k,val])=>[k,typeof val==="boolean"?val?"yes":"no":String(val)]));
 }
 const term:Values={gstin:"GSTIN",fssai:"FSSAI licence",section95:"Section 9(5)",itcRestricted:"Input tax credit restricted",irnRequired:"IRN required",classificationCode:"HSN or SAC",documentation:"Official source",facts:"Supply and issuer",reviews:"Review history",sourceDate:"Notification effective date",sourceUrl:"Official document",legalBasis:"Business justification",prepared_by:"Prepared by",approval_reference:"Approval reference and remarks",approved_by:"Approved by",supplierId:"Supplier reference",issuerId:"Issuer reference",liablePartyId:"Liable party",checkout:"Checkout coverage",template:"Template",rateBps:"GST rate",valid_until:"End date (exclusive)",inclusive:"Price treatment"};
 function factsView(row:Row){
@@ -90,6 +92,7 @@ function factsView(row:Row){
   <dd>{typeof v==="object"?Array.isArray(v)?v.map((a,i)=><div key={i}>{typeof a==="object"?factsView(a):String(a)}</div>):factsView(v as Row):k==="inclusive"?cell(k,v):typeof v==="boolean"?v?"Yes":"No":cell(k,v)}</dd></div>)}</dl>
 }
 export default function AdminBusinessFinance(){
+  const cache=useQueryClient();
   const { data: session } = useVerifiedAdminSession();
   const requestedView=new URLSearchParams(useSearch()).get("view");
   const [section,title,endpoint]=groups.flatMap(group=>[...group.views]).find(view=>view[0]===requestedView)??groups[0].views[0];
@@ -97,15 +100,37 @@ export default function AdminBusinessFinance(){
   const [selected,setSelected]=useState<string>(),[message,setMessage]=useState("");
   const readiness=useQuery({queryKey:["/api/admin/business-operations/status"],retry:false,queryFn:async()=>(
     await api.get<{financeWrites?:boolean;invoiceIssue?:boolean}>("/api/admin/business-operations/status")).data});
-  const specialized=section==="bill-preview"||section==="official-updates";
-  const table=useQuery({queryKey:[base,endpoint],enabled:!specialized,retry:false,queryFn:async()=>(
-    await api.get<{rows:Row[]}>(base+"/"+endpoint)).data.rows});
+  const specialized=section==="gst-overview"||section==="bill-preview"||section==="official-updates";
+  const table=useQuery({queryKey:[base,endpoint],enabled:!specialized,retry:false,queryFn:async()=>{
+    const rows:Row[]=[];
+    let after:string|undefined;
+    do {
+      const page:{data:{rows:Row[];next?:string}}=await api.get(base+"/"+endpoint,{params:after?{after}:{}});
+      rows.push(...page.data.rows);
+      after=endpoint==="tax-rules"?page.data.next:undefined;
+    }while(after);
+    return rows;
+  }});
   const detail=useQuery({queryKey:[base,"statement",selected],enabled:!!selected&&endpoint.startsWith("settlements"),
     queryFn:async()=> (await api.get<{statement:Row;history:Row[]}>(base+"/settlements/"+selected)).data});
   const [search,filter]=useState("");
   const [start,begin]=useState<{section:string;action:string;values:Values;serial:number}>();
   const can=(name:string)=>!!session&&(!session.managed||!!session.permissions?.includes(name));
   const available=(actions[section]||[]).filter(key=>key==="statement"?can("finance.execute")||can("finance.approve"):can(routeCapability("POST",base+operations[key][1])||""));
+  const chargeRows=[
+    ["Prepared food","food","restaurant_service"],["Delivery","delivery","delivery_service"],
+    ["Platform fee","packaging","platform_service"],["Partner commission","commission","commission"],["Packaged food","food","packaged_goods"]
+  ];
+  function openPolicy(label:string,template:string,category:string,row?:Row){
+    const seed:Values=row?amend(row):{template,category,version:"1",assignment:"auto",scope:category==="commission"?"billing":"global",
+      supplyKey:label+" · "+crypto.randomUUID().slice(0,8)};
+    if(row){
+      const revisions=table.data?.filter(r=>r.supply_key===row.supply_key).map(r=>Number(r.version))??[];
+      seed.version=String(Math.max(Number(row.version),...revisions)+1);
+      seed.from=String(row.valid_until||"");seed.until="";
+    }
+    begin({section,action:"tax",serial:Date.now(),values:{...seed,focused:label}});
+  }
   async function download(id:string,evidence=false){
     try{
       const file=await api.get<Blob>(base+(evidence?"/evidence/"+id:"/invoices/"+id+"/pdf"),{responseType:"blob"});
@@ -140,6 +165,7 @@ export default function AdminBusinessFinance(){
     {section==="bill-preview"&&<GstBillPreview/>}
     {section==="official-updates"&&<GstOfficialSources/>}
     {section==="gst-overview"&&<PartnerFinanceOverview/>}
+    {section==="gst-errors"&&<PartnerFinanceOverview issuesOnly/>}
     {section==="gst-overview"&&<section className="space-y-3 rounded-xl border bg-card p-5">
       <h2 className="text-lg font-semibold">Tax configuration</h2>
       <p className="text-sm text-muted-foreground">Classify each food item and charge before approving a rate. Confirm the supplier, legal issuer, place of supply and effective date. Confirmed orders keep the tax snapshot captured at checkout.</p>
@@ -152,24 +178,60 @@ export default function AdminBusinessFinance(){
     {!specialized&&table.isPending&&<p role="status">Loading Finance records…</p>}
     {table.isError&&<div className="flex items-center gap-3 rounded-lg border p-4"><p role="alert">Finance records are unavailable. Check the required migration and permissions.</p>
       <Button variant="outline" onClick={()=>void table.refetch()}>Retry</Button></div>}
-    {table.data?.length===0&&<div className="rounded-lg border bg-card p-4 text-sm"><p className="font-medium">There are no records in this view.</p>
+    {section!=="tax"&&table.data?.length===0&&<div className="rounded-lg border bg-card p-4 text-sm"><p className="font-medium">There are no records in this view.</p>
       <p className="mt-1 text-muted-foreground">{available.length ? "Start with “"+operations[available[0]][0]+"” below." : "Return here after a transaction produces a record or an exception."}</p></div>}
     {!specialized&&<section className="space-y-3" key={section}>
      {section==="tax" && available.includes("tax") && <CompanyTax/>
      }
+     {section==="tax"&&table.data&&<>
+      <section className="overflow-hidden rounded-xl border bg-card text-sm">
+       <div className="p-4"><h2 className="text-lg font-semibold">Central GST configuration</h2>
+        <p className="text-muted-foreground">Set the treatment once for matching Partners. Checkout uses approved, effective coverage only.</p></div>
+       {chargeRows.map(([label,template,category])=>{
+         const choices=table.data.filter(r=>r.category===category&&!(r.facts as Row)?.checkout&&((r.facts as Row)?.policy||category==="commission"));
+         const active=choices.filter(r=>status(r)==="Active");
+         const latest=active[0]??choices[0], f=latest?.facts as any;
+         return <div key={category} className="grid items-center gap-2 border-t px-4 py-3 sm:grid-cols-[1.3fr_1fr_1.3fr_1fr_auto]">
+          <strong>{label}</strong><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):"No rate set"}</span>
+          <span>{active.length>1?active.length+" active scopes":!latest?"—":f?.automatic?"Automatic":f?.policy?"Manual application":"Invoice only"}{active.length<=1&&f?.policy&&<small className="block">{f.policy.partnerType==="both"?"Both Partner types":f.policy.partnerType==="HOME_CHEF"?"Home Chefs":"Restaurants"} · {f.policy.registration}</small>}</span>
+          <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):"Not configured"}<small className="block">{String(latest?.valid_from||"")}</small></span>
+          {available.includes("tax")&&<Button size="sm" variant="outline" aria-label={"Manage "+label} onClick={()=>openPolicy(label,template,category,active.length===1?active[0]:undefined)}>Manage</Button>}
+          {choices.length>0&&<details className="sm:col-span-5"><summary className="cursor-pointer text-xs text-primary">All scopes and versions ({choices.length})</summary>
+           {choices.map(r=><div className="mt-2 flex flex-wrap items-center gap-3" key={String(r.id)}>{String(r.supply_key)} · v{String(r.version)} · {Number(r.rate_bps)/100}% · {status(r)}
+            {available.includes("tax")&&<button className="underline" onClick={()=>openPolicy(label,template,category,r)}>New version</button>}</div>)}
+           {available.includes("tax")&&<button className="mt-2 underline" onClick={()=>openPolicy(label,template,category)}>Add a different scope</button>}</details>}
+         </div>
+       })}
+      </section>
+      <details className="rounded-xl border bg-card p-4"><summary className="cursor-pointer font-semibold">Partner-specific exceptions</summary>
+       <p className="my-3 text-sm">Use only for a different treatment or a controlled manual application.</p>
+       {available.includes("tax")&&<Button variant="outline" onClick={()=>begin({section,action:"tax",serial:Date.now(),values:{scope:"checkout",template:"food",version:"1",supplyKey:"Exception · "+crypto.randomUUID().slice(0,8)}})}>Prepare an exception</Button>}
      {section==="tax" && (available.includes("tax")||can("finance.apply_policy")) && table.data && <GuidedTax disabled={readiness.data?.financeWrites!==true}
-       policies={table.data.filter(row=>row.facts && (row.facts as Row).policy && status(row)==="Active").map(row=>({
+       policies={table.data.filter(row=>row.facts && (row.facts as Row).policy && !(row.facts as Row).automatic && status(row)==="Active").map(row=>({
          ...amend(row),scope:"checkout",policyId:String(row.id),policyName:String(row.supply_key),policyVersion:String(row.version),
          version:"1",until:String(row.valid_until||"")
        }))} create={available.includes("tax")?()=>begin({section,action:"tax",serial:Date.now(),values:{template:"food",category:"restaurant_service",scope:"global",version:"1"}}):undefined}
        saved={()=>void table.refetch()}/>}
-     {available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
-     {section==="tax"&&<p className="text-sm">Save a draft or preview and submit. Choose a submitted rule under Recent records to review or approve it. Only approved checkout coverage affects bills.</p>}
-     {available.filter(action=>section!=="tax"||action==="tax"||(start?.section===section&&start.action===action&&start.values.ruleTitle)).map(action=><FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
+      </details>
+      <h2 className="pt-2 text-lg font-semibold">Pending approvals and policy history</h2>
+     </>}
+     {section!=="tax"&&available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
+     {section==="tax"&&<p className="text-sm">Select a submitted version for review. Existing orders retain their original tax amounts.</p>}
+     {available.filter(action=>section!=="tax"||(start?.section===section&&start.action===action)).map(action=>{
+       const form=<FinanceForm key={action+"-"+(start?.action===action?start.serial:0)} action={action}
+       exceptions={table.data?.filter(r=>action==="tax"&&r.category===start?.values.category&&(r.facts as Row)?.checkout&&status(r)==="Active").map(r=>({name:String(r.supply_key)+" · v"+r.version,id:String(r.id)}))}
        policies={action==="tax"?table.data?.filter(row=>row.facts&&(row.facts as Row).policy&&status(row)==="Active"&&row.approved_by&&row.prepared_by&&row.approved_by!==row.prepared_by).map(amend):undefined}
        seed={start?.action===action&&start.section===section?start.values:undefined}
        disabled={!session||readiness.data?.financeWrites!==true||(action==="issue"&&readiness.data?.invoiceIssue!==true)}
-       execute={can("finance.execute")} approve={can("finance.approve")} onSave={()=>{if(section==="tax")filter("");void table.refetch();if(selected&&endpoint.startsWith("settlements"))void detail.refetch();}}/>)}
+       execute={can("finance.execute")} approve={can("finance.approve")} onSave={()=>{if(section==="tax"){filter("");void cache.invalidateQueries({queryKey:["partner-finance"]})}void table.refetch();if(selected&&endpoint.startsWith("settlements"))void detail.refetch();}}/>;
+       return section!=="tax"?form:<Dialog open key={action} onOpenChange={open=>{if(!open)begin(undefined)}}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+         <DialogTitle>{start?.values.focused||operations[action][0]}</DialogTitle>
+         <DialogDescription>{start?.values.focused?"Changes require Finance approval. Existing orders keep their original treatment.":"Review the selected tax record."}</DialogDescription>
+         {form}
+        </DialogContent>
+       </Dialog>
+      })}
      {!!actions[section]&&!available.length&&session&&<p className="text-sm">View only. Ask your Finance administrator for the role required to prepare or review records.</p>}
      {!!table.data?.length&&<div className="flex flex-wrap items-center justify-between gap-2 pt-3"><h2 id="finance-records" className="scroll-mt-24 font-semibold">Recent records · {table.data.length}</h2>
        <input className="rounded-lg border bg-background p-2 text-sm" aria-label="Search recent records" placeholder="Search by name, ID or status" value={search} onChange={e=>filter(e.target.value)}/></div>}
@@ -183,7 +245,7 @@ export default function AdminBusinessFinance(){
       return <article className="space-y-3 rounded-xl border bg-card p-4" key={id||i}>
        <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="break-all font-semibold">{String(row.supply_key||row.invoice_number||row.run_reference||row.payee_id||row.order_id||row.code||row.source_key||title)}{row.version!=null?" · v"+row.version:""}</h3>
-        {Boolean((row.facts as Row)?.policy)&&<span className="text-sm">Shared policy · requires Partner application</span>}
+        {Boolean((row.facts as Row)?.policy)&&<span className="text-sm">{(row.facts as Row)?.automatic?"Automatic policy":"Shared policy · requires Partner application"}</span>}
         {Boolean((row.facts as Row)?.binding)&&<span className="text-sm">Partner application</span>}
         <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium capitalize">{state}</span></div>
        <div className="flex flex-wrap gap-x-5 gap-y-2 break-all text-sm">{["issuer_name","rate_bps","valid_from","valid_until","kind","period_start","period_end","total_paise","statements","revision","code"].filter(k=>row[k]!=null).map(k=><span key={k}><span className="text-muted-foreground">{label(k)} </span>{cell(k,row[k])}</span>)}</div>
@@ -198,10 +260,10 @@ export default function AdminBusinessFinance(){
         <div className="flex flex-wrap gap-2">
          {row.evidence!=null&&<Button variant="outline" onClick={()=>void download(String(row.evidence),true)}>Download evidence</Button>}
          {section==="tax"&&row.facts!=null&&<>
-          {Boolean((row.facts as Row).policy)&&state==="Active"&&button("tax","Apply to a verified Partner",{
+          {Boolean((row.facts as Row).policy)&&!(row.facts as Row).automatic&&state==="Active"&&button("tax","Apply to a verified Partner",{
             ...amend(row),scope:"checkout",policyId:id,policyName:String(row.supply_key),policyVersion:String(row.version),
             supplyKey:"",version:"1",until:String(row.valid_until||"")})}
-          {button("tax","Create new version",amend(row))}
+          {available.includes("tax")&&<Button size="sm" variant="outline" onClick={()=>openPolicy(String(row.supply_key),String((row.facts as any).documentation?.template),String(row.category),row)}>Create new version</Button>}
          </>}
          {row.issued_at!=null?<Button onClick={()=>void download(id)}>Download PDF</Button>:!own&&button("issue","Review and issue")}
          {endpoint.startsWith("settlements")&&<><Button variant="outline" onClick={()=>setSelected(id)}>Open statement</Button>

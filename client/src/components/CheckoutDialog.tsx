@@ -1108,7 +1108,7 @@ export default function CheckoutDialog({
 
   const [billingQuote, setBillingQuote] = useState<any>(null);
   const [estimateAttempt,retryEstimate]=useState(0);
-  const [estimated,setEstimated]=useState<{key:string;subtotalPaise:number;discountPaise:number;deliveryFeePaise:number;platformFeePaise:number;foodTax:EstimateTax}>();
+  const [estimated,setEstimated]=useState<{key:string;pendingCharges?:string[];subtotalPaise:number;discountPaise:number;deliveryFeePaise:number;platformFeePaise:number;foodTax:EstimateTax}>();
   const [billingError, setBillingError] = useState("");
   const quoteInput=JSON.stringify({chefId:cart?.chefId||cart?.items?.[0]?.chefId,items:cart?.items?.map(i=>({id:i.id,variantId:i.variantId,quantity:i.quantity,specialInstructions:i.specialInstructions})),customerLatitude,customerLongitude,addressPincode,address,couponCode:appliedCoupon?.code,useWallet:useWalletBalance,useBonus:false});
   const partial=estimated?.key===quoteInput ? estimated : undefined;
@@ -3455,7 +3455,7 @@ export default function CheckoutDialog({
                         <CheckoutTaxSection tax={partial.foodTax}/>
                         <p>Delivery · {estimateMoney(partial.deliveryFeePaise)}</p>
                         {partial.platformFeePaise>0 && <p>Platform fee · {estimateMoney(partial.platformFeePaise)}</p>}
-                        <p role="status">Fee tax is pending. We’ll show the final total before you pay.</p>
+                        <p role="status">{partial.pendingCharges?.length===1?(partial.pendingCharges[0]==="delivery"?"Delivery":"Platform fee"):"Fee"} tax is pending. We’ll show the final total before you pay.</p>
                         <button type="button" className="font-medium underline" onClick={()=>retryEstimate(n=>n+1)}>Refresh bill</button>
                       </section>:<p className="p-3 text-sm">{billingError?'Bill unavailable':'Calculating bill…'}</p>}
                   </div>

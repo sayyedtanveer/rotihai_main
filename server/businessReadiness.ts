@@ -223,7 +223,14 @@ function requirePartnerDetails(key: string, details: unknown, hasProof: boolean)
 async function billingStatus(tx: Tx, record: Case) {
   const { profiles } = await import("./partnerFinance");
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  return (await profiles(tx, day, String(record.chef_id)))[0]?.view.status ?? "Missing";
+  const enforce=process.env.ROTIHAI_TAX_RESOLUTION==="enforce"&&["approved","pending"].includes(record.approval_state);
+  const [profile]=await profiles(tx, day, String(record.chef_id),enforce);
+  if(enforce&&profile?.view.version){
+    const {coverageReport}=await import("./gstReadiness");
+    const report=(await coverageReport(tx,day,[profile])).get(profile.view.chefId);
+    if(!report||report.issues.length)return report?.issues[0]??"Finance review required";
+  }
+  return profile?.view.status??"Missing";
 }
 
 async function saveApplicationStep(tx: Tx, record: Case, requirement: string, data: unknown, actor: string,

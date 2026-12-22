@@ -20,7 +20,8 @@ const gstPhonePort = Number(process.env.ROTIHAI_GST_DEVICE_PORT ?? 55173);
 if (gstPhone) assert.ok([55173,55174].includes(gstPhonePort), "Use a dedicated loopback GST fixture port.");
 const gstBuiltInPdf = gstBilling && process.argv.includes("--gst-built-in-pdf");
 const approvalJourney = process.argv.includes("--approval-journey");
-const assistedIntake = process.argv.includes("--assisted-onboarding");
+const automaticGst=gstBilling && process.argv.includes("--gst-automatic");
+const assistedIntake = automaticGst || process.argv.includes("--assisted-onboarding");
 const agreementLifecycle = approvalJourney || process.argv.includes("--agreement-lifecycle");
 const phonePilot = process.argv.includes("--shared-dev-otp") && process.argv.includes("--phone-pilot");
 const phonePort = phonePilot ? Number(process.env.ROTIHAI_USB_PILOT_PORT ?? 5173) : 0;
@@ -156,7 +157,8 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       JWT_SECRET: jwtSecret, ROTIHAI_ONBOARDING_EVIDENCE_KEY: randomBytes(32).toString("base64"),
       ROTIHAI_BUSINESS_ONBOARDING_DRAFTS_ENABLED: "true", ROTIHAI_BUSINESS_ONBOARDING_ENABLED: "true",
       ...(assistedIntake ? {
-        ROTIHAI_PARTNER_OTP_PROVIDER: "mock", ROTIHAI_PARTNER_OTP_MOCK_CODE: "482627", ROTIHAI_PARTNER_OTP_MOCK_PHONES: "9000000008",
+        ROTIHAI_PARTNER_OTP_PROVIDER: "mock", ROTIHAI_PARTNER_OTP_MOCK_CODE: "482627", ROTIHAI_PARTNER_OTP_MOCK_PHONES: automaticGst?"9000000005,9000000006,9000000007,9000000008":"9000000008",
+        ...(automaticGst?{ROTIHAI_TAX_RESOLUTION:"enforce"}:{}),
         ROTIHAI_RIDER_OTP_PROVIDER: "mock", ROTIHAI_RIDER_OTP_MOCK_CODE: "362951", ROTIHAI_RIDER_OTP_MOCK_PHONES: "9000000016",
       } : {}),
       ...(selfOnboarding ? {
@@ -233,7 +235,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
       }
       return;
     }
-    const scenarios = assistedIntake ? ["tests/assisted-onboarding-live.cjs"] : gstBilling ? ["tests/gst-billing-live.cjs"] : approvalJourney ? ["tests/onboarding-approval-journey-live.cjs"] : agreementLifecycle ? ["tests/onboarding-agreement-lifecycle-live.cjs"] : sharedOtp ? ["tests/shared-dev-otp-live.cjs", "tests/partner-self-onboarding-live.cjs", "tests/rider-self-onboarding-live.cjs"]
+    const scenarios = automaticGst ? ["tests/gst-policy-live.cjs"] : assistedIntake ? ["tests/assisted-onboarding-live.cjs"] : gstBilling ? ["tests/gst-billing-live.cjs"] : approvalJourney ? ["tests/onboarding-approval-journey-live.cjs"] : agreementLifecycle ? ["tests/onboarding-agreement-lifecycle-live.cjs"] : sharedOtp ? ["tests/shared-dev-otp-live.cjs", "tests/partner-self-onboarding-live.cjs", "tests/rider-self-onboarding-live.cjs"]
       : [riderOnboarding ? "tests/rider-self-onboarding-live.cjs" : selfOnboarding ? "tests/partner-self-onboarding-live.cjs"
       : pricing ? "tests/global-delivery-pricing-live.cjs" : "tests/business-operations-live.cjs"];
     const failures = [];
@@ -569,6 +571,7 @@ try {
       const check=await combined.query(await readFile(dir+"27_VERIFY_FINANCE_WORKSPACE.sql","utf8"));
       assert.deepEqual(check.rows[0],{protected_tables:"3",enabled_triggers:"4",conflicts:"0"});
       console.log("PASS Finance workspace migration");
+      if(automaticGst)await combined.query("CREATE TABLE business_company_tax_profiles(revision integer PRIMARY KEY,actor_id text NOT NULL,sealed jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now())");
       const loginPassword=randomBytes(24).toString("base64url");
       await liveBrowser(port,"rotihai_ops_combined",await bcrypt.hash(loginPassword,10),loginPassword,true,combined);
     } else if (agreementLifecycle) {
