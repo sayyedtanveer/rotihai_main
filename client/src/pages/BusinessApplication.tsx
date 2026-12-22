@@ -75,7 +75,7 @@ class ApplicationError extends Error {
 async function request<T>(token: string, suffix = "", method = "GET", body?: unknown, caseId?: string): Promise<T> {
   if (method !== "GET" && !navigator.onLine) throw new Error("You’re offline. Your edits are still here. Reconnect to save them.");
   const rider = new URLSearchParams(window.location.search).get("kind") === "rider";
-  const riderAccountRoute = rider && /^\/(start|otp\/|register|session$)/.test(suffix);
+  const riderAccountRoute = rider && /^\/(start|otp\/|register|session$|session\/email-code(?:\/|$))/.test(suffix);
   const response = await fetch(getApiUrl(path + (riderAccountRoute ? "/rider" : "") + suffix + (rider ? "?kind=rider" : "")), {
     method, credentials: token ? "omit" : "include", cache: "no-store", referrerPolicy: "no-referrer",
     headers: {

@@ -2,6 +2,7 @@ import { invitationCode } from "./invitation";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, ChefHat, ClipboardCheck, Bike, MapPin, Languages, ShieldCheck, Smartphone, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { WorkforceEmailSignIn } from "@/components/WorkforceEmailSignIn";
 import { Input } from "@/components/ui/input";
 import { copy, riderStartCopy, setupPlaceholders, type Locale } from "./strings";
 
@@ -192,6 +193,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
           </Button>
         </div>
       </form>}
+      {stage === "resume" && <WorkforceEmailSignIn path="/session/email-code" request={request} rider={rider} signedIn={onOpen} />}
     </section>
   </div>;
 }

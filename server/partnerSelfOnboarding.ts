@@ -12,6 +12,7 @@ import { hashPassword, requirePartner, verifyPassword, type AuthenticatedPartner
 import { checkCustomerOtp, normalizeCustomerPhone, OtpError, sendCustomerOtp } from "./services/customerOtp";
 
 import { directLoopbackOtpRequest } from "./services/sharedDevOtp";
+import { registerWorkforceEmailSignIn } from "./workforceEmailSignIn";
 
 export const applicationPath = "/api/business-operations/application";
 // The QA SPA and API are on different sites. Keep the application session
@@ -220,6 +221,16 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
   }
 
   if (!selfService) return;
+  registerWorkforceEmailSignIn(app, path + "/session/email-code", kind, async (req, res, id) => {
+    const value = await db.transaction(async tx => {
+      if (rider) return riderSession(tx, id);
+      const account = (await tx.execute(sql`SELECT chef_id FROM public.partner_users WHERE id=${id}`)).rows[0];
+      if (!account) throw new OtpError(401, "We could not verify those sign-in details.");
+      return issue(tx, await owner(tx, String(account.chef_id), id));
+    });
+    return session(req, res, value, rider);
+  }, { originAllowed: applicationOriginAllowed, allowSetup: true });
+
   app.get(path + "/start", endpoint(async (_req, res) => {
     if (!businessOn(rider ? "riderJoin" : "partnerJoin")) throw new OtpError(403, "New registrations are paused.");
     await requireSchema(db);

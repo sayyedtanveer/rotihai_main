@@ -2,6 +2,7 @@ import { canReadRiderPickup, riderPickupView } from "./riderPickup";
 import { completeCoveredSubscriptionDrop, registerSubscriptionRiderReconciliation } from "./subscriptionRiderSettlement";
 import { registerDeliveryClaimPush } from './deliveryClaimPush';
 import type { Express, Response } from "express";
+import { registerWorkforceEmailSignIn } from "./workforceEmailSignIn";
 import { storage } from "./storage";
 import { hashPassword, verifyPassword, generateDeliveryToken, generateRefreshToken, authorizeDeliveryToken, requireDeliveryAuth, type AuthenticatedDeliveryRequest } from "./deliveryAuth";
 import { deliveryPersonnelLoginSchema, insertDeliveryPersonnelSchema, type Order } from "@shared/schema";
@@ -143,6 +144,19 @@ export function registerDeliveryRoutes(app: Express) {
       res.status(500).json({ message: "Debug failed" });
     }
   });
+  async function finishRiderSignIn(res: Response, deliveryPerson: NonNullable<Awaited<ReturnType<typeof storage.getDeliveryPersonnelById>>>) {
+    if (!deliveryPerson.isActive) return res.status(403).json({ message: "Your delivery account is awaiting activation. Continue your application to check its status." });
+    await storage.updateDeliveryPersonnelLastLogin(deliveryPerson.id);
+    const { passwordHash, ...deliveryData } = deliveryPerson;
+    return res.json({ token: generateDeliveryToken(deliveryPerson), deliveryPerson: deliveryData });
+  }
+
+  registerWorkforceEmailSignIn(app, "/api/delivery/auth/email-code", "rider", async (_req, res, id) => {
+    const rider = await storage.getDeliveryPersonnelById(id);
+    if (!rider) return res.status(401).json({ message: "We could not verify those sign-in details." });
+    return finishRiderSignIn(res, rider);
+  }, { allowSetup: true });
+
   app.post("/api/delivery/login", async (req, res) => {
     try {
       const result = deliveryPersonnelLoginSchema.safeParse(req.body);
@@ -165,15 +179,7 @@ export function registerDeliveryRoutes(app: Express) {
         return;
       }
 
-      await storage.updateDeliveryPersonnelLastLogin(deliveryPerson.id);
-
-      const token = generateDeliveryToken(deliveryPerson);
-      const { passwordHash, ...deliveryData } = deliveryPerson;
-
-      res.json({
-        token,
-        deliveryPerson: deliveryData,
-      });
+      return await finishRiderSignIn(res, deliveryPerson);
     } catch (error) {
       console.error("Delivery login error:", error);
       res.status(500).json({ message: "Login failed" });

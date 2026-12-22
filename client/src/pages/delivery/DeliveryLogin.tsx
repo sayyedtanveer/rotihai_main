@@ -1,3 +1,4 @@
+import { WorkforceEmailSignIn } from "@/components/WorkforceEmailSignIn";
 import { PortalEntry } from "@/components/PortalEntry";
 
 import { useState } from "react";
@@ -16,47 +17,22 @@ export default function DeliveryLogin() {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
+  function finishLogin(data: { token: string; deliveryPerson: { id: string; name: string } }) {
+    if (!data.token || !data.deliveryPerson?.id) throw new Error("Invalid response from server");
+    localStorage.setItem("deliveryToken", data.token);
+    localStorage.setItem("deliveryPersonId", data.deliveryPerson.id);
+    localStorage.setItem("deliveryPersonName", data.deliveryPerson.name);
+    toast({ title: "Login successful", description: `Welcome back, ${data.deliveryPerson.name}!` });
+    setLocation("/delivery/dashboard");
+  }
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
     try {
-      console.log("[DELIVERY-LOGIN]  Step 1: Sending login request:", { phone });
       const response = await api.post("/api/delivery/login", { phone, password });
-
-      const data = response.data;
-      console.log("[DELIVERY-LOGIN] Step 2: Received response from server");
-      
-      console.log("[DELIVERY-LOGIN] Step 3: Storing token in localStorage");
-      localStorage.setItem("deliveryToken", data.token);
-      console.log("[DELIVERY-LOGIN]  Token stored");
-      
-      console.log("[DELIVERY-LOGIN]  Step 4: Storing personId in localStorage");
-      localStorage.setItem("deliveryPersonId", data.deliveryPerson.id);
-      console.log("[DELIVERY-LOGIN] PersonId stored:", data.deliveryPerson.id);
-      
-      console.log("[DELIVERY-LOGIN] 💾 Step 5: Storing personName in localStorage");
-      localStorage.setItem("deliveryPersonName", data.deliveryPerson.name);
-      console.log("[DELIVERY-LOGIN]  PersonName stored:", data.deliveryPerson.name);
-
-      // Verify all data was stored
-      const storedToken = localStorage.getItem("deliveryToken");
-      const storedPersonId = localStorage.getItem("deliveryPersonId");
-      const storedPersonName = localStorage.getItem("deliveryPersonName");
-      console.log("[DELIVERY-LOGIN] 🔍 Step 6: Verifying stored data:", { 
-        tokenLength: storedToken?.length, 
-        personId: storedPersonId,
-        personName: storedPersonName 
-      });
-
-      toast({
-        title: "Login successful",
-        description: `Welcome back, ${data.deliveryPerson.name}!`,
-      });
-
-      console.log("[DELIVERY-LOGIN] 🚀 Step 7: Redirecting to dashboard");
-      setLocation("/delivery/dashboard");
-      console.log("[DELIVERY-LOGIN] ✅ Login complete");
+      finishLogin(response.data);
     } catch (error: any) {
       console.error("[DELIVERY-LOGIN] ❌ Login failed:", error);
       toast({
@@ -116,5 +92,6 @@ export default function DeliveryLogin() {
                 {isLoading ? "Logging in..." : "Login to Dashboard"}
               </Button>
             </form>
+    <WorkforceEmailSignIn path="/api/delivery/auth/email-code" rider signedIn={finishLogin} />
   </PortalEntry>;
 }
