@@ -5,6 +5,7 @@ import {PartnerFinanceOverview} from "@/components/admin/PartnerFinanceOverview"
 import { GstBillPreview, GstOfficialSources } from "@/components/admin/GstBillingWorkspace";
 import { routeCapability } from "@shared/adminCapabilities";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
+import { chargeRows, gstSetup, newPolicy } from "@/lib/gstDefaults";
 import { FinanceForm, operations, actions } from "@/components/admin/FinanceForm";
 import type { Values } from "@/lib/financeTemplates";
 import { useState } from "react";
@@ -117,19 +118,26 @@ export default function AdminBusinessFinance(){
   const [start,begin]=useState<{section:string;action:string;values:Values;serial:number}>();
   const can=(name:string)=>!!session&&(!session.managed||!!session.permissions?.includes(name));
   const available=(actions[section]||[]).filter(key=>key==="statement"?can("finance.execute")||can("finance.approve"):can(routeCapability("POST",base+operations[key][1])||""));
-  const chargeRows=[
-    ["Prepared food","food","restaurant_service"],["Delivery","delivery","delivery_service"],
-    ["Platform fee","packaging","platform_service"],["Partner commission","commission","commission"],["Packaged food","food","packaged_goods"]
-  ];
   function openPolicy(label:string,template:string,category:string,row?:Row){
-    const seed:Values=row?amend(row):{template,category,version:"1",assignment:"auto",scope:category==="commission"?"billing":"global",
-      ...(template==="food"?{mapping:"category"}:{}),supplyKey:label+" · "+crypto.randomUUID().slice(0,8)};
+    const seed:Values=row?amend(row):newPolicy(template,category,table.data??[],label+" · "+crypto.randomUUID().slice(0,8));
     if(row){
       const revisions=table.data?.filter(r=>r.supply_key===row.supply_key).map(r=>Number(r.version))??[];
       seed.version=String(Math.max(Number(row.version),...revisions)+1);
       seed.from=String(row.valid_until||"");seed.until="";
     }
     begin({section,action:"tax",serial:Date.now(),values:{...seed,focused:label}});
+  }
+  function copyEligibility(label:string, row:Row){
+    const values=amend(row);
+    // Never carry an individual exception, review or legal authorization into a new group.
+    const {mapping,mappingIds,pincodes,category,template,stateCode,constitution,provider,partnerType}=values;
+    begin({section,action:"tax",serial:Date.now(),values:{
+      ...newPolicy(template,category,table.data??[],label+" · "+crypto.randomUUID().slice(0,8)),
+      mapping:mapping||"",mappingIds:mappingIds||"",pincodes,stateCode,constitution,
+      provider:provider||"",partnerType,focused:label,copyFrom:values.supplyKey,
+      rate:values.rate,treatment:values.treatment,inclusive:values.inclusive,classificationCode:values.classificationCode,
+      registration:values.registration==="regular"?"unregistered":"regular",proposed:"eligibility"
+    }});
   }
   async function download(id:string,evidence=false){
     try{
@@ -186,27 +194,35 @@ export default function AdminBusinessFinance(){
      {section==="tax"&&table.data&&<>
       <section className="overflow-hidden rounded-xl border bg-card text-sm">
        <div className="p-4"><h2 className="text-lg font-semibold">Central GST configuration</h2>
-        <p className="text-muted-foreground">Start with a template. Rates stay blank until you enter a reviewed treatment. Only approved, effective rules can apply.</p></div>
+        <p className="text-muted-foreground">Proposals are editable starting points. Only approved rules within their effective dates can affect bills.</p></div>
        <p className="px-4 py-3 text-sm text-muted-foreground">Use Manage for a new version. Choose Add Partner group for a different profile. Manual policies need one application per Partner.</p>
        {chargeRows.map(([label,template,category])=>{
-         const choices=table.data.filter(r=>r.category===category&&!(r.facts as Row)?.checkout&&((r.facts as Row)?.policy||category==="commission"));
+         const {choices,proposal,hint}=gstSetup(category,table.data);
          const active=choices.filter(r=>status(r)==="Active");
          const latest=active[0]??choices[0], f=latest?.facts as any;
-         const instructions:Values={
-           restaurant_service:"Group verified Home Chefs or Restaurants by tax treatment and menu category.",
-           delivery_service:"For paid delivery, check who delivers and which PINs are covered.",
-           platform_service:"Set up when a platform fee is charged to the customer.",
-           commission:"For Partner invoices only. This does not add a customer charge.",
-           packaged_goods:"Use the product HSN for eligible packaged items."
-         };
+         const single=active.length===1?active[0]:choices.length===1?choices[0]:undefined;
          return <div key={category} className="grid items-center gap-2 border-t px-4 py-3 sm:grid-cols-[1.3fr_1fr_1.3fr_1fr_auto]">
-          <div><strong>{label}</strong><small className="mt-1 block text-muted-foreground">{instructions[category]}</small></div><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):"No approved rate"}</span>
-          <span>{active.length>1?active.length+" active scopes":!latest?"—":f?.automatic?"Automatic":f?.policy?"Manual application":"Invoice only"}{active.length<=1&&f?.policy&&<small className="block">{f.policy.partnerType==="both"?"Both Partner types":f.policy.partnerType==="HOME_CHEF"?"Home Chefs":"Restaurants"} · {f.policy.registration}</small>}</span>
-          <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):"Template only"}<small className="block">{String(latest?.valid_from||"")}</small></span>
-          {available.includes("tax")&&<Button size="sm" variant="outline" aria-label={(latest?"Manage ":"Set up ")+label} onClick={()=>openPolicy(label,template,category,active.length===1?active[0]:undefined)}>{latest?"Manage":"Set up"}</Button>}
+          <div><strong>{label}</strong><small className="mt-1 block text-muted-foreground">{hint}</small></div><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):proposal?proposal.rate+"% proposed":"No approved rate"}</span>
+          <span>{active.length>1?active.length+" active scopes":!latest?(category==="commission"?"Partner invoice":proposal?"Automatic after approval and rollout":"—"):f?.automatic?"Automatic":f?.policy?"Manual application":"Invoice only"}{active.length<=1&&f?.policy&&<small className="block">{f.policy.partnerType==="both"?"Both Partner types":f.policy.partnerType==="HOME_CHEF"?"Home Chefs":"Restaurants"} · {f.policy.registration}</small>}</span>
+          <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):proposal?"Needs review":"Template only"}<small className="block">{latest?.valid_from?String(latest.valid_from)+(latest.valid_until?" until "+latest.valid_until+" (exclusive)":""):""}</small></span>
+          {available.includes("tax")&&<Button size="sm" variant="outline" aria-label={(latest?"Manage ":"Set up ")+label} onClick={event=>{
+            if(!latest||single)return openPolicy(label,template,category,single);
+            const scopes=event.currentTarget.parentElement?.querySelector("details");
+            if(scopes){scopes.open=true;scopes.querySelector("summary")?.focus()}
+          }}>{latest?"Manage":"Set up"}</Button>}
           {available.includes("tax")&&choices.length>0&&category!=="commission"&&<button className="text-left font-medium underline sm:col-span-5" aria-label={"Add Partner group for "+label} onClick={()=>openPolicy(label,template,category)}>Add Partner group</button>}
+          {available.includes("tax")&&active.map(r=>{
+            const facts=r.facts as any;
+            if(!facts.automatic||!["regular","unregistered"].includes(facts.policy?.registration)||!r.approved_by||r.prepared_by===r.approved_by)return null;
+            const target=facts.policy.registration==="regular"?"unregistered":"regular";
+            if(choices.some(c=>{
+              const p=(c.facts as any).policy;
+              return p?.registration===target&&p?.stateCode===facts.policy.stateCode&&p?.constitution===facts.policy.constitution&&p?.partnerType===facts.policy.partnerType;
+            }))return null;
+            return <button key={String(r.id)} className="text-left underline sm:col-span-5" onClick={()=>copyEligibility(label,r)}>Review {target} coverage using {String(r.supply_key)}</button>;
+          })}
           {choices.length>0&&<details className="sm:col-span-5"><summary className="cursor-pointer text-xs text-primary">All scopes and versions ({choices.length})</summary>
-           {choices.map(r=><div className="mt-2 flex flex-wrap items-center gap-3" key={String(r.id)}>{String(r.supply_key)} · v{String(r.version)} · {Number(r.rate_bps)/100}% · {status(r)}
+           {choices.map(r=><div className="mt-2 flex flex-wrap items-center gap-3" key={String(r.id)}>{String(r.supply_key)} · v{String(r.version)} · {Number((r.facts as any).rateBps)/100}% · {status(r)} · {String(r.valid_from)}{r.valid_until?" to "+String(r.valid_until)+" (exclusive)":""} {(r.facts as any).policy?.registration}
             {available.includes("tax")&&<button className="underline" onClick={()=>openPolicy(label,template,category,r)}>New version</button>}</div>)}
            {available.includes("tax")&&category==="commission"&&<button className="mt-2 underline" onClick={()=>openPolicy(label,template,category)}>Add a different scope</button>}</details>}
          </div>

@@ -131,3 +131,21 @@ test("readiness distinguishes disabled platform, missing delivery and unverified
  assert.match((await report([rules[0]],true)).join(),/delivery.*platform/);
  assert.throws(()=>resolveScope([],{view:{}},company,day,pin,"food",item),/profile/);
 });
+
+test("meal category governs prepared items, inclusive and exclusive split once",async()=>{
+ for(const name of ["Roti","Roti + sabzi","Thali","Biryani"]){
+  const args={...input,platformFee:500,items:[{...item,name}]};
+  const tax=await calculateCheckoutTax(adapter(source),args,now);
+  assert.deepEqual(tax.lines.map(l=>[l.cgstPaise,l.sgstPaise]),[[500,500],[270,270],[45,45]]);
+  assert.equal(tax.lines.reduce((sum,line)=>sum+line.totalPaise,0),25130);
+  const included=structuredClone(rules);
+  for(const r of included)r.facts.inclusive=true;
+  const split=await calculateCheckoutTax(adapter(source,included),args,now);
+  assert.equal(split.additionalPaise,0);
+  assert.equal(split.includedPaise,1486);
+  assert.equal(split.lines.reduce((sum,line)=>sum+line.totalPaise,0),23500);
+ }
+ const zero=structuredClone(rules);zero[0].facts.rateBps=0;
+ await assert.rejects(calculateCheckoutTax(adapter(source,zero),input,now));
+ await assert.rejects(calculateCheckoutTax(adapter(source),{...input,items:[{...item,name:"Roti",categoryId:"unknown"}]},now));
+});

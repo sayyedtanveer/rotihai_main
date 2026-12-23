@@ -62,7 +62,7 @@ export function resolveScope(rules:Rule[],profile:Profile,company:Company|undefi
  }
  const selected=replace?shared:prior??shared;
  if(!selected)throw Error((expired?"Expired ":scheduled?"Future ":"Missing ")+charge+" classification for PIN "+pin);
- if(!selected.checkout||selected.checkout.treatment!=="taxable"||selected.irnRequired)
+ if(!selected.checkout||selected.checkout.treatment!=="taxable"||selected.rateBps<=0||selected.irnRequired)
    throw Error("Finance review required for document treatment");
  const supplier=provider==="partner"?chefId:company?.entity;
  if(!supplier||selected.supplierId!==supplier)throw Error("Verify "+charge+" supplier");

@@ -63,6 +63,9 @@ const fixture=()=>{
  }
  if(!before){
  assert.equal(await page.locator('input[name=rate]:visible').count(),0);
+ await page.getByRole('button',{name:'Manage Prepared food',exact:true}).click();
+ assert.equal(await page.getByRole('dialog').count(),0);
+ await page.getByRole("button",{name:"New version",exact:true}).first().waitFor();
  await page.getByRole('button',{name:'Add Partner group for Prepared food'}).click();
  const select=key=>page.locator('select[name="'+key+'"]');
  assert.equal(await select('assignment').inputValue(),'auto');
@@ -84,7 +87,7 @@ const fixture=()=>{
  await select('partnerType').selectOption('');
  assert.equal(await select('stateCode').inputValue(),'');
  await page.keyboard.press('Escape');
- await page.getByText('All scopes and versions (3)',{exact:true}).click();
+ assert.equal(await page.getByText("All scopes and versions (3)",{exact:true}).isVisible(),true);
  await page.getByRole('button',{name:'New version',exact:true}).first().click();
  await page.locator('input[name=rate]').waitFor();
  await snap('simple');
@@ -108,12 +111,12 @@ const fixture=()=>{
  await page.getByRole('button',{name:'Set up Partner commission',exact:true}).click();
  assert.equal(await select('scope').count(),0);
  assert.equal(await page.getByText('Invoice only. This does not change checkout.').isVisible(),true);
- assert.equal(await page.locator('[name=rate]').inputValue(),'');
+ assert.equal(await page.locator('[name=rate]').inputValue(),'18');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Set up Platform fee',exact:true}).click();
  await page.getByRole('button',{name:'Preview',exact:true}).click();
  await page.locator('[name=issuerRole]:visible').waitFor();
- assert.equal(await page.locator('[name=rate]').inputValue(),'');
+ assert.equal(await page.locator('[name=rate]').inputValue(),'18');
  await page.locator('[name=issuerRole]').selectOption('platform');
  assert.equal(await page.locator('[name=gstin]').inputValue(),'27ABCDE1234F1Z5');
  }

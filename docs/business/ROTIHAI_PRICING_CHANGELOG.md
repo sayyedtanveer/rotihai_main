@@ -157,3 +157,8 @@ Web checkout shows a non-payable estimate with a refresh action when delivery or
 ### Local GST policy worktree
 
 Added opt-in automatic resolution and preview readiness, enrollment gating, charge-specific pending fee messaging and in-place Finance UX. No statutory rates, invoice series, commercial amounts, settlement sources or historical rows were changed. Local regression and rollout notes are in GST_POLICY_VALIDATION.md.
+
+
+### RH-159 · Finance defaults
+
+Added read-only default proposals, reusable eligibility suggestions, same-level automatic scope conflict checks and dated commission classification lookup. No commercial prices, menu data, approved rules or fee switches changed. Existing explicit invoice keys remain supported. Zero-rate and unsupported exemption documents require review before payment.

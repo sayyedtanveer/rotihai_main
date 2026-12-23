@@ -60,6 +60,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
  const collapsible=usingNotice&&matchesNotice(v)&&!!v.legalBasis?.trim()&&!v.reattach&&!v.attachment&&!preview&&!done&&
   !["reference","sourceDate","sourceUrl","legalBasis","attachment"].some(k=>errors[k]);
  const [solo,setSolo]=useState(false);
+ const [reviewed,confirmProposal]=useState(false);
  const [confirmed,confirmCode]=useState(false);
  const codes=codeOptions(v,policies);
  const checkCode=action==="tax"&&!v.policyId&&!!v.classificationCode&&(codes.includes(v.classificationCode)||(v.category==="restaurant_service"&&v.classificationCode==="996331"));
@@ -97,11 +98,14 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
  const catalog=v.mapping==="category"?categories.data:v.mapping==="variant"?menu.data?.flatMap(p=>(p.variants||[]).map(opt=>({...opt,name:p.name+" · "+opt.name}))):menu.data;
  const products=(menu.data||[]).filter(x=>x.chefId===v.chefId);
  function change(key:string,value:string){
+  if(v.proposed && ["rate","treatment","inclusive","category","scope","partnerType","registration","provider","assignment","mapping","stateCode","constitution","issuerRole","pincodes"].includes(key))confirmProposal(false);
   if(['template','category','classificationCode','treatment','rate','jurisdiction','itcRestricted','sourceDate','sourceUrl','reference','chefId','scope'].includes(key))checkNotice(false);
   const next=action==="tax"?updateTax(v,key,value,policies):{...v,[key]:value};
   if(["template","category","classificationCode"].includes(key)){confirmCode(false);toggleEvidence(false)}
   if(key==="template"&&value==="adjustment")delete next.scope;
-  if(key==="template"||key==="category"){delete next.scope;delete next.chefId;delete next.productIds;delete next.pincodes;delete next.reportingCategory;}
+  if(key==="template"||key==="category"){
+    if(v.proposed){delete next.proposed;delete next.copyFrom;next.supplyKey="Custom · "+crypto.randomUUID().slice(0,8)}
+    delete next.scope;delete next.chefId;delete next.productIds;delete next.pincodes;delete next.reportingCategory;}
   if(key==="template"){if(action!=='tax')delete next.category;if(!next.version)next.version="1";}
   if(["scope","assignment","category","template","provider","partnerType","registration","constitution","stateCode"].includes(key))delete next.replaces;
   if(key==="scope"||key==="chefId")delete next.productIds;
@@ -149,7 +153,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
   const {data}=await api.post(draftUrl,{values:copy,revision});
   rev(data.revision);remember(Object.keys(copy).length?copy:undefined);
  }
- function edit(next:Values){checkNotice(false);confirmCode(false);toggleEvidence(false);set(restore(next));finish(false);review(false);show({});warn("");inform("")}
+ function edit(next:Values){confirmProposal(false);checkNotice(false);confirmCode(false);toggleEvidence(false);set(restore(next));finish(false);review(false);show({});warn("");inform("")}
  async function run(save=false){
   if(disabled||busy||done)return;
   warn("");inform("");
@@ -157,6 +161,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
    if(save){lock(true);await saveDraft(v);inform("Draft saved. Choose Preview to check your details before submission.");return}
    const clean=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,x.trim()]));
    const issues=validate(groups,clean);
+   if(action==="tax"&&v.proposed&&!reviewed)issues.rate="Confirm the proposed treatment or edit it before review.";
    if(usingNotice&&(!matchesNotice(clean)||!checkedNotice))issues.reference="Check the restaurant notification and confirm applicability before preview.";
    if(seed?.soloTest&&!solo)issues.remarks="Confirm the QA self-approval checkbox.";
    if(v.assignment==="auto"&&v.scope==="global"){
@@ -217,6 +222,8 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
    {action==="approveTax"&&!done&&<p className="rounded-lg bg-muted p-3 text-sm">Approval reference generated automatically when you approve. Your account and approval time will be recorded.</p>}
    {seed?.soloTest&&action==="approveTax"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&<label className="block rounded-lg border p-3"><input type="checkbox" disabled={busy||preview||done} checked={solo} onChange={e=>setSolo(e.target.checked)}/> QA only · Approve my own RH140 test rule. Requires Super Admin, an active test kitchen and a rule name starting with “QA RH140 ”. Your decision is recorded.</label>}
    {simplified&&<div className="rounded-xl bg-muted p-3 text-sm"><strong>{v.supplyKey} · v{v.version}</strong><p>{automatic?"After approval and rollout, existing and new "+audience+" qualify only when their verified profile, PIN and supply match.":shared?"Manual application means selecting one Partner at a time after approval. Choose automatic for a matching group.":v.scope==="checkout"?"This applies to one kitchen. Choose a shared policy for multiple Partners.":"Invoice only. This does not change checkout."}</p>
+    {v.copyFrom&&<p>Coverage copied from {v.copyFrom}. Review registration, liability and evidence for the new group.</p>}
+    {v.proposed&&<p className="mt-2 text-sm font-medium">Suggested setup · Review the rate, eligibility and legal basis. Nothing is active yet.</p>}
     {automatic&&<p className="mt-2 font-medium">PIN codes {new Set(split(v.pincodes)).size}{v.template==="food"?" · Menu selections "+new Set(split(v.mappingIds)).size:""} · Check readiness in GST Overview</p>}
     {automatic&&v.irnRequired==="yes"&&<p className="mt-2 text-amber-800">Finance review needed. Automatic checkout cannot issue an invoice requiring an IRN. Keep the approved requirement.</p>}</div>}
    {(() => {
@@ -225,7 +232,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
     {name==="Which profiles match?"&&profiles.length>0&&<div className="mb-3 rounded-lg bg-muted p-3 text-sm">
       <p>Check eligibility against an active policy. Only the three profile fields below are copied. Confirm the tax treatment separately.</p>
       {profiles.map(p=><button type="button" key={p.supplyKey} className="mt-2 block text-left font-medium underline" onClick={()=>{
-        set(old=>({...old,...profileFields(p)}));confirmCode(false);checkNotice(false);warn("");
+        confirmProposal(false);set(old=>({...old,...profileFields(p)}));confirmCode(false);checkNotice(false);warn("");
         show(old=>Object.fromEntries(Object.entries(old).filter(([key])=>!criteria.includes(key))));
       }}>
         {criteria.every(k=>v[k]===p[k])?"Matches ":"Use "}{p.supplyKey} · {p.registration} · {p.constitution} · {p.stateCode}
@@ -288,6 +295,7 @@ export function FinanceForm({action,policies=[],exceptions=[],seed,disabled,exec
       :key==="replaces"?null:simplified&&(key==="mappingIds"||key==="exceptions")?<details open={!!errors[key]||undefined}><summary className="cursor-pointer text-xs">Review or enter reference IDs ({split(value).length})</summary><textarea {...props} rows={2}/></details>
       :type==="lines"?<textarea {...props} rows={key==="mappingIds"||key==="exceptions"?1:3}/>:<input {...props} type={type||"text"}/>}
       <p className="text-xs leading-5 text-muted-foreground" id={id+"-help"}>{help}</p>
+      {key==="rate"&&v.proposed&&<label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={reviewed} onChange={e=>{confirmProposal(e.target.checked);show({...errors,rate:""})}}/>I checked the rate and scope for submission to Finance.</label>}
       {errors[key]&&<p role="alert" className="text-red-700">{errors[key]}</p>}
      </div>
     })}</div></fieldset>;

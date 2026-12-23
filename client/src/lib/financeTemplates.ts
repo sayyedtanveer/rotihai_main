@@ -140,7 +140,7 @@ export function fields(action:string,v:Values,execute=true,approve=true):Group[]
    f("recipientGstin","Recipient GSTIN","Enter for a registered recipient.",undefined,true),
    notes("issuerJurisdictions","Issuer overrides","One GSTIN and component code per line, separated by a comma. Codes are igst, cgst_sgst or cgst_utgst.",true));
   else{
-   add("Commercial evidence",f("supplyKey","Approved rule name","Use the exact name in Tax Rules."),f("description","Reason for charge","Explain the commercial adjustment."),f("amount","Amount (₹)","Use the documented charge before applying the selected rule."),f("sourceReference","Contract or adjustment reference","8–120 letters, digits, hyphens, underscores or colons."),proof,
+   add("Commercial evidence",f("supplyKey","Approved rule name",action==="commission"?"Leave blank to match one approved company commission rule by supply date and jurisdiction. Enter only the documented commission below.":"Use the exact name in Tax Rules.",undefined,action==="commission"),f("description","Reason for charge","Explain the commercial adjustment."),f("amount","Amount (₹)","Use the documented charge before applying the selected rule."),f("sourceReference","Contract or adjustment reference","8–120 letters, digits, hyphens, underscores or colons."),proof,
     ...(!v.attachment?[f("evidenceDigest","Existing evidence fingerprint","Attach a PDF to calculate this automatically or copy the archived SHA-256 fingerprint.")]:[]));
    if(action==="commission")add("Partner registration",f("partnerName","Partner legal name","Copy from the signed agreement."),f("partnerAddress","Partner registered address","Copy from the registration."),f("partnerGstin","Partner GSTIN","Copy the 15-character GST registration."));
    else add("Original invoice",f("originalId","Original invoice ID","Use the issued customer invoice for this order."));
@@ -211,7 +211,7 @@ export function payload(action:string,v:Values){
    documentation:{template,revision:1,sourceUrl,sourceDate,reference,treatment,placeOfSupply,jurisdiction}}};
  }
  if(action==="customer")return {...supply,foodRules:v.foodRules?.split("\n").map(x=>x.trim()).filter(Boolean),deliveryRule:v.deliveryRule||undefined,platformRule:v.platformRule||undefined,recipientGstin:v.recipientGstin||undefined,issuerJurisdictions:v.issuerJurisdictions?Object.fromEntries(v.issuerJurisdictions.split("\n").map(row=>row.split(",").map(x=>x.trim()))):undefined};
- if(["commission","debit"].includes(action))return {...supply,kind:action,supplyKey,description,amountPaise:Math.round(+v.amount*100),attachment,evidenceDigest,sourceReference,...(action==="commission"?{partner:{name:v.partnerName,address:v.partnerAddress,gstin:v.partnerGstin}}:{originalId:v.originalId})};
+ if(["commission","debit"].includes(action))return {...supply,kind:action,supplyKey:supplyKey?.trim()||undefined,description,amountPaise:Math.round(+v.amount*100),attachment,evidenceDigest,sourceReference,...(action==="commission"?{partner:{name:v.partnerName,address:v.partnerAddress,gstin:v.partnerGstin}}:{originalId:v.originalId})};
  if(["partner","rider"].includes(action))return {kind:action,payeeId:v.payeeId,from,to:v.to,sources:(action==="partner"?["legacy_payout","hybrid_vendor"]:["hybrid_rider","subscription_rider"]).flatMap(kind=>split(v[kind]).map(id=>({id,kind})))};
  if(action==="runs")return {reference,statementIds:split(v.statementIds)};
  if(action==="statement"||action==="replace")return {reference,expectedRevision:+v.expectedRevision,...(action==="statement"?{action:v.action}:{})};

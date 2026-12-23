@@ -110,6 +110,7 @@ function policy(category){
  automatic:{provider:food?"partner":"company",match:food?"category":"fee",ids:food?["fixture-category"]:[],pincodes:[pin,"400071"],allowedExceptions:[],document:"tax_invoice"}}};
 }
 
+ let paidOrder;
  const approved=new Map();
  for(const registration of ["regular","unregistered"])for(const category of ["restaurant_service","delivery_service","platform_service"]){
   const {facts}=policy(category);facts.policy.registration=registration;
@@ -187,6 +188,7 @@ function policy(category){
  assert.equal((await call("GET","/api/payments/verification-status/"+sample.id,200,undefined,customer)).outcome,"confirmed");
  for(const status of ["accepted_by_chef","prepared","out_for_delivery","delivered"])await call("PATCH","/api/admin/orders/"+sample.id+"/status",200,{status},maker);
 
+    if(i===0)paidOrder=sample.id;
     const issued=await call("POST",finance+"/invoices",201,{orderId:sample.id,supplyDay:day,placeOfSupply:"27",jurisdiction:"cgst_sgst"},maker);
     const doc=issued.id??issued.documents?.[0]?.id??issued.invoices?.[0]?.id;
     await call("POST",finance+"/invoices/"+doc+"/issue",200,{series:"TEST"},checker);
@@ -237,12 +239,30 @@ function policy(category){
  console.log("PASS all 111 history rows with equal creation timestamps");
  const submit=(facts,supplyKey,status=201)=>call("POST",finance+"/tax-rules",status,{facts,supplyKey,version:1,from:day},maker);
  const sign=id=>call("POST",finance+"/tax-rules/"+id+"/approve",200,{remarks:"Synthetic replacement"},checker);
+ await submit(policy("restaurant_service").facts,"overlap",409);
+ const commission=policy("commission").facts;
+ delete commission.policy;delete commission.automatic;
+ commission.documentation.template="commission";commission.itcRestricted=false;
+ const charge=await submit(commission,"RH-COMMISSION");
+ await sign(charge.id);
+ const adjustment={kind:"commission",orderId:paidOrder,supplyDay:day,placeOfSupply:"27",jurisdiction:"cgst_sgst",
+    sourceReference:"QA-FIX-001",evidenceDigest:require("node:crypto").createHash("sha256").update(paidOrder+":commission:2000").digest("hex"),
+    description:"Synthetic service fee",amountPaise:2000,partner:{name:"Fixture Applicant",address:"QA Office Mumbai",gstin:"27ABCDE1230F1Z5"}};
+ const commercial=finance+"/invoices/commercial-adjustment";
+ await call("POST",commercial,409,{...adjustment,partner:{...adjustment.partner,name:"Wrong Partner"}},maker);
+ const bill=await call("POST",commercial,201,adjustment,maker);
+ assert.equal((await call("POST",commercial,201,adjustment,maker)).id,bill.id);
+ const line=(await db.query("SELECT snapshot FROM business_invoices WHERE id=$1",[bill.id])).rows[0].snapshot.lines[0];
+ assert.deepEqual([line.totalPaise,line.cgstPaise,line.sgstPaise],[2360,180,180]);
+ await call("POST",finance+"/invoices/"+bill.id+"/issue",200,{series:"TEST"},checker);
+ console.log("PASS separate commission invoice, recipient check, retry and approval overlap guard");
  const prior=policy("restaurant_service").facts;
  delete prior.policy;delete prior.automatic;
  prior.irnRequired=true;prior.supplierId="gst-kitchen";
  prior.checkout={charge:"food",chefId:"gst-kitchen",productIds:["gst-food"],pincodes:[pin],placeOfSupply:"27",jurisdiction:"cgst_sgst",treatment:"taxable",sourceUrl:prior.documentation.sourceUrl,sourceEffectiveDate:prior.documentation.sourceDate,reportingCategory:"restaurant_service"};
  const old=await submit(prior,"fixture-old");
  const change=policy("restaurant_service").facts;
+ change.automatic.ids=['other-category'];
  change.automatic.replaces=[old.id];
  await submit(change,"not-approved",409);
  await sign(old.id);

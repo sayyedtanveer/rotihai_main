@@ -216,7 +216,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
       getUser:async id=>id==='customer'?{id,phone:'9000000000'}:undefined},
     prepareBilling:async req=>({values:{},quote:{owner:req.headers.authorization?'customer':'guest',distance:{billingDistanceKm:0},items:[item]}}),
     billingFailure:(_res,error)=>{throw error}, insertOrderSchema:schema.insertOrderSchema,
-    normalizeCustomerPhone:moduleOf('server/services/customerOtp.ts',{'../businessSwitchState':require('tsx/cjs/api').require('../server/businessSwitchState.ts',__filename),'./sharedDevOtp':moduleOf('server/services/sharedDevOtp.ts'),"../hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),axios:{},'node:crypto':require('node:crypto'),'../userAuth':{}}).normalizeCustomerPhone,
+    normalizeCustomerPhone:moduleOf('server/services/customerOtp.ts',{'../direct/provider':{},'./customerOtpPolicy':{},'../businessSwitchState':require('tsx/cjs/api').require('../server/businessSwitchState.ts',__filename),'./sharedDevOtp':moduleOf('server/services/sharedDevOtp.ts'),"../hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),axios:{},'node:crypto':require('node:crypto'),'../userAuth':{}}).normalizeCustomerPhone,
     verifyUserToken:()=>({userId:'customer'}),buildRestaurantConfig:()=>({}),calculateRestaurantStatus:()=>({isCurrentlyOpen:true}),
     require:name=>name==='crypto'?require('node:crypto'):{calculateDistance:()=>0},
     insertBilledOrder: payload=>storage.createOrder(payload),publicGatewayMode:()=>false,broadcastNewOrder(){},getPrimaryAdminPhoneNumber:async()=>null,
