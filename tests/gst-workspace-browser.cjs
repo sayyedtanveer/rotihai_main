@@ -18,6 +18,10 @@ const fixture=()=>{
  rules.push({...rules[0],id:'00000000-0000-4000-8000-000000000002',supply_key:'Restaurant profile',facts:{...rules[0].facts,policy:{...rules[0].facts.policy,partnerType:'RESTAURANT',stateCode:'29'}}});
  rules.push({...rules[0],id:'00000000-0000-4000-8000-000000000003',supply_key:'Home Chef profile',facts:{...rules[0].facts,policy:{...rules[0].facts.policy,partnerType:'HOME_CHEF'}}});
  rules.push({...rules[0],id:"00000000-0000-4000-8000-000000000004",supply_key:"Previous kitchen",facts:{category:"restaurant_service",irnRequired:true,checkout:{chefId:"a"}}});
+ if(location.search.includes('pending=1')){
+   rules.push({...rules[1],id:'pending',approved_at:null,approved_by:null,version:2,prepared_by:'qa'});
+   rules.push({...rules[1],id:'other',approved_at:null,approved_by:null,version:3,prepared_by:'other',reviews:[{decision:'reviewing'}]});
+ }
  return {post:async(url,body)=>{window.reviewed={url,body};return {data:{}}},get:async url=>({data:url.endsWith('partner-overview')?{day:'2026-01-01',rows,exceptions:[],statements:[],transactions:[],invoices:{}}:url.endsWith('company-tax')?{profile,revision:1,editable:true}:url.endsWith('tax-rules')?{rows:rules}:url.endsWith('/status')?{financeWrites:true}:url.startsWith('/api/admin')?{revision:0}:[]})}
 };
 (async()=>{
@@ -62,6 +66,23 @@ const fixture=()=>{
  await form.locator('[name=classificationCode]').first().evaluate(el=>el.scrollIntoView({block:"start"}));await snap("advanced");
  }
  if(!before){
+ const queue=await browser.newPage({viewport:{width:390,height:844}});
+ queue.setDefaultTimeout(6000);
+ await queue.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}):r.abort());
+ await queue.goto('http://127.0.0.1/admin/business-finance?view=tax&pending=1');
+ await queue.addStyleTag({content:css});
+ await queue.addScriptTag({content:bundle.outputFiles[0].text});
+ await queue.getByText('Pending approvals · 2',{exact:true}).waitFor();
+ await queue.getByRole('button',{name:'Manage Delivery'}).click();
+ assert.equal(await queue.getByRole('dialog').count(),0);
+ assert.equal(await queue.getByRole('button',{name:'New version',exact:true}).count(),0);
+ await queue.getByLabel('Search recent records').fill('no-match');
+ await queue.getByText('View approval actions',{exact:true}).click();
+ await queue.waitForFunction(()=>document.activeElement.id==='gst-rule-other');
+ assert.equal(await queue.locator('#gst-rule-other').getByText('Approve rule').isVisible(),true);
+ assert.equal(await queue.locator('#gst-rule-pending').getByText('Approve rule').count(),0);
+ assert.equal(await queue.evaluate(()=>window.reviewed),undefined);
+ await queue.close();
  assert.equal(await page.locator('input[name=rate]:visible').count(),0);
  await page.getByRole('button',{name:'Manage Prepared food',exact:true}).click();
  assert.equal(await page.getByRole('dialog').count(),0);
@@ -88,7 +109,12 @@ const fixture=()=>{
  assert.equal(await select('stateCode').inputValue(),'');
  await page.keyboard.press('Escape');
  assert.equal(await page.getByText("All scopes and versions (3)",{exact:true}).isVisible(),true);
- await page.getByRole('button',{name:'New version',exact:true}).first().click();
+ const nextVersion=page.getByRole('button',{name:'New version',exact:true}).first();
+ page.once('dialog',d=>d.dismiss());
+ await nextVersion.click();
+ assert.equal(await page.getByRole('dialog').count(),0);
+ page.once('dialog',d=>d.accept());
+ await nextVersion.click();
  await page.locator('input[name=rate]').waitFor();
  await snap('simple');
  await page.getByText('Advanced Tax & Compliance',{exact:true}).click();
