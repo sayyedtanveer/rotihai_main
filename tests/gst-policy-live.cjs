@@ -127,6 +127,9 @@ function policy(category){
 
     const quote=(changes={},status=200)=>call("POST","/api/checkout/quote",status,{...basket,...changes},customer);
     const today=await quote({deliveryDate:day});assert.equal(today.tax.gstPaise,860);
+    const simultaneous=await Promise.all(Array.from({length:4},()=>quote({deliveryDate:day})));
+    for(const q of simultaneous)assert.deepEqual(q.tax,today.tax);
+    console.log("PASS concurrent PostgreSQL checkout quotes preserve policy versions and totals");
     await quote({deliveryDate:new Date(Date.parse(day)+86400000).toISOString().slice(0,10)},409);
     await db.query("UPDATE delivery_settings SET price=0 WHERE name='GST fixture delivery'");
     const free=await quote();assert.equal(free.bill.deliveryFeePaise,0);assert.deepEqual(free.tax.lines.map(l=>l.charge),["food"]);
@@ -250,7 +253,8 @@ function policy(category){
     description:"Synthetic service fee",amountPaise:2000,partner:{name:"Fixture Applicant",address:"QA Office Mumbai",gstin:"27ABCDE1230F1Z5"}};
  const commercial=finance+"/invoices/commercial-adjustment";
  await call("POST",commercial,409,{...adjustment,partner:{...adjustment.partner,name:"Wrong Partner"}},maker);
- const bill=await call("POST",commercial,201,adjustment,maker);
+ const [bill,retry]=await Promise.all([1,2].map(()=>call("POST",commercial,201,adjustment,maker)));
+ assert.equal(retry.id,bill.id);
  assert.equal((await call("POST",commercial,201,adjustment,maker)).id,bill.id);
  const line=(await db.query("SELECT snapshot FROM business_invoices WHERE id=$1",[bill.id])).rows[0].snapshot.lines[0];
  assert.deepEqual([line.totalPaise,line.cgstPaise,line.sgstPaise],[2360,180,180]);

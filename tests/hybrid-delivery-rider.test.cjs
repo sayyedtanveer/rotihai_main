@@ -75,6 +75,7 @@ function fixture() {
     },
   };
   const routes = load("server/deliveryRoutes.ts", {
+    "./workforceEmailSignIn": { registerWorkforceEmailSignIn() {} },
     "./deliveryClaimPush": { registerDeliveryClaimPush() {} },
     "./subscriptionRiderSettlement": { registerSubscriptionRiderReconciliation() {} },
     "./storage": { storage },

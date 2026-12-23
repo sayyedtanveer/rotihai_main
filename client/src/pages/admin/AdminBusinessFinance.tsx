@@ -1,11 +1,11 @@
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/ui/dialog";
-import {CompanyTax} from "@/components/admin/CompanyTax";
+import {CompanyTax,useCompany} from "@/components/admin/CompanyTax";
 import { GuidedTax } from "@/components/admin/GuidedTax";
 import {PartnerFinanceOverview} from "@/components/admin/PartnerFinanceOverview";
 import { GstBillPreview, GstOfficialSources } from "@/components/admin/GstBillingWorkspace";
 import { routeCapability } from "@shared/adminCapabilities";
 import { useVerifiedAdminSession } from "@/hooks/useAdminAuth";
-import { chargeRows, gstSetup, newPolicy } from "@/lib/gstDefaults";
+import { chargeRows, gstSetup, newPolicy, prepareDefaults, type SetupContext } from "@/lib/gstDefaults";
 import { FinanceForm, operations, actions } from "@/components/admin/FinanceForm";
 import type { Values } from "@/lib/financeTemplates";
 import { useState } from "react";
@@ -118,8 +118,18 @@ export default function AdminBusinessFinance(){
   const [start,begin]=useState<{section:string;action:string;values:Values;serial:number}>();
   const can=(name:string)=>!!session&&(!session.managed||!!session.permissions?.includes(name));
   const available=(actions[section]||[]).filter(key=>key==="statement"?can("finance.execute")||can("finance.approve"):can(routeCapability("POST",base+operations[key][1])||""));
+  const initialize=section==="tax"&&available.includes("tax");
+  const company=useCompany(initialize);
+  const setup=useQuery({queryKey:[base,"partner-overview","defaults"],enabled:initialize,retry:false,
+    queryFn:async()=>(await api.get<SetupContext>(base+"/partner-overview")).data});
+  const context=setup.isError?undefined:setup.data;
+  const defaults=chargeRows.map(([,template,category])=>{
+    const draft=newPolicy(template,category,table.data??[],"");
+    return prepareDefaults(draft,context,company.isError?undefined:company.data?.profile,table.data?.filter(row=>status(row)==="Active"));
+  });
   function openPolicy(label:string,template:string,category:string,row?:Row){
-    const seed:Values=row?amend(row):newPolicy(template,category,table.data??[],label+" · "+crypto.randomUUID().slice(0,8));
+    const prepared=defaults.find(d=>d.category===category&&d.proposed);
+    const seed:Values=row?amend(row):prepared??newPolicy(template,category,table.data??[],label+" · "+crypto.randomUUID().slice(0,8));
     if(row){
       const revisions=table.data?.filter(r=>r.supply_key===row.supply_key).map(r=>Number(r.version))??[];
       seed.version=String(Math.max(Number(row.version),...revisions)+1);
@@ -205,7 +215,7 @@ export default function AdminBusinessFinance(){
           <div><strong>{label}</strong><small className="mt-1 block text-muted-foreground">{hint}</small></div><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):proposal?proposal.rate+"% proposed":"No approved rate"}</span>
           <span>{active.length>1?active.length+" active scopes":!latest?(category==="commission"?"Partner invoice":proposal?"Automatic after approval and rollout":"—"):f?.automatic?"Automatic":f?.policy?"Manual application":"Invoice only"}{active.length<=1&&f?.policy&&<small className="block">{f.policy.partnerType==="both"?"Both Partner types":f.policy.partnerType==="HOME_CHEF"?"Home Chefs":"Restaurants"} · {f.policy.registration}</small>}</span>
           <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):proposal?"Needs review":"Template only"}<small className="block">{latest?.valid_from?String(latest.valid_from)+(latest.valid_until?" until "+latest.valid_until+" (exclusive)":""):""}</small></span>
-          {available.includes("tax")&&<Button size="sm" variant="outline" aria-label={(latest?"Manage ":"Set up ")+label} onClick={event=>{
+          {available.includes("tax")&&<Button size="sm" variant="outline" disabled={!!proposal&&(setup.isLoading||company.isLoading)} aria-label={(latest?"Manage ":"Set up ")+label} onClick={event=>{
             if(!latest||single)return openPolicy(label,template,category,single);
             const scopes=event.currentTarget.parentElement?.querySelector("details");
             if(scopes){scopes.open=true;scopes.querySelector("summary")?.focus()}

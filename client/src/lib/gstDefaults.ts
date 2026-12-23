@@ -39,3 +39,66 @@ export function newPolicy(template:string, category:string, rows:RecordRow[], cu
       ...(!invoice?{documentModel:"tax_invoice",partnerType:"both"}:{})}:{}),
   };
 }
+
+export type SetupContext = {
+  day:string;
+  rows:Array<{
+    active:boolean;version?:string;registration?:string;stateCode?:string;constitution?:string;
+    coverage?:{servicePins?:string[];categoryIds?:string[];deliveryProvider?:string;platform?:boolean};
+  }>;
+};
+
+// Project fresh drafts from existing verified sources. Never mutate resumed or custom work.
+export function prepareDefaults(seed:Values,ctx?:SetupContext,company?:Values,approved:RecordRow[]=[]):Values {
+  if(!seed.proposed||proposals[seed.category]?.key!==seed.proposed)return seed;
+  const draft={...seed};
+  const profiles=(ctx?.rows??[]).filter(p=>p.active&&p.version);
+  const distinct=(xs:string[])=>[...new Set(xs)].sort();
+  const shared=(xs:(string|undefined)[])=>xs.length&&xs.every(x=>x&&x===xs[0])?xs[0]:undefined;
+  const invoice=seed.category==="commission";
+  const platform=seed.category==="platform_service";
+  if(!invoice){
+    for(const field of ["registration","stateCode","constitution"] as const){
+      const value=shared(profiles.map(p=>p[field]));
+      if(value)draft[field]=value;
+    }
+    // Avoid creating a cross-state PIN union or assigning an unknown delivery supplier.
+    if(draft.stateCode&&profiles.every(p=>p.coverage?.servicePins?.length)){
+      draft.pincodes=distinct(profiles.flatMap(p=>p.coverage!.servicePins!)).join(",");
+    }
+    if(seed.category==="restaurant_service"){
+      // Highlight available menu candidates. A menu category alone is not a tax classification.
+      draft.candidateIds=distinct(profiles.flatMap(p=>p.coverage?.categoryIds??[])).join(",");
+    }
+    if(platform&&profiles.length&&profiles.every(p=>p.coverage?.platform===false))draft.feeDisabled="yes";
+    if(seed.category==="delivery_service"&&shared(profiles.map(p=>p.coverage?.deliveryProvider))==="company")
+      draft.provider="company";
+  }
+  if(company?.entity&&company.gstin&&company.name&&company.address){
+    if(invoice||platform||draft.provider==="company")draft.supplierId=company.entity;
+    if(invoice||platform){
+      Object.assign(draft,{issuerId:company.entity,name:company.name,address:company.address,
+        gstin:company.gstin,fssai:company.fssai??"",liablePartyId:company.entity});
+      if(platform)Object.assign(draft,{issuerRole:"platform",reporterId:company.entity,payeeId:company.entity});
+    }
+  }
+  // A prior, independently approved decision can suggest jurisdiction for the same
+  // charge, issuer and service area only. A registration address is not a supply location.
+  if(draft.pincodes&&company?.gstin){
+    const pins=draft.pincodes.split(",");
+    const decisions=approved.flatMap(row=>{
+      const facts=row.facts as RecordRow|undefined;
+      const scope=facts?.checkout as RecordRow|undefined;
+      if(!row.approved_by||!row.prepared_by||row.approved_by===row.prepared_by||
+        facts?.category!==seed.category||(facts.issuer as Values)?.gstin!==company.gstin||
+        !Array.isArray(scope?.pincodes)||!scope.pincodes.some(pin=>pins.includes(pin)))return [];
+      return [scope];
+    });
+    const place=shared(decisions.map(s=>s.placeOfSupply as string));
+    const jurisdiction=shared(decisions.map(s=>s.jurisdiction as string));
+    if(place&&jurisdiction&&pins.every(pin=>decisions.some(s=>(s.pincodes as string[]).includes(pin)))){
+      draft.placeOfSupply=place;draft.jurisdiction=jurisdiction;
+    }
+  }
+  return draft;
+}

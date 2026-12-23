@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {chargeRows,gstSetup,newPolicy} from "../client/src/lib/gstDefaults";
+import {chargeRows,gstSetup,newPolicy,prepareDefaults} from "../client/src/lib/gstDefaults";
 
 test("fresh and repeated initialization proposes four distinct, editable Finance defaults",()=>{
  const keys=new Set<string>();
@@ -30,4 +30,31 @@ test("upgrade preserves approvals, withdrawals, individual exceptions and key re
   assert.deepEqual(row,saved);
  }
  assert.equal(gstSetup(c,[{supply_key:"RH-FOOD"}]).proposal,undefined);
+});
+
+test("verified defaults survive reload, never turn menu or missing evidence into approvals",()=>{
+ const company={name:"Operator",address:"Fixture",gstin:"27ABCDE1234F1Z5",entity:"op"};
+ const p={active:true,version:"verified",stateCode:"27",registration:"regular",constitution:"sole",
+   coverage:{categoryIds:["meal","retail"],servicePins:["400070"],platform:false,deliveryProvider:"company"}};
+ const context={day:"2026-12-23",rows:[p,{...p,active:false,stateCode:"29"}]};
+ for(const [,template,category] of chargeRows.slice(0,4)){
+  const seed=newPolicy(template,category,[],"");
+  const fresh=prepareDefaults(seed,context,company);
+  assert.deepEqual(fresh,prepareDefaults(seed,structuredClone(context),company));
+  assert.equal(fresh.classificationCode,undefined);
+  assert.equal(fresh.mappingIds,undefined);
+  assert.equal(fresh.jurisdiction,undefined);
+  if(category==="commission"){assert.equal(fresh.gstin,company.gstin);assert.equal(fresh.pincodes,undefined)}
+  else {assert.equal(fresh.pincodes,"400070");assert.equal(fresh.registration,"regular")}
+  if(category==="delivery_service")assert.equal(fresh.supplierId,"op");
+  if(category==="platform_service")assert.equal(fresh.feeDisabled,"yes");
+  const manual={...seed,proposed:"",rate:"7"};
+  assert.deepEqual(prepareDefaults(manual,context,company),manual);
+ }
+ const delivery=newPolicy("delivery","delivery_service",[],"");
+ const approved={prepared_by:"a",approved_by:"b",facts:{category:"delivery_service",issuer:company,
+   checkout:{pincodes:["400070"],placeOfSupply:"27",jurisdiction:"cgst_sgst"}}};
+ assert.equal(prepareDefaults(delivery,context,company,[approved]).jurisdiction,"cgst_sgst");
+ const mixed=prepareDefaults(delivery,{...context,rows:[p,{...p,stateCode:"29",registration:"unregistered",coverage:{}}]},company);
+ assert.equal(mixed.registration,undefined);assert.equal(mixed.pincodes,undefined);assert.equal(mixed.supplierId,undefined);
 });

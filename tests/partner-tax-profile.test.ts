@@ -103,3 +103,16 @@ for(const [kind,tax] of [["home",{gstRegistered:false,stateCode:"27"}],["restaur
   assert.equal(partnerBillingBlocker("active","Add legal constitution"),undefined);
  });
 }
+
+test("registration end is exclusive, FSSAI expiry day remains valid and subsequent checkout loses eligibility",()=>{
+ for(const kind of ["home","restaurant"]){
+  const source=fixture(kind,{...registered,registrationUntil:"2026-06-03"});
+  const licence=source.steps.fssai_standing!;
+  licence.data=sealEvidence(Buffer.from(JSON.stringify({kind:"registration",number:"12345678901234",officialReference:"Fixture",declaredStanding:"QA",expiryDate:day})),"step:sample:fssai_standing:1");
+  assert.ok(partnerTaxProfile(source,day).view.version);
+  assert.equal(partnerTaxProfile(source,"2026-06-02").view.status,"Expired");
+  const dated=fixture(kind,{...registered,registrationUntil:"2026-06-03"});
+  assert.ok(partnerTaxProfile(dated,"2026-06-02").view.version);
+  assert.equal(partnerTaxProfile(dated,"2026-06-03").view.version,undefined);
+ }
+});
