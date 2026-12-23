@@ -68,6 +68,8 @@ export async function calculateCheckoutTax(connection: Pick<typeof db, "execute"
     if (matches.length !== 1) throw new CheckoutTaxUnavailable("A product or charge needs exactly one approved GST classification for this delivery address.");
     const rule = matches[0];
     if (charge === "food" && rule.supplierId !== input.chefId) throw new CheckoutTaxUnavailable("The approved food supplier does not match this kitchen.");
+    if(rule.checkout?.treatment!=="taxable"||rule.rateBps<=0)
+      throw new CheckoutTaxUnavailable("Finance needs to confirm the document for this supply before payment.");
     return { ...rule, checkout: rule.checkout! };
   }
   const sources = input.items.map((item,index) => ({

@@ -12,7 +12,7 @@ import { verifyToken, hasVerifiedCustomerPhone } from "./userAuth";
 import { requirePartner, type AuthenticatedPartnerRequest } from "./partnerAuth";
 import { canUseOrderGateway, gatewayConfig } from "./services/orderGateway";
 import { directLoopbackOtpRequest, isOperationsFixtureDatabase } from "./services/sharedDevOtp";
-import { approvedGstRule, gstin } from "./businessGstRegistry";
+import { approvedGstRule, commissionForInvoice, gstin } from "./businessGstRegistry";
 import { FinanceError, financeHandler, financePermission, type FinanceTransaction } from "./businessFinanceAccess";
 import { checkoutTaxSchema } from "@shared/checkoutTaxSchema";
 import { calculateInvoiceLines, creditInvoiceLines, invoiceFinancialYear, type InvoiceLine } from "./businessInvoiceModel";
@@ -234,12 +234,12 @@ export function registerBusinessInvoiceRoutes(app:Express) {
     const {attachment,...values}=req.body??{};
     const input=z.object({kind:z.enum(["commission","debit"]),orderId:z.string().trim().min(1).max(160),
       originalId:idSchema.optional(),supplyDay:z.string().date(), placeOfSupply:z.string().regex(/^\d{2}$/),
-      jurisdiction:z.enum(["igst","cgst_sgst","cgst_utgst"]),supplyKey:z.string().trim().min(1).max(100),
+      jurisdiction:z.enum(["igst","cgst_sgst","cgst_utgst"]),supplyKey:z.string().trim().min(1).max(100).optional(),
       sourceReference:z.string().trim().regex(/^[A-Za-z0-9:_-]{8,120}$/),evidenceDigest:z.string().regex(/^[0-9a-f]{64}$/),
       description:z.string().trim().min(3).max(160),amountPaise:z.number().int().positive().safe(),
       partner:z.object({name:z.string().min(1).max(150),address:z.string().min(1).max(250),gstin}).strict().optional(),
     }).strict().safeParse(values);
-    if(!input.success) throw new FinanceError(400,"Enter the source order, approved supply and verifiable commercial evidence.");
+    if(!input.success||(!input.data.supplyKey&&input.data.kind!=="commission")) throw new FinanceError(400,"Enter the source order, approved supply and verifiable commercial evidence.");
     const data=input.data,actor=(req as AuthenticatedAdminRequest).admin!.adminId;
     const id=await db.transaction(async tx=>{
       await financePermission(tx,actor,"invoice_prepare");
@@ -258,7 +258,17 @@ export function registerBusinessInvoiceRoutes(app:Express) {
       const evidence=(await tx.execute(sql`SELECT 1 FROM public.payment_receipts WHERE order_id=${data.orderId}
         AND currency='INR' AND outcome='confirmed'`)).rows[0];
       if(!evidence)throw new FinanceError(409,"Confirmed saved payment evidence is required.");
-      const rule=await approvedGstRule(tx,data.supplyKey,data.supplyDay);
+      const rule=data.supplyKey
+        ?await approvedGstRule(tx,data.supplyKey,data.supplyDay)
+        :await commissionForInvoice(tx,data.supplyDay,data.placeOfSupply,data.jurisdiction);
+      if(!data.supplyKey){
+        const {profiles}=await import("./partnerFinance");
+        const [profile]=await profiles(tx,data.supplyDay,order.chefId);
+        if(!profile?.view.version||!profile.issuer?.gstin||!data.partner||
+          data.partner.gstin!==profile.issuer.gstin||data.partner.name!==profile.issuer.name||
+          profile.view.stateCode!==data.placeOfSupply)
+          throw new FinanceError(409,"Review the verified Partner recipient and place of supply before automatic commission invoicing.");
+      }
       if((rule.issuer.gstin.slice(0,2)===data.placeOfSupply)===(data.jurisdiction==="igst")) {
         throw new FinanceError(409,"The reviewed place of supply and jurisdiction do not agree.");
       }

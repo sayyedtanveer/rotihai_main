@@ -150,7 +150,7 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
   const databaseUrl = "postgres://" + user + ":" + password + "@127.0.0.1:" + port + "/" + database;
   const mockWebhookSecret = randomBytes(40).toString("hex");
   const jwtSecret = randomBytes(40).toString("hex");
-  const child = spawn(process.execPath, ["--import", "tsx", "tests/business-operations-http.ts"], {
+  const spawnOptions = {
     stdio: ["ignore", "ignore", "inherit", "ipc"], windowsHide: true, env: { ...isolation, NODE_ENV: readonly ? "production" : approvalJourney ? "development" : "test",
       ...(approvalJourney ? { ROTIHAI_LOCAL_QA_MODE: "acceptance", ROTIHAI_LOCAL_QA_EVIDENCE: "true" } : {}),
       DATABASE_URL: databaseUrl,
@@ -193,7 +193,9 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
         ROTIHAI_ORDER_PAYMENT_PROVIDER: "mock", ROTIHAI_PAYMENT_TEST_DATABASE_URL: databaseUrl,
         ROTIHAI_MOCK_WEBHOOK_SECRET: mockWebhookSecret } : {}),
     },
-  });
+  };
+  const launch=()=>spawn(process.execPath, ["--import","tsx","tests/business-operations-http.ts"],spawnOptions);
+  const child=launch();
   const exited = once(child, "exit");
   try {
     const origin = await Promise.race([
@@ -270,6 +272,33 @@ async function liveBrowser(port, database, passwordHash, loginPassword, apply, c
   } finally {
     child.kill();
     await exited;
+  }
+  if(automaticGst){
+    const history=async()=> (await client.query(`SELECT
+      (SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM business_gst_rules r) rules,
+      (SELECT jsonb_agg(to_jsonb(a) ORDER BY rule_id) FROM business_gst_approvals a) approvals,
+      (SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM business_invoices i) invoices,
+      (SELECT jsonb_agg(billing_snapshot ORDER BY id) FROM orders) snapshots`)).rows[0];
+    const original=await history();
+    assert.ok(original.invoices.length>=5);
+    const restarted=launch(),stopped=once(restarted,"exit");
+    try{
+      const origin=await Promise.race([once(restarted,"message").then(([msg])=>msg.origin),
+        stopped.then(()=>{throw Error("Restart failed")}),setTimeout(30000,null,{ref:false})]);
+      assert.equal(new URL(origin).hostname,"127.0.0.1");
+      const login=await fetch(origin+"/api/admin/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:"ops-super",password:loginPassword})});
+      assert.equal(login.status,200);
+      const session=await login.json();
+      for(const path of ["partner-overview","tax-rules","tax-rules"]){
+        const read=await fetch(origin+"/api/admin/business-finance/"+path,{headers:{Authorization:"Bearer "+(session.accessToken??session.token)}});
+        assert.equal(read.status,200);
+        const body=await read.json();
+        if(path==="partner-overview")assert.equal(body.enforcing,true);
+        assert.ok(body.rows.length);
+      }
+      assert.deepEqual(await history(),original);
+      console.log("PASS API restart, repeated reads, historical orders, invoices, approvals and policies unchanged");
+    }finally{restarted.kill();await stopped}
   }
 }
 const baseline = "\nCREATE TABLE public.chefs(id text PRIMARY KEY, category_id text NOT NULL, chef_type text, name text, is_active boolean NOT NULL DEFAULT true,\n fssai_verified boolean NOT NULL DEFAULT false, compliance_status text NOT NULL DEFAULT 'pending');\nCREATE TABLE public.partner_users(id varchar PRIMARY KEY, chef_id text, email text);\nCREATE TABLE public.delivery_personnel(id varchar PRIMARY KEY, is_active boolean NOT NULL DEFAULT true,\n status text NOT NULL DEFAULT 'available', total_deliveries integer NOT NULL DEFAULT 0);\nCREATE TABLE public.orders(id varchar PRIMARY KEY, chef_id text, assigned_to varchar, status text NOT NULL);\nCREATE TABLE public.subscription_delivery_logs(id varchar PRIMARY KEY, delivery_person_id varchar);\nCREATE TABLE public.payout_transactions(id varchar PRIMARY KEY, amount integer NOT NULL, status text NOT NULL, transaction_id text);\nCREATE TABLE public.admin_users(id varchar PRIMARY KEY);\nINSERT INTO public.chefs(id,category_id) VALUES ('legacy-chef','fixture-category');\nINSERT INTO public.delivery_personnel(id) VALUES ('legacy-rider');\n";

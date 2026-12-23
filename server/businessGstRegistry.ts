@@ -108,6 +108,26 @@ export function parseApprovedGstRule(row: Record<string, unknown>) {
   };
 }
 
+// Commission is an invoice supply. Never use a food policy or guess between issuer decisions.
+export async function commissionForInvoice(tx:FinanceTransaction, day:string, place:string, jurisdiction:string){
+  const company=await currentTaxCompany(tx);
+  if(!company)throw new FinanceError(409,"Verify the company before selecting a commission rule.");
+  const rows=await tx.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from::text,r.valid_until::text,r.facts,a.approval_reference
+    FROM public.business_gst_rules r JOIN public.business_gst_approvals a ON a.rule_id=r.id
+    WHERE r.facts->>'category'='commission' AND r.valid_from<=${day}::date
+      AND (r.valid_until IS NULL OR r.valid_until>${day}::date)
+      AND r.prepared_by<>a.approved_by AND r.facts->>'issuerId'=${company.entity}`);
+  const eligible=rows.rows.map(parseApprovedGstRule).filter(r=>
+    !r.policy&&!r.binding&&!r.checkout&&r.documentation?.template==="commission"&&
+    r.documentation.placeOfSupply===place&&r.documentation.jurisdiction===jurisdiction);
+  const rule=eligible[0];
+  if(eligible.length!==1||!rule?.approvalReference||rule.rateBps<=0||rule.documentation?.treatment!=="taxable"||
+    rule.issuer.gstin!==company.gstin||rule.issuer.name!==company.name||rule.issuer.address!==company.address||
+    rule.supplierId!==company.entity||rule.liablePartyId!==company.entity||rule.section95||rule.irnRequired)
+    throw new FinanceError(409,"Check the dated commission classification, supplier and invoice requirements in Tax Rules.");
+  return rule;
+}
+
 export async function approvedGstRule(tx:FinanceTransaction, key:string, supplyDay:string) {
   const data = await tx.execute(sql`SELECT r.id,r.supply_key,r.version,r.valid_from::text AS valid_from,
       r.valid_until::text AS valid_until,r.facts,a.approval_reference
@@ -157,6 +177,24 @@ async function validateAutomatic(tx:FinanceTransaction,rule:z.infer<typeof facts
     throw new FinanceError(409,"Verify the company roles and issuer against the registered profile. Use an individual rule for a Partner issuer.");
   if(new Set(a.ids).size!==a.ids.length||new Set(a.pincodes).size!==a.pincodes.length)
     throw new FinanceError(400,"Remove repeated classifications or PINs.");
+  // Serialize decisions, including concurrent approvals prepared against the same coverage gap.
+  const charge=rule.category==="restaurant_service"||rule.category==="packaged_goods"?"food":rule.category;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(52712,hashtext(${charge}))`);
+  const overlaps=await tx.execute(sql`SELECT r.facts FROM public.business_gst_rules r
+    JOIN public.business_gst_approvals b ON b.rule_id=r.id
+    WHERE r.facts ? 'automatic'
+      AND r.facts->'automatic'->>'provider'=${a.provider}
+      AND r.facts->'automatic'->'pincodes' ?| ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(a.pincodes)}::jsonb))
+      AND daterange(r.valid_from,r.valid_until,'[)') && daterange(${from}::date,${until??null}::date,'[)')`);
+  for(const row of overlaps.rows){
+    const other=facts.parse(row.facts), x=other.automatic, p=other.policy, target=rule.policy!;
+    if(!p||!x||x.match!==a.match||p.registration!==target.registration||
+       p.stateCode!==target.stateCode||p.constitution!==target.constitution||
+       (p.partnerType!=="both"&&target.partnerType!=="both"&&p.partnerType!==target.partnerType))continue;
+    const sameCharge=charge==="food"?["restaurant_service","packaged_goods"].includes(other.category):other.category===charge;
+    if(sameCharge&&(a.match==="fee"||x.ids.some(id=>a.ids.includes(id))))
+      throw new FinanceError(409,"An approved automatic policy already covers this scope. Check Partner group, classifications, PINs and dates.");
+  }
   if(a.replaces){
     // Validate the exact prior approvals at preparation and again at independent approval.
     const old=await tx.execute(sql`SELECT r.id FROM public.business_gst_rules r

@@ -103,7 +103,7 @@ async function main(){
     const btn=name=>panel.getByRole("button",{name,exact:true});
     const field=key=>panel.locator('[name="'+key+'"]');
     await btn("Preview").click();
-    await panel.getByText("Check the highlighted fields before continuing.").waitFor();
+    await panel.getByRole("alert").filter({hasText:/^Check .*highlighted fields before continuing\.$/}).waitFor();
     for(const template of ["food","packaging","delivery","adjustment","other","commission"]){
       await field("template").selectOption(template);
       await field("classificationCode").waitFor();

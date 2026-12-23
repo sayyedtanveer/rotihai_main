@@ -8,7 +8,7 @@ type Reader=Parameters<typeof profiles>[0];
 type Profile=Awaited<ReturnType<typeof profiles>>[number];
 
 export async function coverageReport(tx:Reader,day:string,partners:Profile[]){
- const result=new Map<string,{issues:string[];warnings:string[];policies:string[];delivery:boolean;platform:boolean;products:number;pins:number;legacy:boolean}>();
+ const result=new Map<string,{issues:string[];warnings:string[];policies:string[];delivery:boolean;platform:boolean;products:number;pins:number;legacy:boolean;servicePins:string[];categoryIds:string[];deliveryProvider?:string}>();
  if(!partners.length)return result;
  const ids=partners.map(p=>p.view.chefId);
  const company=await currentTaxCompany(tx);
@@ -70,6 +70,9 @@ export async function coverageReport(tx:Reader,day:string,partners:Profile[]){
    if(payment?.enabled)check("platform");
   }
   result.set(chefId,{policies:[...policies],delivery,platform:!!payment?.enabled,issues:[...issues],warnings:[...warnings],products:products.filter(p=>p.id).length,pins:pins.length,
+    servicePins:[...new Set(pins)].sort(),
+    categoryIds:[...new Set(products.filter(p=>p.id&&p.category_id).map(p=>String(p.category_id)))].sort(),
+    deliveryProvider:hybrid&&profile.view.partnerType==="RESTAURANT"?undefined:"company",
     legacy:!applicable.some(r=>r.checkout)});
  }
  return result;

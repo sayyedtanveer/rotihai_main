@@ -232,3 +232,8 @@ The Free web service keeps the onboarding routes and R2 writer. The designated Q
 ### Local GST policy candidate
 
 No hosted change was made. Leave ROTIHAI_TAX_RESOLUTION unset for preview. Only after separate QA authorization and readiness checks in docs/business/GST_POLICY_VALIDATION.md may QA use enforce. No new schema migration. Never copy synthetic rates, identifiers or approvals into production.
+
+
+### RH-159 · Finance defaults
+
+No new SQL or environment setting. Opening Tax Rules derives missing templates without creating records. Check company verification, independent policy decisions, retained or replaced individual rules, every active Partner, applicable provider, enabled fee, category and service PIN. Require complete coverage before setting ROTIHAI_TAX_RESOLUTION=enforce. Verify Admin and a new server quote after restart. If coverage fails, pause rollout, restore the prior QA revision and prior setting under Finance review. Preserve invoices and approved history.

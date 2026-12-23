@@ -5,8 +5,8 @@ const folder=process.env.GST_CAPTURE;
 const before=process.argv.includes('--before');
 const fixture=()=>{
  const rows=['Kira Kitchen','Asha Meals','Savi Rasoi','Coastal Kitchen'].map((name,i)=>({
-   name,chefId:String(i),status:i===3?'Expired':'Verified',active:true,partnerType:i<2?'HOME_CHEF':'RESTAURANT',
-   registration:'regular',charges:i===3?[]:['food','delivery'],coverage:{products:5,pins:2,legacy:false,
+   name,chefId:String(i),version:i===3?undefined:'verified',stateCode:'27',constitution:'Sole proprietorship',status:i===3?'Expired':'Verified',active:true,partnerType:i<2?'HOME_CHEF':'RESTAURANT',
+   registration:'regular',charges:i===3?[]:['food','delivery'],coverage:{servicePins:['400070'],products:5,pins:2,legacy:false,
     issues:i===3?['Expired profile']:[],warnings:[],policies:i===3?[]:['Prepared food · v1','Delivery · v1'],delivery:true,platform:false}
  }));
  const profile={entity:'fixture',stateCode:'27',address:'Mumbai QA Office',name:'RotiHai QA',gstin:'27ABCDE1234F1Z5',fssai:'12345678901234'};
@@ -63,6 +63,9 @@ const fixture=()=>{
  }
  if(!before){
  assert.equal(await page.locator('input[name=rate]:visible').count(),0);
+ await page.getByRole('button',{name:'Manage Prepared food',exact:true}).click();
+ assert.equal(await page.getByRole('dialog').count(),0);
+ await page.getByRole("button",{name:"New version",exact:true}).first().waitFor();
  await page.getByRole('button',{name:'Add Partner group for Prepared food'}).click();
  const select=key=>page.locator('select[name="'+key+'"]');
  assert.equal(await select('assignment').inputValue(),'auto');
@@ -84,7 +87,7 @@ const fixture=()=>{
  await select('partnerType').selectOption('');
  assert.equal(await select('stateCode').inputValue(),'');
  await page.keyboard.press('Escape');
- await page.getByText('All scopes and versions (3)',{exact:true}).click();
+ assert.equal(await page.getByText("All scopes and versions (3)",{exact:true}).isVisible(),true);
  await page.getByRole('button',{name:'New version',exact:true}).first().click();
  await page.locator('input[name=rate]').waitFor();
  await snap('simple');
@@ -108,14 +111,18 @@ const fixture=()=>{
  await page.getByRole('button',{name:'Set up Partner commission',exact:true}).click();
  assert.equal(await select('scope').count(),0);
  assert.equal(await page.getByText('Invoice only. This does not change checkout.').isVisible(),true);
- assert.equal(await page.locator('[name=rate]').inputValue(),'');
+ assert.equal(await page.locator('[name=rate]').inputValue(),'18');
  await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Set up Platform fee',exact:true}).click();
  await page.getByRole('button',{name:'Preview',exact:true}).click();
  await page.locator('[name=issuerRole]:visible').waitFor();
- assert.equal(await page.locator('[name=rate]').inputValue(),'');
- await page.locator('[name=issuerRole]').selectOption('platform');
+ assert.equal(await page.locator('[name=rate]').inputValue(),'18');
+ assert.equal(await page.locator('[name=issuerRole]').inputValue(),'platform');
+ assert.equal(await page.locator('[name=pincodes]').inputValue(),'400070');
+ assert.equal(await page.locator('[name=stateCode]').inputValue(),'27');
  assert.equal(await page.locator('[name=gstin]').inputValue(),'27ABCDE1234F1Z5');
+ await select('stateCode').selectOption("29");
+ assert.equal(await page.locator('[name=pincodes]').inputValue(),'');
  }
  console.log('PASS '+(before?'baseline':'simplified')+' workspace');
  }finally{await browser.close()}

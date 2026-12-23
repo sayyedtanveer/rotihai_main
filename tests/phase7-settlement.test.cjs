@@ -84,6 +84,13 @@ test("platform completion preserves separate hotel food and rider liabilities", 
   const result = run(rider, { type: "deliver", assignmentRevision: 2 });
   assert.equal(result.vendorOutstandingPaise, 18000);
   assert.equal(result.riderOutstandingPaise, 2200);
+  const paid=run(admin,{type:"record_paid",reference:"bank:fixture-rider"});
+  assert.equal(paid.riderOutstandingPaise,0);
+  assert.equal(paid.riderPaidPaise,2200);
+  assert.equal(paid.vendorOutstandingPaise,18000);
+  assert.throws(()=>run(admin,{type:"record_paid",reference:"bank:duplicate"}),{code:"HYBRID_SETTLEMENT_CONFLICT"});
+  const settled=run(admin,{type:"record_vendor_paid",reference:"bank:fixture-partner",foodPaise:18000,deliveryPaise:0});
+  assert.equal(settled.settlementStatus,"settled");
   assert.equal(result.hotelDeliveryPaise, 0);
 });
 

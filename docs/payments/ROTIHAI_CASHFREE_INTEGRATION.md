@@ -101,3 +101,8 @@ A checkout quote conflict (HTTP 409, GST_CONFIGURATION_REQUIRED) may include an 
 ### Pending GST and payment authorization
 
 A 409 GST_CONFIGURATION_REQUIRED estimate can contain pendingCharges for display. It has no payable amount, quote ID or payment authority. Refresh through /api/checkout/quote. The order path must still revalidate the complete quote and the gateway must compare the saved amount. A fully wallet-funded order without confirmed evidence stays in Finance review. Checkout and delivery on different India dates also require review. Local regression covered billing and payment mocks. No gateway was called in this change.
+
+
+### RH-159 · Finance defaults
+
+Finance proposals cannot authorize payment. Unsupported checkout treatments fail before payment. A separate commission invoice still requires delivered order evidence, a confirmed INR receipt and the commercial source. Automatic lookup additionally checks one independently approved company classification and the registered Partner. This does not change gateway settings or the customer payable.

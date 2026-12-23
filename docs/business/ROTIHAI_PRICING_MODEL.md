@@ -172,3 +172,8 @@ Only validated food tax appears in the estimate. Fee amounts exclude pending tax
 Finance keeps effective-dated versions in business_gst_rules.facts. An automatic scope adds provider, covered PINs, catalog selector, allowed exceptions and document decision. An approved policy is evaluated against the verified Partner profile and server catalog at quote time. No per-Partner copy is created. The approved provider token verified-partner resolves to the current supplier ID only for Partner-provided supplies. Different approved treatments require separate scopes. A category must represent a tax-homogeneous set of products.
 
 ROTIHAI_TAX_RESOLUTION defaults to legacy checkout. Only the exact value enforce selects strict resolution. The Partner overview previews strict coverage independently. Unverified, conflicting and unsupported decisions block strict quotes. A fee estimate has no payable quote ID. Reuse the existing arithmetic and snapshots. See GST_POLICY_VALIDATION.md for boundaries.
+
+
+### RH-159 · Finance defaults
+
+GST & bills presents four editable Finance proposals when no shared history exists. Prepared meals propose 5%, separately taxable delivery, platform fees and documented Partner commission propose 18% each. These figures have no checkout authority. Finance must verify classification, jurisdiction, issuer, effective dates, price basis and applicability. Approved eligibility may span both Partner types. Registration classes remain separate. No product name implies exemption. Unsupported treatments require review. Commission remains outside customer totals.
