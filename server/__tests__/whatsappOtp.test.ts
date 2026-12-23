@@ -24,6 +24,18 @@ beforeEach(() => {
 });
 afterEach(() => { process.env = original; jest.restoreAllMocks(); });
 
+test("free QA sender uses its approved English Copy Code template only for allowed recipients", async () => {
+  process.env.WHATSAPP_PHONE_NUMBER_ID = "1487363457788833";
+  await expect(sendCustomerOtp("9000000003",false,"customer","whatsapp")).rejects.toMatchObject({status:503});
+  expect(fetch).not.toHaveBeenCalled();
+  await send();
+  const [url, options] = jest.mocked(fetch).mock.calls[0];
+  expect(url).toBe("https://graph.facebook.com/v25.0/1487363457788833/messages");
+  const {template} = JSON.parse(String(options?.body));
+  expect(template.name).toBe("rotihai_login_otp0");
+  expect(template.language.code).toBe("en");
+  expect(template.components[1].parameters).toEqual(template.components[0].parameters);
+});
 test("uses one copy code, bound to customer phone and session", async () => {
   const c = await send();
   const [url,options] = jest.mocked(fetch).mock.calls[0];

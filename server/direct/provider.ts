@@ -46,7 +46,10 @@ export class MetaCloud implements Provider {
         {type:"body", parameters:[{type:"text", text:code}]},
         {type:"button", sub_type:"url", index:"0", parameters:[{type:"text", text:code}]}
       ] : undefined;
-      const payload=template?{type:"template",template:{name:template.name,language:{code:template.language},components}}
+      // The free QA sender has its own approved Meta template name.
+      const name = code && phoneId === "1487363457788833" && process.env.ROTIHAI_HOSTED_QA === "true"
+        ? "rotihai_login_otp0" : template?.name;
+      const payload=template?{type:"template",template:{name,language:{code:template.language},components}}
         :messagePayload(reply??{body,choices:[],label:""});
       attempted=true;
       const response=await this.transport("https://graph.facebook.com/"+this.version+"/"+phoneId+"/messages",{

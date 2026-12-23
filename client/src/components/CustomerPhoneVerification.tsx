@@ -2,6 +2,7 @@ import {useEffect, useId, useRef, useState} from "react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
+import { customerOtpRequest } from "@/lib/customerOtpChannel";
 import api from "@/lib/apiClient";
 
 export interface VerifiedCustomerSession {
@@ -41,7 +42,7 @@ export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
   const active = useRef(false);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [code, setCode] = useState("");
-  const [challenge, setChallenge] = useState<{id: string; length: number; retryAt: number}>();
+  const [challenge, setChallenge] = useState<{id: string; length: number; retryAt: number; whatsapp: boolean}>();
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -65,11 +66,13 @@ export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
   }
 
   const send = () => run(async () => {
-    const { data } = await api.post("/api/user/otp/send", { phone }, { headers: deviceHeaders(), ...(localOtpProxy ? { baseURL: "" } : {}) });
+    const request = await customerOtpRequest(phone, window.location.origin, () => api.post("/api/user/otp/options", {}));
+    if (!active.current) return;
+    const { data } = await api.post("/api/user/otp/send", request, { headers: deviceHeaders(), ...(localOtpProxy ? { baseURL: "" } : {}) });
     const sentAt = Date.now();
     setNow(sentAt);
     setCode("");
-    setChallenge({id: data.challengeId, length: data.codeLength, retryAt: sentAt + data.retryAfterSeconds * 1000});
+    setChallenge({whatsapp: request.channel === "whatsapp", id: data.challengeId, length: data.codeLength, retryAt: sentAt + data.retryAfterSeconds * 1000});
   });
   const verify = () => run(async () => {
     const { data } = await api.post<VerifiedCustomerSession>("/api/user/otp/verify", {
@@ -80,7 +83,7 @@ export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
 
   return <div className="space-y-2">
     {challenge && <>
-      <Label htmlFor={id}>Verification code</Label>
+      <Label htmlFor={id}>{challenge.whatsapp ? "Enter the code from WhatsApp" : "Verification code"}</Label>
       <Input id={id} inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={challenge.length}
         disabled={busy || disabled} onChange={event => setCode(event.target.value.replace(/\D/g, ""))}/>
       <Button type="button" onClick={verify} disabled={busy || disabled || code.length !== challenge.length}>Verify mobile number</Button>
