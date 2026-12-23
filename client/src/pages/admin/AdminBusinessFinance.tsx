@@ -80,6 +80,12 @@ function status(row:Row){
  }
  return row.state?String(row.state).replaceAll("_"," "):row.order_id?row.issued_at?"Issued":"Prepared":"Needs review";
 }
+function awaitingReview(row:Row){
+ return ["Submitted for review","Under review"].includes(status(row));
+}
+function ownsRule(row:Row,id?:string){
+ return !!id&&[row.prepared_by,row.created_by,row.maker_id].includes(id);
+}
 function amend(row:Row):Values{
  const f=row.facts as any,d=f.documentation||{},c=f.checkout||{};
  const a=f.automatic;
@@ -118,6 +124,24 @@ export default function AdminBusinessFinance(){
   const [start,begin]=useState<{section:string;action:string;values:Values;serial:number}>();
   const can=(name:string)=>!!session&&(!session.managed||!!session.permissions?.includes(name));
   const available=(actions[section]||[]).filter(key=>key==="statement"?can("finance.execute")||can("finance.approve"):can(routeCapability("POST",base+operations[key][1])||""));
+  const pendingRules=section==="tax"?(table.data??[]).filter(awaitingReview):[];
+  const pendingKeys=new Set(pendingRules.map(r=>r.supply_key));
+  const latestVersions=new Map<unknown,number>();
+  if(section==="tax")for(const r of table.data??[]){
+    latestVersions.set(r.supply_key,Math.max(latestVersions.get(r.supply_key)??0,Number(r.version)));
+  }
+  const mine=(r:Row)=>ownsRule(r,session?.id);
+  const soloTest=(r:Row)=>mine(r)&&session?.role==="super_admin"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&String(r.supply_key).startsWith("QA RH140 ")&&!!(r.facts as Row)?.checkout;
+  const reviewable=(r:Row)=>!!session&&!mine(r)&&(available.includes("review")||available.includes("approveTax"));
+  const ready=pendingRules.filter(reviewable);
+  function showRule(row:Row){
+    filter("");
+    requestAnimationFrame(()=>{
+      const article=document.getElementById("gst-rule-"+row.id);
+      article?.focus({preventScroll:true});
+      article?.scrollIntoView({block:"center"});
+    });
+  }
   const initialize=section==="tax"&&available.includes("tax");
   const company=useCompany(initialize);
   const setup=useQuery({queryKey:[base,"partner-overview","defaults"],enabled:initialize,retry:false,
@@ -131,8 +155,10 @@ export default function AdminBusinessFinance(){
     const prepared=defaults.find(d=>d.category===category&&d.proposed);
     const seed:Values=row?amend(row):prepared??newPolicy(template,category,table.data??[],label+" · "+crypto.randomUUID().slice(0,8));
     if(row){
+      if(pendingKeys.has(row.supply_key))return;
       const revisions=table.data?.filter(r=>r.supply_key===row.supply_key).map(r=>Number(r.version))??[];
       seed.version=String(Math.max(Number(row.version),...revisions)+1);
+      if(!window.confirm("Prepare v"+seed.version+" of "+row.supply_key+"? This opens a separate proposal. To approve the existing rule, cancel and use Pending approvals."))return;
       seed.from=String(row.valid_until||"");seed.until="";
     }
     begin({section,action:"tax",serial:Date.now(),values:{...seed,focused:label}});
@@ -199,24 +225,40 @@ export default function AdminBusinessFinance(){
     {section!=="tax"&&table.data?.length===0&&<div className="rounded-lg border bg-card p-4 text-sm"><p className="font-medium">There are no records in this view.</p>
       <p className="mt-1 text-muted-foreground">{available.length ? "Start with “"+operations[available[0]][0]+"” below." : "Return here after a transaction produces a record or an exception."}</p></div>}
     {!specialized&&<section className="space-y-3" key={section}>
+     {section==="tax"&&table.data&&<section aria-label="GST approval queue" className="rounded-xl border bg-card p-4">
+      <h2 className="text-lg font-semibold">Pending approvals · {pendingRules.length}</h2>
+      <p className="mb-2 text-sm text-muted-foreground">{pendingRules.length
+        ? ready.length+" for you to review · "+pendingRules.filter(mine).length+" submitted by you"
+        : "No GST rules are waiting for review."}</p>
+      {[...ready,...pendingRules.filter(r=>!reviewable(r))].map(row=>
+       <div key={String(row.id)} className="flex flex-wrap items-center justify-between gap-2 border-t py-3 text-sm">
+        <div><strong>{String(row.supply_key)} · v{String(row.version)}</strong>
+         <p className="text-muted-foreground">{Number(row.rate_bps)/100}% GST · From {String(row.valid_from)}{row.valid_until?" until "+String(row.valid_until)+" (exclusive)":""}</p>
+         {soloTest(row)?<p>QA test submission · Check eligibility below.</p>:mine(row)?<p>Your submission · A different Finance operator must review it.</p>:!reviewable(row)?<p>Finance review permission required.</p>:null}
+        </div>
+        <Button size="sm" variant={reviewable(row)?"default":"outline"} onClick={()=>showRule(row)}>
+         {reviewable(row)?available.includes("approveTax")?"View approval actions":"View review actions":"View submission"}
+        </Button>
+       </div>)}
+     </section>}
      {section==="tax" && available.includes("tax") && <CompanyTax/>
      }
      {section==="tax"&&table.data&&<>
       <section className="overflow-hidden rounded-xl border bg-card text-sm">
        <div className="p-4"><h2 className="text-lg font-semibold">Central GST configuration</h2>
         <p className="text-muted-foreground">Proposals are editable starting points. Only approved rules within their effective dates can affect bills.</p></div>
-       <p className="px-4 py-3 text-sm text-muted-foreground">Use Manage for a new version. Choose Add Partner group for a different profile. Manual policies need one application per Partner.</p>
+       <p className="px-4 py-3 text-sm text-muted-foreground">Manage shows existing versions. For approval, use Pending approvals above. Choose Add Partner group for a different profile. Manual policies need one application per Partner.</p>
        {chargeRows.map(([label,template,category])=>{
          const {choices,proposal,hint}=gstSetup(category,table.data);
          const active=choices.filter(r=>status(r)==="Active");
          const latest=active[0]??choices[0], f=latest?.facts as any;
-         const single=active.length===1?active[0]:choices.length===1?choices[0]:undefined;
+
          return <div key={category} className="grid items-center gap-2 border-t px-4 py-3 sm:grid-cols-[1.3fr_1fr_1.3fr_1fr_auto]">
           <div><strong>{label}</strong><small className="mt-1 block text-muted-foreground">{hint}</small></div><span>{active.length>1?"By classification":latest?Number(f.rateBps)/100+"% · "+(f.inclusive?"Included":"Added"):proposal?proposal.rate+"% proposed":"No approved rate"}</span>
           <span>{active.length>1?active.length+" active scopes":!latest?(category==="commission"?"Partner invoice":proposal?"Automatic after approval and rollout":"—"):f?.automatic?"Automatic":f?.policy?"Manual application":"Invoice only"}{active.length<=1&&f?.policy&&<small className="block">{f.policy.partnerType==="both"?"Both Partner types":f.policy.partnerType==="HOME_CHEF"?"Home Chefs":"Restaurants"} · {f.policy.registration}</small>}</span>
           <span className={active.length?"font-medium text-emerald-700":"text-muted-foreground"}>{latest?status(latest):proposal?"Needs review":"Template only"}<small className="block">{latest?.valid_from?String(latest.valid_from)+(latest.valid_until?" until "+latest.valid_until+" (exclusive)":""):""}</small></span>
           {available.includes("tax")&&<Button size="sm" variant="outline" disabled={!!proposal&&(setup.isLoading||company.isLoading)} aria-label={(latest?"Manage ":"Set up ")+label} onClick={event=>{
-            if(!latest||single)return openPolicy(label,template,category,single);
+            if(!latest)return openPolicy(label,template,category);
             const scopes=event.currentTarget.parentElement?.querySelector("details");
             if(scopes){scopes.open=true;scopes.querySelector("summary")?.focus()}
           }}>{latest?"Manage":"Set up"}</Button>}
@@ -233,7 +275,8 @@ export default function AdminBusinessFinance(){
           })}
           {choices.length>0&&<details className="sm:col-span-5"><summary className="cursor-pointer text-xs text-primary">All scopes and versions ({choices.length})</summary>
            {choices.map(r=><div className="mt-2 flex flex-wrap items-center gap-3" key={String(r.id)}>{String(r.supply_key)} · v{String(r.version)} · {Number((r.facts as any).rateBps)/100}% · {status(r)} · {String(r.valid_from)}{r.valid_until?" to "+String(r.valid_until)+" (exclusive)":""} {(r.facts as any).policy?.registration}
-            {available.includes("tax")&&<button className="underline" onClick={()=>openPolicy(label,template,category,r)}>New version</button>}</div>)}
+            {awaitingReview(r)?<button className="font-medium underline" onClick={()=>showRule(r)}>View submission</button>
+             :available.includes("tax")&&!pendingKeys.has(r.supply_key)&&latestVersions.get(r.supply_key)===Number(r.version)&&<button className="underline" onClick={()=>openPolicy(label,template,category,r)}>New version</button>}</div>)}
            {available.includes("tax")&&category==="commission"&&<button className="mt-2 underline" onClick={()=>openPolicy(label,template,category)}>Add a different scope</button>}</details>}
          </div>
        })}
@@ -248,7 +291,7 @@ export default function AdminBusinessFinance(){
        }))} create={available.includes("tax")?()=>begin({section,action:"tax",serial:Date.now(),values:{template:"food",category:"restaurant_service",scope:"global",version:"1"}}):undefined}
        saved={()=>void table.refetch()}/>}
       </details>
-      <h2 className="pt-2 text-lg font-semibold">Pending approvals and policy history</h2>
+      <h2 className="pt-2 text-lg font-semibold">Policy history and decisions</h2>
      </>}
      {section!=="tax"&&available.length>0&&<h2 className="font-semibold">What would you like to do?</h2>}
      {section==="tax"&&<p className="text-sm">Select a submitted version for review. Existing orders retain their original tax amounts.</p>}
@@ -273,12 +316,12 @@ export default function AdminBusinessFinance(){
      {search.trim()&&!!table.data?.length&&!table.data.some(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase()))&&<p role="status" className="text-sm">No matching records. <button className="underline" onClick={()=>filter("")}>Clear search</button></p>}
      {table.data?.filter(row=>(JSON.stringify(row)+" "+status(row)).toLowerCase().includes(search.trim().toLowerCase())).map((row,i)=>{
       const id=String(row.id||""),state=status(row),own=[row.prepared_by,row.created_by,row.maker_id].includes(session?.id);
-      const pending=section==="tax"&&["Submitted for review","Under review"].includes(state);
-      const solo=pending&&own&&session?.role==="super_admin"&&location.hostname==="rotihai-qa-frontend.onrender.com"&&String(row.supply_key).startsWith("QA RH140 ")&&!!(row.facts as Row)?.checkout;
+      const pending=section==="tax"&&awaitingReview(row);
+      const solo=pending&&soloTest(row);
       const replacements:string[]=(row.facts as any)?.automatic?.replaces??[];
       const rule={id,ruleTitle:String(row.supply_key)+" · v"+row.version};
       const button=(key:string,title:string,values:Values={id})=>available.includes(key)&&<Button size="sm" variant="outline" onClick={()=>begin({section,action:key,values,serial:Date.now()})}>{title}</Button>;
-      return <article className="space-y-3 rounded-xl border bg-card p-4" key={id||i}>
+      return <article id={section==="tax"?"gst-rule-"+id:undefined} tabIndex={section==="tax"?-1:undefined} className="space-y-3 rounded-xl border bg-card p-4 focus:ring-2 focus:ring-primary" key={id||i}>
        <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="break-all font-semibold">{String(row.supply_key||row.invoice_number||row.run_reference||row.payee_id||row.order_id||row.code||row.source_key||title)}{row.version!=null?" · v"+row.version:""}</h3>
         {Boolean((row.facts as Row)?.policy)&&<span className="text-sm">{(row.facts as Row)?.automatic?"Automatic policy":"Shared policy · requires Partner application"}</span>}
