@@ -1,5 +1,5 @@
 import {useState,useEffect} from "react";
-type Build={role:string,url?:string,version:string,date:string,expiry:string,qr:string,notes:string};
+type Build={role:string,url?:string,version:string,date:string,expiry:string,qr:string,notes:string,bytes?:number,sha256?:string};
 const host="rotihai-qa-frontend.onrender.com";
 export default function QaDownloads(){
  const [list,setList]=useState<Build[]>([]);
@@ -27,7 +27,9 @@ export default function QaDownloads(){
  <h2 className="text-xl font-bold capitalize">RotiHai {b.role} QA</h2>
  {b.url && Date.parse(b.expiry)>Date.now()?<>
  <p className="my-2 text-sm text-slate-600">Version {b.version} · {new Date(b.date).toLocaleDateString()}</p>
+ {b.bytes && <p className="text-sm text-slate-600">{(b.bytes/1048576).toFixed(1)} MiB · Android APK</p>}
  <p>{b.notes}</p>
+ {b.sha256 && <details className="mt-2 text-xs"><summary>Verify download (SHA-256)</summary><code className="break-all">{b.sha256}</code></details>}
  <a className="my-4 block rounded-xl bg-orange-800 py-3 text-center font-bold text-white" href={b.url} rel="noreferrer">Download APK</a>
  <img className="mx-auto h-36 w-36" src={b.qr} alt={"Scan to download "+b.role}/>
  <p className="text-center text-sm">Expires {new Date(b.expiry).toLocaleString()}</p></>:<p className="mt-3">No verified download available.</p>}
