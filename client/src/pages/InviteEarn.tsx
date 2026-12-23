@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { customerOtpRequest } from "@/lib/customerOtpChannel";
 import api from "@/lib/apiClient";
 import { useAuth } from "@/hooks/useAuth";
 import { Input } from "@/components/ui/input";
@@ -56,7 +57,8 @@ export default function InviteEarn() {
   const verifyPhone = useMutation({
     mutationFn: async () => {
       if (!otpSent) {
-        const { data } = await api.post("/api/user/otp/send", { phone: user?.phone });
+        const request = await customerOtpRequest(user?.phone, window.location.origin, () => api.post("/api/user/otp/options", {}));
+        const { data } = await api.post("/api/user/otp/send", request);
         setChallengeId(data.challengeId);
         return;
       }
