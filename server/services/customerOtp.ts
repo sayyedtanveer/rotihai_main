@@ -1,6 +1,6 @@
 import { businessOn, managedChoices } from "../businessSwitchState";
 import { MetaCloud } from "../direct/provider";
-import { customerOtpOptions } from "./customerOtpPolicy";
+import { customerOtpOptions, qaApplicantWhatsAppConfigured } from "./customerOtpPolicy";
 import { hostedFeatures, qaRecipientAllowed } from "../hostedQaPolicy";
 import axios from "axios";
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
@@ -85,9 +85,7 @@ function whatsappSettings(phone: string) {
 }
 
 function qaApplicantChannel(purpose: Purpose) {
-  return purpose !== "customer" && hostedFeatures() && managedChoices() &&
-    process.env.WHATSAPP_PHONE_NUMBER_ID === "1487363457788833" &&
-    process.env.WHATSAPP_CUSTOMER_OTP_ENABLED === "true" &&
+  return purpose !== "customer" && qaApplicantWhatsAppConfigured(process.env) && managedChoices() &&
     businessOn("whatsapp", false) && businessOn(purpose === "rider" ? "riderCode" : "partnerCode");
 }
 
