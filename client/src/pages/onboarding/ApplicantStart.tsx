@@ -35,6 +35,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
   const emailRegistration = channel === "email";
   const [businessType, setBusinessType] = useState("home");
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [viaWhatsApp, setViaWhatsApp] = useState(false);
   const [challenge, setChallenge] = useState("");
   const [proof, setProof] = useState("");
   const [error, setError] = useState("");
@@ -64,6 +65,7 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
       ? await request<{ challenge: string }>("/otp/email/send", "POST", { email: values.email })
       : await request<{ challenge: string }>("/otp/send", "POST", { phone: values.phone });
     setCategories(details.categories);
+    setViaWhatsApp("channel" in response && response.channel === "whatsapp");
     setChallenge(response.challenge);
     setValues(current => ({ ...current, code: "" }));
     setStage("code");
@@ -183,6 +185,9 @@ export function ApplicantStart({ request, onOpen, onInvite, available, resumeOnl
           {emailRegistration && <p className="rh-muted text-sm" role="status">{locale === "hi"
             ? "Apne email inbox mein 6-digit code dekhein."
             : "Check your inbox for the six-digit email code."}</p>}
+          {viaWhatsApp && <p className="rh-muted text-sm" role="status">{locale === "hi"
+            ? "WhatsApp par aaya 6-digit code yahan daalein."
+            : "Check WhatsApp for your six-digit verification code."}</p>}
           {field("code", words.code, { minLength: 6, maxLength: 6, pattern: "[0-9]{6}", inputMode: "numeric", autoComplete: "one-time-code" })}
           <Button className="rh-text-button" type="button" variant="ghost" disabled={busy} onClick={() => void run(send)}>{words.resend}</Button>
         </>}

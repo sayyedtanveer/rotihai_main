@@ -20,7 +20,7 @@ beforeEach(() => {
     WHATSAPP_PHONE_NUMBER_ID:"123456789", WHATSAPP_API_TOKEN:"fake"
   };
   replaceChoices(new Map([["customerCode",true],["whatsapp",true]]));
-  jest.spyOn(global, "fetch").mockResolvedValue(Response.json({messages:[{id:"wamid.fake"}]}));
+  jest.spyOn(global, "fetch").mockImplementation(async () => Response.json({messages:[{id:"wamid.fake"}]}));
 });
 afterEach(() => { process.env = original; jest.restoreAllMocks(); });
 
@@ -165,4 +165,38 @@ test("route accepts explicit WhatsApp selection and consumes a challenge exactly
   const args = {phone,code,challengeId:challenge.challengeId};
   expect((await request("verify",args)).json.mock.calls[0][0].user.id).toBe("test-user");
   expect((await request("verify",args)).status).toHaveBeenCalledWith(400);
+});
+
+test.each(["rider","partner"] as const)("QA %s default onboarding uses the free sender only and binds the role", async purpose => {
+  replaceChoices(new Map([["riderCode",true],["partnerCode",true],["whatsapp",true]]));
+  process.env.WHATSAPP_PHONE_NUMBER_ID="1487363457788833";
+  await expect(sendCustomerOtp("9000000003",false,purpose)).rejects.toMatchObject({status:503});
+  expect(fetch).not.toHaveBeenCalled();
+  const c=await sendCustomerOtp(phone,false,purpose);
+  expect(c.mode).toBe("whatsapp");
+  const payload=JSON.parse(String(jest.mocked(fetch).mock.calls[0][1]?.body));
+  expect(payload.template.name).toBe("rotihai_login_otp0");
+  const code=payload.template.components[0].parameters[0].text;
+  await checkCustomerOtp(phone,code,c,false,purpose);
+  for (const other of ["customer","partner","rider"] as const)
+    if(other!==purpose) await expect(checkCustomerOtp(phone,code,c,false,other)).rejects.toMatchObject({status:400});
+  process.env.WHATSAPP_PHONE_NUMBER_ID="123456789";
+  await expect(sendCustomerOtp(phone,false,purpose)).rejects.toMatchObject({status:503});
+  process.env.WHATSAPP_PHONE_NUMBER_ID="1487363457788833";
+  replaceChoices(new Map([["riderCode",true],["partnerCode",true]]));
+  await expect(sendCustomerOtp(phone,false,purpose)).rejects.toMatchObject({status:503});
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+test.each(["customer","partner","rider"] as const)("all five synthetic QA recipients can verify as %s", async purpose => {
+  const recipients=Array.from({length:5},(_,i)=>String(9000000010+i));
+  process.env.ROTIHAI_QA_TEST_PHONES=recipients.join(",");
+  process.env.WHATSAPP_PHONE_NUMBER_ID="1487363457788833";
+  replaceChoices(new Map([["customerCode",true],["riderCode",true],["partnerCode",true],["whatsapp",true]]));
+  for(const recipient of recipients) {
+    const challenge=await sendCustomerOtp(recipient,false,purpose,purpose==="customer"?"whatsapp":"default");
+    const message=JSON.parse(String(jest.mocked(fetch).mock.calls.at(-1)?.[1]?.body));
+    expect(message.to).toBe("91"+recipient);
+    await checkCustomerOtp(recipient,message.template.components[0].parameters[0].text,challenge,false,purpose);
+  }
+  expect(fetch).toHaveBeenCalledTimes(5);
 });
