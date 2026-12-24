@@ -214,7 +214,7 @@ export function registerPartnerSelfOnboarding(app: Express, kind: "partner" | "r
     if (test === null || (testOnly && !test)) throw new OtpError(409, "Ask the QA administrator for a fresh test code.");
     const provider = test ?? await sendCustomerOtp(phone, loopback(req), kind);
     challenges.set(id, { phone, scope, provider, expires: Date.now() + codeWindow, verified: false, pending: false, attempts: 0 });
-    return { challenge: id, ...(test ? { qaTest: true } : {}), expiresIn: codeWindow / 1000 };
+    return { challenge: id, ...(provider.mode === "whatsapp" ? { channel: "whatsapp" } : {}), ...(test ? { qaTest: true } : {}), expiresIn: codeWindow / 1000 };
   }
 
   async function verify(req: Request, complete: (item: Challenge) => Promise<unknown>, target?: { phone: string; scope: string }) {

@@ -7,6 +7,10 @@ export function whatsappOtpConfigured(env: NodeJS.ProcessEnv) {
     /^\d{5,24}$/.test(env.WHATSAPP_PHONE_NUMBER_ID ?? "");
 }
 
+export function qaApplicantWhatsAppConfigured(env: NodeJS.ProcessEnv) {
+  return hostedFeatures(env) && env.WHATSAPP_PHONE_NUMBER_ID === "1487363457788833" && whatsappOtpConfigured(env);
+}
+
 export function smsOtpConfigured(env: NodeJS.ProcessEnv) {
   const key = env.TWO_FACTOR_API_KEY?.trim() ?? "";
   const template = env.TWO_FACTOR_OTP_TEMPLATE?.trim() ?? "";

@@ -5,7 +5,7 @@ import type {AuthenticatedAdminRequest} from "./adminAuth";
 import {validateHostedQa,hostedFeatures} from "./hostedQaPolicy";
 import {choices,type Choice} from "../shared/businessChoices";
 import {replaceChoices,managedChoices,businessOn} from "./businessSwitchState";
-import { whatsappOtpConfigured, smsOtpConfigured } from "./services/customerOtpPolicy";
+import { qaApplicantWhatsAppConfigured, whatsappOtpConfigured, smsOtpConfigured } from "./services/customerOtpPolicy";
 
 const path="/api/admin/business-switches";
 const ids=choices.map(([id])=>id);
@@ -33,6 +33,8 @@ function reason(id:Choice,env:NodeJS.ProcessEnv,rows:Row[]) {
   if(id==="customerCode" && env.WHATSAPP_CUSTOMER_OTP_ENABLED==="true") {
     return whatsappOtpConfigured(env) && rows.find(r=>r.id==="whatsapp")?.enabled ? "" : "Check WhatsApp sign-in and approved test numbers.";
   }
+  if((id==="partnerCode" || id==="riderCode") && qaApplicantWhatsAppConfigured(env) &&
+      rows.some(r=>r.id==="whatsapp" && r.enabled)) return "";
   if(id.endsWith("Code")) {
     const prefix=id==="customerCode"?"TWO_FACTOR":id==="partnerCode"?"ROTIHAI_PARTNER":"ROTIHAI_RIDER";
     const provider=env[id==="customerCode"?"CUSTOMER_OTP_PROVIDER":prefix+"_OTP_PROVIDER"];

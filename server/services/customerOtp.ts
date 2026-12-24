@@ -1,6 +1,6 @@
 import { businessOn, managedChoices } from "../businessSwitchState";
 import { MetaCloud } from "../direct/provider";
-import { customerOtpOptions } from "./customerOtpPolicy";
+import { customerOtpOptions, qaApplicantWhatsAppConfigured } from "./customerOtpPolicy";
 import { hostedFeatures, qaRecipientAllowed } from "../hostedQaPolicy";
 import axios from "axios";
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
@@ -69,8 +69,9 @@ async function providerRequest(key: string, path: string, verifying = false) {
 
 // Process-local, like the existing five-minute, single-use challenge store.
 const otpKey = randomBytes(32);
-function digest(phone: string, session: string, code: string) {
-  return createHmac("sha256", otpKey).update(["customer", phone, session, code].join(":")).digest();
+type Purpose = "customer" | "partner" | "rider";
+function digest(purpose: Purpose, phone: string, session: string, code: string) {
+  return createHmac("sha256", otpKey).update([purpose, phone, session, code].join(":")).digest();
 }
 
 function whatsappSettings(phone: string) {
@@ -83,13 +84,18 @@ function whatsappSettings(phone: string) {
   return {id, token};
 }
 
-async function sendWhatsApp(phone: string) {
+function qaApplicantChannel(purpose: Purpose) {
+  return purpose !== "customer" && qaApplicantWhatsAppConfigured(process.env) && managedChoices() &&
+    businessOn("whatsapp", false) && businessOn(purpose === "rider" ? "riderCode" : "partnerCode");
+}
+
+async function sendWhatsApp(phone: string, purpose: Purpose = "customer") {
   const {id, token} = whatsappSettings(phone);
-  return issueWhatsAppChallenge(phone, id, new MetaCloud("v25.0", async () => token, fetch));
+  return issueWhatsAppChallenge(phone, id, new MetaCloud("v25.0", async () => token, fetch), purpose);
 }
 
 // Transport-only helpers. Callers cannot insert a challenge into the authentication store.
-export async function issueWhatsAppChallenge(phone: string, id: string, provider: MetaCloud) {
+export async function issueWhatsAppChallenge(phone: string, id: string, provider: MetaCloud, purpose: Purpose = "customer") {
   const session = randomUUID();
   const code = randomInt(1000000).toString().padStart(6, "0");
   const result = await provider.send({
@@ -97,11 +103,11 @@ export async function issueWhatsAppChallenge(phone: string, id: string, provider
     template:{name:"rotihai_login_otp", language:"en", authenticationCode:code}
   });
   if (result.kind !== "sent") throw new OtpError(502, "WhatsApp verification unavailable. Please try again later.");
-  return {mode:"whatsapp" as const, session, proof:digest(phone, session, code)};
+  return {mode:"whatsapp" as const, session, purpose, proof:digest(purpose, phone, session, code)};
 }
 
 export function matchesWhatsAppProof(phone: string, code: string, challenge: Awaited<ReturnType<typeof issueWhatsAppChallenge>>) {
-  return timingSafeEqual(digest(phone, challenge.session, code), challenge.proof);
+  return timingSafeEqual(digest(challenge.purpose, phone, challenge.session, code), challenge.proof);
 }
 
 export async function sendCustomerOtp(phone: string, local: boolean, purpose: "customer" | "partner" | "rider" = "customer", channel: "default" | "whatsapp" | "sms" = "default") {
@@ -112,7 +118,17 @@ export async function sendCustomerOtp(phone: string, local: boolean, purpose: "c
     return sendWhatsApp(phone);
   }
   if (channel === "sms" && (purpose !== "customer" || !customerOtpOptions().smsFallback)) throw unavailable();
-  const config = configuration(phone, local, purpose);
+  // Preserve configured SMS and local mocks. Never retry a sent or uncertain SMS via Meta.
+  let config: ReturnType<typeof configuration>;
+  try {
+    config = configuration(phone, local, purpose);
+  } catch (error) {
+    if (error instanceof OtpError && error.status === 503 && channel === "default" && qaApplicantChannel(purpose)) {
+      if (!qaRecipientAllowed("phone", phone)) throw new OtpError(503, "Use a registered QA test number or ask Admin to add it to the QA list.");
+      return sendWhatsApp(phone, purpose);
+    }
+    throw error;
+  }
   if (config.mode === "mock") return { mode: config.mode, session: randomUUID(), mockPhone: phone, mockPurpose: purpose };
   const result = await providerRequest(config.key, `+91${phone}/AUTOGEN/${encodeURIComponent(config.template)}`);
   if (result?.Status !== "Success" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(result.Details || "")) {
@@ -124,7 +140,7 @@ export async function sendCustomerOtp(phone: string, local: boolean, purpose: "c
 export async function checkCustomerOtp(phone: string, code: unknown, challenge: Awaited<ReturnType<typeof sendCustomerOtp>>, local: boolean, purpose: "customer" | "partner" | "rider" = "customer") {
   if (typeof code !== "string" || !/^\d{6}$/.test(code)) throw new OtpError(400, "Enter the complete verification code.");
   if (challenge.mode === "whatsapp") {
-    if (purpose !== "customer") throw invalidCode();
+    if (challenge.purpose !== purpose || (purpose !== "customer" && !qaApplicantChannel(purpose))) throw invalidCode();
     whatsappSettings(phone);
     if (!matchesWhatsAppProof(phone, code, challenge)) throw invalidCode();
     return;
