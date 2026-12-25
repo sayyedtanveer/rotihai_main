@@ -33,6 +33,8 @@ const card="rounded-2xl border bg-card shadow-sm";
 const primary="bg-emerald-700 text-white hover:bg-emerald-800";
 const hint="text-sm text-muted-foreground";
 const readable=(v:string)=>v.toLowerCase().replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
+const businessLabels:Record<string,string>={"Hotel onboarding":"Partner onboarding","Connected hotels":"Connected partners",Hotels:"Partners"};
+const businessLabel=(v:string)=>businessLabels[v]??v;
 const when=(s:string)=>new Date(s).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
 function Badge({text,good=false}:{text:string;good?:boolean}){
  return <span className={"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium "+(good?"bg-emerald-100 text-emerald-900":"bg-amber-100 text-amber-900")}>
@@ -41,7 +43,7 @@ function Badge({text,good=false}:{text:string;good?:boolean}){
 function HotelForm({hotel,setup,onSave,busy}:{hotel:Connection;setup:Setup;busy:boolean;onSave:(config:Config)=>void}){
  const [form,set]=useState<Config>(setup.journey_config??{name:hotel.name,welcome:"",languages:["en","hi","hinglish"],minutes:30,ordering:false,support:false});
  return <form className="grid gap-4 text-sm" onSubmit={e=>{e.preventDefault();onSave(form);}}>
-  <label>Hotel name shown in chat<Input required maxLength={60} value={form.name} onChange={e=>set({...form,name:e.target.value})}/></label>
+  <label>Business name shown in chat<Input required maxLength={60} value={form.name} onChange={e=>set({...form,name:e.target.value})}/></label>
   <label>Welcome message<textarea className="mt-1 block w-full rounded-lg border bg-background p-3" rows={2} maxLength={200} placeholder="Welcome! Choose a language to explore our menu." value={form.welcome} onChange={e=>set({...form,welcome:e.target.value})}/></label>
   <fieldset><legend>Languages available in chat</legend><div className="mt-2 flex flex-wrap gap-3">
     {Object.entries({en:"English",hi:"हिन्दी",hinglish:"Hinglish"}).map(([id,title])=><label key={id} className="flex items-center gap-2">
@@ -152,30 +154,37 @@ export default function AdminDirect(){
  }
  const showHotel=!guided||area==="Connected hotels"||area==="Settings";
  const issue=error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>;
+ const qaWorkspace=d?.environment==="qa"||d?.environment==="local";
+ // Never render the test workspace for an unknown or production environment.
+ if(d&&!qaWorkspace)return <AdminLayout><section className={card+" mx-auto max-w-3xl space-y-3 p-6"}>
+  <h1 className="text-2xl font-bold">RotiHai Direct</h1><p>WhatsApp Business</p>
+  <p role="status">Business connections are not available in this environment. Contact your administrator.</p>
+  <Button variant="outline" onClick={refresh}>Refresh connection status</Button>
+ </section></AdminLayout>;
  return <AdminLayout><div className="mx-auto max-w-6xl space-y-5 py-2 text-sm">
   <header className="flex flex-wrap items-center justify-between gap-4">
    <div className="flex items-center gap-3">
     <div className="rounded-2xl bg-emerald-700 p-3 text-white"><MessageCircle size={27}/></div>
-    <div><h1 className="text-2xl font-bold tracking-tight">RotiHai Direct</h1><p className={hint}>WhatsApp commerce · Test workspace</p></div>
+    <div><h1 className="text-2xl font-bold tracking-tight">RotiHai Direct</h1><p className={hint}>{qaWorkspace?"WhatsApp commerce · Test workspace":"WhatsApp Business"}</p></div>
    </div>
    <div className="flex flex-wrap gap-2">
-    {d?.simulator&&<Button className={primary} disabled={!online||!testHotels.length} onClick={()=>test(true)}><MessageCircle size={16} className="mr-2"/>Test as Customer</Button>}
-    {testing&&<CustomerSimulator hotels={testHotels} close={()=>{test(false);refresh();}}/>}
-    <Button variant="outline" onClick={()=>open("guide")}><BookOpen size={16} className="mr-2"/>How to test</Button>
+    {qaWorkspace&&d?.simulator&&<Button className={primary} disabled={!online||!testHotels.length} onClick={()=>test(true)}><MessageCircle size={16} className="mr-2"/>Test as Customer</Button>}
+    {qaWorkspace&&testing&&<CustomerSimulator hotels={testHotels} close={()=>{test(false);refresh();}}/>}
+    {qaWorkspace&&<Button variant="outline" onClick={()=>open("guide")}><BookOpen size={16} className="mr-2"/>How to test</Button>}
     <Button variant="outline" size="icon" aria-label="Refresh Direct" onClick={refresh}><RefreshCw size={16} className={query.isFetching?"animate-spin":""}/></Button></div>
   </header>
   {query.isLoading&&<p role="status">Checking hotel connections…</p>}
   {query.isError&&<div role="alert" className={card+" p-5"}>Direct is unavailable. Check the Direct service and Super Admin access. <Button variant="outline" onClick={refresh}>Try again</Button></div>}
-  <div className={guided?"grid items-start gap-5 lg:grid-cols-[185px_minmax(0,1fr)]":""}>{guided&&<nav aria-label="Direct workspace" className={card+" grid grid-cols-2 gap-1 p-2 lg:grid-cols-1"}>{sections.map(name=><button key={name} aria-current={name===area?"page":undefined} onClick={()=>visit(name)} className={"rounded-xl p-3 text-left font-medium "+(area===name?"bg-emerald-800 text-white":"hover:bg-muted")}>{name}</button>)}</nav>}<div className="min-w-0 space-y-4">
+  <div className={guided?"grid items-start gap-5 lg:grid-cols-[185px_minmax(0,1fr)]":""}>{guided&&<nav aria-label="Direct workspace" className={card+" grid grid-cols-2 gap-1 p-2 lg:grid-cols-1"}>{sections.map(name=><button key={name} aria-current={name===area?"page":undefined} onClick={()=>visit(name)} className={"rounded-xl p-3 text-left font-medium "+(area===name?"bg-emerald-800 text-white":"hover:bg-muted")}>{businessLabel(name)}</button>)}</nav>}<div className="min-w-0 space-y-4">
    {guided&&d&&area==="Dashboard"&&<>
     <section className="rounded-2xl bg-emerald-950 p-6 text-white">
      <p className="text-xs font-semibold uppercase tracking-widest text-emerald-200">QA · {online?"Service online":"Check settings"}</p>
-     <h2 className="mt-3 text-2xl font-semibold">Bring a hotel onto WhatsApp</h2>
-     <p className="mb-5 mt-2 text-emerald-100">Choose an approved hotel or start a new application. We’ll guide you through each step.</p>
-     <Button variant="secondary" onClick={()=>{progress(0,"");visit("Hotel onboarding")}}>+ Onboard hotel</Button>
+     <h2 className="mt-3 text-2xl font-semibold">Bring a partner onto WhatsApp</h2>
+     <p className="mb-5 mt-2 text-emerald-100">Choose an approved partner or start a new application. We’ll guide you through each step.</p>
+     <Button variant="secondary" onClick={()=>{progress(0,"");visit("Hotel onboarding")}}>+ Onboard partner</Button>
      {hotel&&<button className="ml-4 underline" onClick={()=>visit("Hotel onboarding")}>Continue {hotel.name}</button>}
     </section>
-    <section className={card+" divide-y"}><h2 className="p-4 font-semibold">Your hotels · {ready.length} of {current.length} with ordering enabled</h2>
+    <section className={card+" divide-y"}><h2 className="p-4 font-semibold">Your partners · {ready.length} of {current.length} with ordering enabled</h2>
      {!current.length&&<p className="p-4">No hotels connected. Try the sample order below without registering a hotel.</p>}
      {current.map(c=>{
       const step=!c.eligible?1:c.status!=="active"?2:!link(c.id)?.journey_config?.ordering?3:7;
@@ -185,7 +194,7 @@ export default function AdminDirect(){
     </section>
    </>}
    {guided&&d&&onboarding&&<section className={card+" space-y-5 p-5"}>
-    <div className="flex flex-wrap justify-between gap-2"><strong>{hotel?.name||"Hotel onboarding"}</strong><span className={hint}>Step {draft.step+1} of 8 · QA</span></div>
+    <div className="flex flex-wrap justify-between gap-2"><strong>{hotel?.name||"Partner onboarding"}</strong><span className={hint}>Step {draft.step+1} of 8 · QA</span></div>
     <div className="flex gap-1">{steps.map((s,i)=><div key={s} className={"h-1.5 flex-1 rounded "+(i<=draft.step?"bg-emerald-600":"bg-muted")}/>)}</div>
     <h2 className="text-xl font-semibold">{steps[draft.step]}</h2>
     {draft.step===0?<div className="grid gap-4">
@@ -266,10 +275,10 @@ export default function AdminDirect(){
     </div>
    </section>}
    {!guided&&<nav id="direct-sections" aria-label="Direct sections" className="grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 sm:grid-cols-4">
-    {tabs.map((t,i)=>{const Icon=icons[i];return <button key={t} aria-pressed={tab===t} className={"flex items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium "+(tab===t?"bg-emerald-700 text-white":"text-muted-foreground hover:bg-muted")} onClick={()=>go(t)}><Icon size={16}/>{t}</button>})}
+    {tabs.map((t,i)=>{const Icon=icons[i];return <button key={t} aria-pressed={tab===t} className={"flex items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium "+(tab===t?"bg-emerald-700 text-white":"text-muted-foreground hover:bg-muted")} onClick={()=>go(t)}><Icon size={16}/>{businessLabel(t)}</button>})}
    </nav>}
    {showHotel&&tab==="Hotels"&&<section className={card+" divide-y"}>
-    <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected hotels</h2>
+    <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected partners</h2>
      <p className={hint}>{active.length} active · {ready.length} with menu enabled</p></div>
      {d.shared?<Button className={primary} onClick={()=>open("add")}>Assign QA tester</Button>:d.pilots?d.pilots.filter(p=>!d.connections.some(c=>c.id===p.connection)).map(p=>
       <Button key={p.connection} disabled={busy} onClick={()=>commit({action:"pilot",id:p.connection},"Number linked. Activate the hotel and set up its menu.")}>Link {p.displayNumber ?? "Meta QA sender"} to {p.hotel}</Button>):
@@ -377,9 +386,9 @@ export default function AdminDirect(){
      {dialog==="add"&&<form className="grid gap-4 text-sm" onSubmit={e=>{e.preventDefault();const id=new FormData(e.currentTarget).get("chefId");if(!id)return;
       if(d.shared){const tester=new FormData(e.currentTarget).get("tester");if(tester)commit({action:"shared_tester",chefId:id,tester},"Tester assigned. Activate the connection and configure the menu.");return;}
       const suffix=crypto.randomUUID();commit({action:"register",chefId:id,account:"test-business-"+suffix,phone:"test-phone-"+suffix},"Hotel connected. Activate it to continue.");}}>
-      <label>Find a hotel<Input value={search} onChange={e=>find(e.target.value)} placeholder="Search by hotel name"/></label>
-      <label>Choose a hotel<select required name="chefId" className="mt-1 block w-full min-w-0 max-w-full rounded-lg border bg-background p-2">
-       <option value="">{hotels.isLoading?"Loading hotels…":"Select a verified hotel"}</option>
+      <label>Find a partner<Input value={search} onChange={e=>find(e.target.value)} placeholder="Search by business name"/></label>
+      <label>Choose a partner<select required name="chefId" className="mt-1 block w-full min-w-0 max-w-full rounded-lg border bg-background p-2">
+       <option value="">{hotels.isLoading?"Loading partners…":"Select a verified partner"}</option>
        {available.filter(h=>h.name.toLowerCase().includes(search.trim().toLowerCase())).map(h=><option value={h.id} key={h.id}>{h.name}</option>)}</select></label>
       {d.shared&&<label>Approved tester<select required name="tester" className="mt-1 block w-full rounded-lg border bg-background p-2">
        <option value="">Choose a WhatsApp tester</option>

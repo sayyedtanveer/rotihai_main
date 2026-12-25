@@ -135,7 +135,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
             if (!write) {
               const hotels = [];
               const visible = data.rows.slice(0,20);
-              const queues = await db.query(
+              const queues = staff ? {rows: []} : await db.query(
                 `SELECT connection_id, count(*) FILTER (WHERE state='pending')::int pending,
                   count(*) FILTER (WHERE state='dead')::int dead,
                   count(*) FILTER (WHERE state='uncertain')::int uncertain,
@@ -181,7 +181,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   preferences: c.preferences,
                   config: c.journey_config,
                   version: c.journey_revision,
-                  queue: queues.rows.find(x=>x.connection_id===c.id) ?? {pending:0,dead:0,uncertain:0,retrying:0,lag:0},
+                  queue: staff ? undefined : queues.rows.find(x=>x.connection_id===c.id) ?? {pending:0,dead:0,uncertain:0,retrying:0,lag:0},
                   statement: await statement(db, c.id, period),
                   review: await statementReview(db,c.id,period),
                 });
