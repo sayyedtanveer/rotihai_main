@@ -118,9 +118,11 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
   else if(action?.op==="note")move("ITEM_INSTRUCTIONS");
   else if(action?.op==="notes")move("CART_NOTE");
   else if(s.state==="QUANTITY_SELECTION" && s.selected){
-    if(!/^[1-9]\d{0,5}$/.test(text))fail("invalid");
+    const amount=action?.op==="quantity"?action.value??"":text;
+    if(!/^[1-9]\d{0,5}$/.test(amount))fail("invalid");
     else {
-      const line={...s.selected,quantity:Number(text)};
+      const existing=s.cart.find(l=>same(l,s.selected!));
+      const line={...s.selected,...existing,quantity:Number(amount)};
       if(mutate([...s.cart.filter(l=>!same(l,line)),line]))s.selected=line;
     }
   }
@@ -203,9 +205,9 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       if(ctx.open && cfg.ordering)option("browse");else body+="\n"+t("closed");
       option("cart");if(cfg.support)option("talk");option("help");break;
     case "CATEGORY_SELECTION":
-      body=t("category");pages([...new Set(menu.map(i=>i.category))],c=>add("category",c,c));option("cart");break;
+      body="*"+cfg.name+"*\n"+t("category");pages([...new Set(menu.map(i=>i.category))],c=>add("category",c,c));option("cart");break;
     case "PRODUCT_SELECTION":
-      body=t("product");
+      body="*"+cfg.name+"* · "+s.category+"\n"+t("product");
       pages([...new Map(menu.filter(i=>i.category===s.category).map(i=>[i.id,i])).values()],
         (i,n)=>add("product",(n+1)+". "+i.name,i.id,(i.variantId?t("size"):price(i))+" · "+i.description));option("cart");break;
     case "VARIANT_SELECTION":
@@ -216,8 +218,15 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       if(item){
         body=[item.name,item.size,item.description.slice(0,260),price(item),t("stock")+" "+item.stock,t("qty")].filter(Boolean).join("\n");
         image=item.image;
+        const current=s.cart.find(l=>same(l,item));
+        const label=current?["Set quantity","मात्रा रखें","Quantity rakho"]:["Add","जोड़ें","Add karo"];
+        for(const n of [1,2]){
+          if(validCart([...s.cart.filter(l=>!same(l,item)),{...s.selected!,quantity:n}],ctx))
+            add("quantity",label[locales.indexOf(s.lang)]+" "+n,String(n));
+        }
+        if(current)body+="\n"+t("cart")+": "+current.quantity+" × "+item.name;
       }else body=t("unavailable");
-      option("back");option("cart");break;
+      option("back");break;
     }
     case "CART_REVIEW":
       body=s.cart.length?t("cart"):t("empty");

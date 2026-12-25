@@ -78,6 +78,18 @@ export function createPilot(env:NodeJS.ProcessEnv,key:string,transport:typeof fe
       nextSend.set(pair,Date.now()+6000);
       return provider.send(msg);
     }},
+    async typing(e:import("./protocol").Event){
+      if(!shared || !enabled() || env.DIRECT_META_SEND!=="true" || !approved(e.sender) ||
+        !routes.some(r=>r.phone===e.phone && r.account===e.account && r.recipients.has(e.sender)))return;
+      try {
+        await transport("https://graph.facebook.com/v25.0/"+e.phone+"/messages",{
+          method:"POST",redirect:"error",signal:AbortSignal.timeout(1800),
+          headers:{"Content-Type":"application/json",Authorization:"Bearer "+token(e.phone)},
+          body:JSON.stringify({messaging_product:"whatsapp",status:"read",message_id:e.message,typing_indicator:{type:"text"}})
+        }).then(async response=>{await response.body?.cancel();
+          if(!response.ok)console.warn("Direct typing unavailable",response.status);});
+      }catch{console.warn("Direct typing unavailable");}
+    },
     subjects:[...bindings.keys()],
     decode(raw:Buffer,signature:unknown,secret:string){
       if(!enabled())throw Error("Disabled");
