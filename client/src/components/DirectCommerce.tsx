@@ -329,11 +329,12 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                   )}
                   {h.expires && " · Expires " + new Date(h.expires).toLocaleDateString()}
                 </p>
-                {h.queue && <div className="rounded-lg bg-muted p-3 text-sm" role="status">
-                  <strong>Message queue</strong> · {h.queue.pending} waiting · {h.queue.retrying} retrying · {h.queue.lag}s overdue
+                {!partner && h.queue && <details className="rounded-lg bg-muted p-3 text-sm">
+                  <summary className="cursor-pointer font-semibold">Advanced message diagnostics</summary>
+                  <p>Message queue · {h.queue.pending} waiting · {h.queue.retrying} retrying · {h.queue.lag}s overdue</p>
                   <p>{h.queue.dead} stopped · {h.queue.uncertain} need delivery confirmation</p>
                   {h.queue.uncertain>0 && <p className="font-medium">Check provider receipts before resending.</p>}
-                </div>}
+                </details>}
                 {partner && h.status !== "revoked" && (
                   <div className="flex flex-wrap gap-2">
                     {flow?.id === h.id ? (
@@ -442,7 +443,7 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                       }}
                     >
                       <div className={fields}>
-                        <Field name="name" label="Hotel name" value={h.config?.name ?? h.name} />
+                        <Field name="name" label="Business name" value={h.config?.name ?? h.name} />
                         <Field
                           name="welcome"
                           label="Welcome message"
