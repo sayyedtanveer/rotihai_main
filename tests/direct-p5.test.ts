@@ -159,3 +159,21 @@ test("reject unauthorized recipient, unapproved template and rapid repeat before
   assert.equal((await pilot.provider.send(msg)).kind,"transient");
   assert.equal(calls.length,1);
 });
+
+test("an existing QA kitchen requires explicit authorization and a display number", () => {
+  const {env,transport}=setup();
+  const hotel="ExistingKitchen123";
+  const route={...target,hotel,displayNumber:"+15551390821"};
+  env.DIRECT_META_ROUTES=JSON.stringify([route]);
+  const build=()=>createPilot(env,secret,transport,()=>true);
+  assert.throws(build,/not explicitly authorized/);
+  env.DIRECT_META_APPROVED_QA_KITCHEN=hotel;
+  const pilot=build();
+  assert.equal(pilot.hotels[0].displayNumber,route.displayNumber);
+  assert.ok(pilot.matches(cid,hotel,target.account,target.phone));
+  assert.ok(!pilot.matches(cid,"OtherKitchen",target.account,target.phone));
+  env.DIRECT_META_ROUTES=JSON.stringify([route,{
+    ...target,connection:"10000000-0000-4000-8000-000000000002"
+  }]);
+  assert.throws(build,/Duplicate binding/);
+});

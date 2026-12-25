@@ -89,7 +89,7 @@ export function installCheckout(app:Express,rt:Runtime){
         JOIN wa_connections c ON c.id=w.connection_id JOIN wa_settings g USING(environment)
         JOIN chefs h ON c.chef_id=h.id
         WHERE w.capability_hash=${hash} AND c.environment=${rt.env} AND g.enabled AND c.status='active'
-        AND c.provider=${rt.pilot?"meta_qa":"mock"} AND h.is_verified AND h.is_active AND h.id LIKE 'RH-DIRECT-TEST-%'
+        AND c.provider=${rt.pilot?"meta_qa":"mock"} AND h.is_verified AND h.is_active AND (${!!rt.pilot} OR h.id LIKE 'RH-DIRECT-TEST-%')
         AND EXISTS(SELECT 1 FROM partner_users WHERE chef_id=h.id)
         FOR UPDATE OF v,w FOR SHARE OF c,g,h`)).rows as any[];
       if(!w||!ownedLink(user.id,w.customer_id,w.chef_id))throw denied();

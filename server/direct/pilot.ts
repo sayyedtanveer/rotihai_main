@@ -12,7 +12,7 @@ const template=z.object({
   status:z.enum(["draft","pending","approved","rejected","paused"]),id:id.optional()
 }).strict();
 const route=z.object({
-  account:id,phone:id,hotel:z.string().regex(/^RH-DIRECT-TEST-[\w-]+$/),
+  account:id,phone:id,hotel:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),displayNumber:z.string().regex(/^\+[1-9]\d{6,14}$/).optional(),
   connection:z.string().uuid(), tokenRef:z.string().regex(/^DIRECT_META_ACCESS_[A-Z0-9_]{1,32}$/),
   recipients:z.array(z.string().regex(/^91[6-9]\d{9}$/)).min(1).max(5),
   templates:z.array(template).max(33).default([])
@@ -26,7 +26,11 @@ export function createPilot(env:NodeJS.ProcessEnv,key:string,transport:typeof fe
     .map(r=>({...r,active:true,recipients:new Set(r.recipients)}));
   for(const field of ["phone","hotel","connection"] as const)
     if(new Set(routes.map(r=>r[field])).size!==routes.length)throw Error("Duplicate binding");
+  const approvedKitchen = env.DIRECT_META_APPROVED_QA_KITCHEN;
   for(const r of routes){
+    if (!r.hotel.startsWith("RH-DIRECT-TEST-") &&
+        (r.hotel !== approvedKitchen || !r.displayNumber))
+      throw Error("Kitchen is not explicitly authorized for the Meta QA pilot");
     if([...r.recipients].some(p=>!approved(p)) ||
        new Set(r.templates.map(t=>t.stage+":"+t.locale)).size!==r.templates.length ||
        r.templates.some(t=>(t.locale==="hi")!==(t.language==="hi") || (t.status==="approved"&&!t.id)))
@@ -34,7 +38,7 @@ export function createPilot(env:NodeJS.ProcessEnv,key:string,transport:typeof fe
   }
   const configured=env.DIRECT_META_ROUTES;
   const enabled=()=>scope(env)==="qa" && env.DIRECT_META_QA==="true" &&
-    env.DIRECT_META_ROUTES===configured && env.DIRECT_META_VERSION==="v25.0";
+    env.DIRECT_META_APPROVED_QA_KITCHEN===approvedKitchen && env.DIRECT_META_ROUTES===configured && env.DIRECT_META_VERSION==="v25.0";
   const routeFor=(connection:string)=>routes.find(r=>r.connection===connection);
   const token=(phone:string)=>{
     const r=routes.find(r=>r.phone===phone);
@@ -56,7 +60,7 @@ export function createPilot(env:NodeJS.ProcessEnv,key:string,transport:typeof fe
   return {
     enabled,
     connections:routes.map(r=>r.connection),
-    hotels:routes.map(({hotel,connection,phone,account})=>({hotel,connection,phone,account})),
+    hotels:routes.map(({hotel,connection,phone,account,displayNumber})=>({hotel,connection,phone,account,displayNumber})),
     provider:{async send(msg:import("./provider").Send){
       const r=routes.find(row=>row.phone===msg.phoneId);
       if(!r || !r.recipients.has(msg.recipient) || !approved(msg.recipient) ||

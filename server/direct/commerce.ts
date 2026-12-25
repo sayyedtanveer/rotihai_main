@@ -171,6 +171,9 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   name: c.name,
                   status: c.status,
                   verified,
+                  provider: rt.pilot ? "meta_qa" : "mock",
+                  displayNumber: rt.pilot?.matches(c.id,c.chef_id,c.business_account_id,c.phone_number_id)
+                    ? rt.pilot.hotels.find(h=>h.connection===c.id)?.displayNumber ?? null : null,
                   expires: c.expires_at,
                   demo: c.demo,
                   url,
@@ -184,6 +187,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                 });
               }
               return { hotels, next: data.rows.length > 20 ? hotels.at(-1)?.id : null, period,
+                metaEnrollment:staff && !!p && !!rt.pilot?.enabled() &&
+                  rt.pilot.hotels.some(h=>h.hotel===p.chefId && !!h.displayNumber),
                 mockEnrollment:staff&&rt.env==="qa"&&!rt.pilot,
                 defaultPlan:staff?undefined:await defaultState(db,rt.env) };
             }
@@ -314,7 +319,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
         // QA self-service creates only a pending mock link. Never use mock IDs for a pilot.
         const local = (rt.env === "local" || rt.env === "qa") && !rt.pilot;
         const binding = rt.pilot?.hotels.find((h) => h.hotel === p.chefId);
-        if (!local && (!binding || options(rt, binding.connection).mode !== "embedded"))
+        if (!local && (!binding || !rt.pilot?.enabled() ||
+          (!binding.displayNumber && options(rt, binding.connection).mode !== "embedded")))
           return res.sendStatus(403);
         if (
           rt.verification &&

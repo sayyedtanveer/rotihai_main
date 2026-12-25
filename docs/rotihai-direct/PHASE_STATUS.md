@@ -115,3 +115,9 @@ P6 QA billing extension. Local rollback verified default assignment, duplicate p
 ## Guided hotel setup in QA
 
 Admin opens RotiHai Direct → Onboard hotel. Choose a verified hotel or start an application. Confirm eligibility, enable a mock connection and save menu settings. Review delivery and billing manually, run the Hotel A practice order and review readiness. Draft position is tab-local. The sample never certifies another hotel. Partner opens More → WhatsApp Business. POST /api/partner/whatsapp/commerce/enroll creates a pending mock connection only for an authenticated eligible hotel in QA mock mode. Admin approval is still required. Pilot verification and QR download use the Partner web dashboard. Only Admin can resume orders. No migration or production release.
+
+### Existing-kitchen Meta QA pilot
+
+Hosted QA can explicitly authorize one existing kitchen ID via DIRECT_META_APPROVED_QA_KITCHEN. The ID must match its DIRECT_META_ROUTES entry, which must supply the Meta test sender display number. Existing synthetic routes still work. Admin and Partner can see the provider and configured number. Admin can also see the last persisted inbound webhook. Pausing and resuming retains the binding and history.
+
+Hosted verification is pending. Confirm the approved sender and recipient, ensure the old mock connection is paused before activating the Meta mapping, and verify the sandbox checkout provider before taking an order. Production requires separately authorized partner-owned Meta assets and the appropriate Embedded Signup or Coexistence flow.
