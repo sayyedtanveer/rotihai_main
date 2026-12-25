@@ -74,6 +74,7 @@ export async function dashboard(rt:Runtime){
     coalesce(heartbeat>now()-interval '90 seconds',false) AS healthy FROM wa_settings WHERE environment=$1`,[rt.env]);
   if(!settings) throw Error();
   const {rows:connections}=await rt.pool.query(`SELECT c.id,c.chef_id,h.name,c.phone_number_id,c.business_account_id,c.status,c.revision,
+    (SELECT max(i.received_at) FROM wa_inbox_events i WHERE i.connection_id=c.id) AS last_inbound_at,
     h.is_verified AND h.is_active AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=h.id) AS eligible FROM wa_connections c JOIN chefs h ON h.id=c.chef_id
     WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND ($2::uuid[] IS NULL OR c.id=ANY($2)) ORDER BY h.name`,[rt.env,rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null]);
   const {rows:failures}=await rt.pool.query(`SELECT * FROM (
@@ -89,7 +90,7 @@ export async function dashboard(rt:Runtime){
   const testOrders=rt.verification?(await rt.pool.query(`SELECT w.order_id,(SELECT f.state FROM order_gateway_refunds f WHERE f.order_id=w.order_id AND f.state<>'failed' LIMIT 1) AS refund FROM wa_checkouts w
     JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id WHERE w.connection_id=ANY($1::uuid[])
     AND o.billing_snapshot->>'verificationRun'=$2`,[rt.verification.fixtures.map(f=>f.connection),rt.verification.run])).rows.map(r=>({id:r.order_id,refund:r.refund})):undefined;
-  return {pilots:rt.pilot?.hotels.map(({hotel,connection})=>({hotel,connection})),settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:rt.pilot?"meta_qa":"mock",outbound:!!rt.pilot && process.env.DIRECT_META_SEND==="true"};
+  return {pilots:rt.pilot?.hotels.map(({hotel,connection,displayNumber})=>({hotel,connection,displayNumber})),settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:rt.pilot?"meta_qa":"mock",outbound:!!rt.pilot && process.env.DIRECT_META_SEND==="true"};
 }
 
 export async function change(rt:Runtime,actor:string,request:string,input:z.infer<typeof command>){

@@ -11,9 +11,9 @@ import {Input} from "@/components/ui/input";
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 
 type Dashboard={
-  pilots?:{hotel:string;connection:string}[];provider?:"mock"|"meta_qa";outbound?:boolean;environment:string; allowed:boolean; simulator?:boolean;testOrders?:{id:string;refund:string|null}[];
+  pilots?:{hotel:string;connection:string;displayNumber?:string}[];provider?:"mock"|"meta_qa";outbound?:boolean;environment:string; allowed:boolean; simulator?:boolean;testOrders?:{id:string;refund:string|null}[];
   settings:{enabled:boolean;revision:number;welcome:string;healthy:boolean;heartbeat:string|null};
-  connections:Array<{id:string;name:string;chef_id:string;phone_number_id:string;business_account_id:string;status:string;revision:number;eligible:boolean}>;
+  connections:Array<{id:string;name:string;chef_id:string;phone_number_id:string;business_account_id:string;status:string;revision:number;eligible:boolean;last_inbound_at?:string|null}>;
   queue:{inbound:string;outbound:string};
   failures:Array<{direction:string;id:string;connection_id:string;error_code:string;state:string;attempts:number;correlation:string}>;
   audit:Array<{actor:string;action:string;connection_id:string|null;occurred_at:string;before_state:string;after_state:string}>;
@@ -271,7 +271,7 @@ export default function AdminDirect(){
     <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected hotels</h2>
      <p className={hint}>{active.length} active · {ready.length} with menu enabled</p></div>
      {d.pilots?d.pilots.filter(p=>!d.connections.some(c=>c.id===p.connection)).map(p=>
-      <Button key={p.connection} disabled={busy} onClick={()=>commit({action:"pilot",id:p.connection},"Number linked. Activate the hotel and set up its menu.")}>Link {p.hotel}</Button>):
+      <Button key={p.connection} disabled={busy} onClick={()=>commit({action:"pilot",id:p.connection},"Number linked. Activate the hotel and set up its menu.")}>Link {p.displayNumber ?? "Meta QA sender"} to {p.hotel}</Button>):
       <Button className={primary} onClick={()=>open("add")}><Plus size={16} className="mr-2"/>Connect hotel</Button>}</div>
     {journeys.isError&&<p role="alert" className="p-4">Menu settings unavailable. Check the journey service and refresh.</p>}
     {!current.length&&<p className="p-6 text-center">Connect your first test hotel to get started.</p>}
@@ -281,6 +281,8 @@ export default function AdminDirect(){
       <div className="flex flex-wrap items-center justify-between gap-4">
        <div className="min-w-0 space-y-2"><div className="flex flex-wrap items-center gap-2"><h3 className="break-all font-semibold">{c.name}</h3>
         <Badge good={c.status==="active"&&c.eligible} text={c.eligible?readable(c.status):"Needs verification"}/></div>
+        <p className={hint}>{d.pilots ? "Meta QA · " + (d.pilots.find(p=>p.connection===c.id)?.displayNumber ?? "Number unavailable") : "Mock connection"}</p>
+        {d.pilots && <p className={hint}>{c.last_inbound_at ? "Last Meta webhook received " + new Date(c.last_inbound_at).toLocaleString() : "Waiting for first Meta webhook"}</p>}
         <p className={hint}>{!c.eligible?"Check hotel verification, active status and partner access.":c.status==="pending"?"Activate this hotel to configure its menu.":c.status==="paused"?"Resume this connection to receive chats.":!cfg?"Configure the welcome message and menu to start.":(cfg.ordering?"Menu on":"Menu off")+" · "+cfg.languages.map(readable).join(", ")+" · "+(cfg.support?"Staff support on":"Automated only")}</p>
        </div>
        <div className="flex flex-wrap gap-2">{c.status==="active"?<>
