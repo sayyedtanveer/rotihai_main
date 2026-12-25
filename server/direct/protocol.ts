@@ -82,13 +82,15 @@ type PilotRoute = {
 
 // Validate the full signed envelope before any storage writes.
 export function verifyPilotBatch(raw:Buffer, header:unknown, secret:string,
-  routes:readonly PilotRoute[], now=Date.now()){
+  routes:readonly PilotRoute[], now=Date.now(), shared=false){
   if(!secret.trim() || !signature(raw,header,secret)) throw Error("Unverified webhook");
   let parsed:ReturnType<typeof parseEvents>;
   try { parsed=parseEvents(raw,now,cloudChange); }
   catch { throw Error("Malformed webhook"); }
-  const events=parsed.events.map(event=>{
-    const matches=routes.filter(r=>r.active && r.phone===event.phone);
+  const events=parsed.events.flatMap(event=>{
+    const matches=routes.filter(r=>r.active && r.phone===event.phone &&
+      (!shared || (r.account===event.account && r.recipients.has(event.sender))));
+    if(shared && !matches.length){parsed.ignored++;return [];}
     const route=matches[0];
     if(matches.length!==1 || !route.hotel.trim() || route.account!==event.account ||
        !/^\d+$/.test(event.account) || !/^\d+$/.test(event.phone) ||

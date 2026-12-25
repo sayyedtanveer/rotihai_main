@@ -11,6 +11,7 @@ import {Input} from "@/components/ui/input";
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog";
 
 type Dashboard={
+  shared?:{displayNumber:string;testers:{key:string;ending:string;connection:string|null}[]};
   pilots?:{hotel:string;connection:string;displayNumber?:string}[];provider?:"mock"|"meta_qa";outbound?:boolean;environment:string; allowed:boolean; simulator?:boolean;testOrders?:{id:string;refund:string|null}[];
   settings:{enabled:boolean;revision:number;welcome:string;healthy:boolean;heartbeat:string|null};
   connections:Array<{id:string;name:string;chef_id:string;phone_number_id:string;business_account_id:string;status:string;revision:number;eligible:boolean;last_inbound_at?:string|null}>;
@@ -87,7 +88,7 @@ export default function AdminDirect(){
       .filter(h=>h.isActive&&h.isVerified).map(({id,name})=>({id,name}))});
  const d=query.data;
  const current=d?.connections.filter(c=>c.status!=="revoked")??[];
- const available=hotels.data?.filter(h=>!current.some(c=>c.chef_id===h.id))??[];
+ const available=hotels.data?.filter(h=>d?.shared||!current.some(c=>c.chef_id===h.id))??[];
  const link=(id:string)=>journeys.data?.links.find(l=>l.id===id);
  const save=useMutation({
   mutationFn:({data}:{data:Record<string,unknown>;success:string})=>api.patch(path+("config" in data?"/journeys":"/settings"),data,{headers:{"Idempotency-Key":crypto.randomUUID()}}),
@@ -270,7 +271,7 @@ export default function AdminDirect(){
    {showHotel&&tab==="Hotels"&&<section className={card+" divide-y"}>
     <div className="flex flex-wrap items-center justify-between gap-3 p-5"><div><h2 className="text-lg font-semibold">Connected hotels</h2>
      <p className={hint}>{active.length} active · {ready.length} with menu enabled</p></div>
-     {d.pilots?d.pilots.filter(p=>!d.connections.some(c=>c.id===p.connection)).map(p=>
+     {d.shared?<Button className={primary} onClick={()=>open("add")}>Assign QA tester</Button>:d.pilots?d.pilots.filter(p=>!d.connections.some(c=>c.id===p.connection)).map(p=>
       <Button key={p.connection} disabled={busy} onClick={()=>commit({action:"pilot",id:p.connection},"Number linked. Activate the hotel and set up its menu.")}>Link {p.displayNumber ?? "Meta QA sender"} to {p.hotel}</Button>):
       <Button className={primary} onClick={()=>open("add")}><Plus size={16} className="mr-2"/>Connect hotel</Button>}</div>
     {journeys.isError&&<p role="alert" className="p-4">Menu settings unavailable. Check the journey service and refresh.</p>}
@@ -285,8 +286,10 @@ export default function AdminDirect(){
         {d.pilots && <p className={hint}>{c.last_inbound_at ? "Last Meta webhook received " + new Date(c.last_inbound_at).toLocaleString() : "Waiting for first Meta webhook"}</p>}
         <p className={hint}>{!c.eligible?"Check hotel verification, active status and partner access.":c.status==="pending"?"Activate this hotel to configure its menu.":c.status==="paused"?"Resume this connection to receive chats.":!cfg?"Configure the welcome message and menu to start.":(cfg.ordering?"Menu on":"Menu off")+" · "+cfg.languages.map(readable).join(", ")+" · "+(cfg.support?"Staff support on":"Automated only")}</p>
        </div>
-       <div className="flex flex-wrap gap-2">{c.status==="active"?<>
-         {d.pilots&&<Button variant="outline" disabled={busy||health.isPending} onClick={()=>health.mutate(c.id)}>Check Meta access</Button>}
+       <div className="flex flex-wrap gap-2">
+        {d.pilots&&(d.shared||c.status==="active")&&<Button variant="outline" disabled={busy||health.isPending} onClick={()=>health.mutate(c.id)}>Check Meta access</Button>}
+        {c.status==="active"?<>
+
          {guided&&<Button variant="outline" onClick={()=>{progress(1,c.chef_id);visit("Hotel onboarding")}}>Review setup</Button>}
          <Button variant="outline" disabled={busy||!setup} onClick={()=>open(c)}><Settings2 size={15} className="mr-2"/>Configure</Button>
          <Button variant="ghost" onClick={()=>{go("Conversations");filterBy(c.id)}}>View chats <ArrowRight size={15} className="ml-2"/></Button>
@@ -362,23 +365,28 @@ export default function AdminDirect(){
     <details className="p-5"><summary className="cursor-pointer font-semibold">Revoked connections</summary>
       {d.connections.filter(c=>c.status==="revoked").map(c=><p key={c.id} className="mt-2 break-all">{c.name} · {c.phone_number_id}</p>)}</details>
    </section>}
-   <p className={"flex items-center gap-2 "+hint}><ShieldCheck size={16}/>{d.provider==="meta_qa"?"Meta QA · Test recipients only · Sandbox payments":"Test accounts only · No real payments or WhatsApp messages"}</p>
+   <p className={"flex items-center gap-2 "+hint}><ShieldCheck size={16}/>{d.provider==="meta_qa"?"Meta QA · Test recipients only":"Test accounts only · No real payments or WhatsApp messages"}</p>
    <Dialog open={!!dialog} onOpenChange={v=>{if(!v&&!save.isPending)open(undefined)}}>
     <DialogContent className="max-h-[90dvh] max-w-[min(94vw,32rem)] overflow-y-auto">
-     <DialogHeader><DialogTitle>{connection?"Configure hotel":dialog==="add"?"Connect a test hotel":dialog==="guide"?"How to test Direct":dialog==="pause"?"Pause all hotels?":"Default greeting"}</DialogTitle>
+     <DialogHeader><DialogTitle>{connection?"Configure hotel":dialog==="add"?(d.shared?"Assign a QA tester":"Connect a test hotel"):dialog==="guide"?"How to test Direct":dialog==="pause"?"Pause all hotels?":"Default greeting"}</DialogTitle>
       <DialogDescription className="break-words">{connection?.name??(dialog==="add"?"Only verified, active hotels with a partner account can connect.":dialog==="guide"?"Use the local test provider. A real phone number will not work.":dialog==="pause"?"This stops test conversations across every hotel until you enable Direct again.":"Used before a hotel has its own setup.")}</DialogDescription></DialogHeader>
      {issue}
      {dialog==="guide"&&<ol className="space-y-4">{guide.map(([title,description],i)=><li className="flex gap-3" key={title}>
        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-emerald-100 text-sm font-semibold text-emerald-900">{i+1}</span><div><h3 className="font-semibold">{title}</h3><p className={hint}>{description}</p></div></li>)}</ol>}
      {dialog==="pause"&&<div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>open(undefined)}>Cancel</Button><Button disabled={busy} onClick={toggle}>Pause all hotels</Button></div>}
      {dialog==="add"&&<form className="grid gap-4 text-sm" onSubmit={e=>{e.preventDefault();const id=new FormData(e.currentTarget).get("chefId");if(!id)return;
+      if(d.shared){const tester=new FormData(e.currentTarget).get("tester");if(tester)commit({action:"shared_tester",chefId:id,tester},"Tester assigned. Activate the connection and configure the menu.");return;}
       const suffix=crypto.randomUUID();commit({action:"register",chefId:id,account:"test-business-"+suffix,phone:"test-phone-"+suffix},"Hotel connected. Activate it to continue.");}}>
       <label>Find a hotel<Input value={search} onChange={e=>find(e.target.value)} placeholder="Search by hotel name"/></label>
       <label>Choose a hotel<select required name="chefId" className="mt-1 block w-full min-w-0 max-w-full rounded-lg border bg-background p-2">
        <option value="">{hotels.isLoading?"Loading hotels…":"Select a verified hotel"}</option>
        {available.filter(h=>h.name.toLowerCase().includes(search.trim().toLowerCase())).map(h=><option value={h.id} key={h.id}>{h.name}</option>)}</select></label>
-      {hotels.isError?<p role="alert">Could not load hotels. Close and try again.</p>:!hotels.isLoading&&!available.length?<p>No approved hotel is available. <a className="underline" href="/admin/onboarding-drafts?view=partners&start=add">Start a hotel application</a> or <Link className="underline" href="/admin/chefs">review existing hotels</Link>.</p>:<p className={hint}>Direct generates test business and phone IDs. You can review these in connection details.</p>}
-      <Button className={primary} disabled={busy||!available.length}>Connect hotel</Button></form>}
+      {d.shared&&<label>Approved tester<select required name="tester" className="mt-1 block w-full rounded-lg border bg-background p-2">
+       <option value="">Choose a WhatsApp tester</option>
+       {d.shared.testers.map(t=><option key={t.key} value={t.key}>••{t.ending} · {d.connections.find(c=>c.id===t.connection)?.name??"Unassigned"}</option>)}
+      </select></label>}
+      {hotels.isError?<p role="alert">Could not load hotels. Close and try again.</p>:!hotels.isLoading&&!available.length?<p>No approved hotel is available. <a className="underline" href="/admin/onboarding-drafts?view=partners&start=add">Start a hotel application</a> or <Link className="underline" href="/admin/chefs">review existing hotels</Link>.</p>:<p className={hint}>{d.shared?`Testers send messages to ${d.shared.displayNumber}. Before moving a tester, pause the old connection and let any open session expire.`:"Direct generates test business and phone IDs. You can review these in connection details."}</p>}
+      <Button className={primary} disabled={busy||!available.length}>{d.shared?"Assign tester":"Connect hotel"}</Button></form>}
      {dialog==="welcome"&&<form className="space-y-4" onSubmit={e=>{e.preventDefault();commit({action:"settings",enabled:d.settings.enabled,revision:d.settings.revision,welcome:new FormData(e.currentTarget).get("welcome")},"Default greeting saved.");}}>
       <Input required name="welcome" aria-label="Default greeting" maxLength={400} defaultValue={d.settings.welcome}/><Button disabled={busy}>Save greeting</Button></form>}
      {connection&&selected&&<HotelForm key={connection.id} hotel={connection} setup={selected} busy={busy} onSave={config=>commit({id:connection.id,version:selected.journey_revision,config},"Settings saved for "+connection.name+".")}/>}

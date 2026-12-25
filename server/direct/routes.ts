@@ -27,7 +27,7 @@ export function limiter(limit:number):RequestHandler {
 }
 
 export function installWebhook(app:Express,keys:Secrets,allowed:()=>boolean,
-  persist:(events:ReturnType<typeof decode>["events"],id:string)=>Promise<number>,pilot?:Runtime["pilot"]){
+  persist:(events:ReturnType<typeof decode>["events"],id:string)=>Promise<number>,pilot?:Runtime["pilot"]|(()=>Runtime["pilot"]),refresh?:()=>Promise<void>){
   const rate=limiter(300);
   app.get(webhook,rate,(req,res)=>{
     res.set("Cache-Control","no-store");
@@ -51,8 +51,10 @@ export function installWebhook(app:Express,keys:Secrets,allowed:()=>boolean,
       console.warn(JSON.stringify({component:"direct",correlation,state:"rejected"}));
       return res.sendStatus(401);
     }
+    try {await refresh?.();} catch{return res.sendStatus(503);}
+    const provider=typeof pilot==="function"?pilot():pilot;
     let data;
-    try {data=pilot?pilot.decode(req.body,req.get("X-Hub-Signature-256"),keys.sign):decode(req.body);} catch{return res.sendStatus(400);}
+    try {data=provider?provider.decode(req.body,req.get("X-Hub-Signature-256"),keys.sign):decode(req.body);} catch{return res.sendStatus(400);}
     try {
       const accepted=await persist(data.events,correlation);
       console.info(JSON.stringify({component:"direct",correlation,accepted,ignored:data.ignored+data.events.length-accepted}));
@@ -64,12 +66,14 @@ const revision=z.number().int().nonnegative().max(2147483646);
 const uuid=z.string().uuid();
 const command=z.discriminatedUnion("action",[
   z.object({action:z.literal("pilot"),id:uuid}).strict(),
+  z.object({action:z.literal("shared_tester"),chefId:z.string().min(1).max(128),tester:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
   z.object({action:z.literal("settings"),enabled:z.boolean(),welcome:z.string().trim().min(1).max(400),revision}).strict(),
   z.object({action:z.literal("register"),chefId:z.string().min(1).max(128),account:synthetic,phone:synthetic}).strict(),
   z.object({action:z.literal("status"),id:uuid,status:z.enum(["active","paused","revoked"]),revision}).strict(),
   z.object({action:z.literal("retry"),id:uuid,connectionId:uuid}).strict()
 ]);
 export async function dashboard(rt:Runtime){
+  if(rt.shared)await rt.shared.refresh(true);
   const {rows:[settings]}=await rt.pool.query(`SELECT enabled,welcome,revision,heartbeat,
     coalesce(heartbeat>now()-interval '90 seconds',false) AS healthy FROM wa_settings WHERE environment=$1`,[rt.env]);
   if(!settings) throw Error();
@@ -90,7 +94,7 @@ export async function dashboard(rt:Runtime){
   const testOrders=rt.verification?(await rt.pool.query(`SELECT w.order_id,(SELECT f.state FROM order_gateway_refunds f WHERE f.order_id=w.order_id AND f.state<>'failed' LIMIT 1) AS refund FROM wa_checkouts w
     JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id WHERE w.connection_id=ANY($1::uuid[])
     AND o.billing_snapshot->>'verificationRun'=$2`,[rt.verification.fixtures.map(f=>f.connection),rt.verification.run])).rows.map(r=>({id:r.order_id,refund:r.refund})):undefined;
-  return {pilots:rt.pilot?.hotels.map(({hotel,connection,displayNumber})=>({hotel,connection,displayNumber})),settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:rt.pilot?"meta_qa":"mock",outbound:!!rt.pilot && process.env.DIRECT_META_SEND==="true"};
+  return {shared:rt.shared?{displayNumber:rt.shared.displayNumber,testers:rt.shared.testers()}:undefined,pilots:rt.pilot?.hotels.map(({hotel,connection,displayNumber})=>({hotel,connection,displayNumber})),settings,connections,failures,audit,queue,testOrders,simulator:rt.env==="local"&&!!rt.verification&&rt.allowed(),environment:rt.env,allowed:rt.allowed(),provider:rt.pilot?"meta_qa":"mock",outbound:!!rt.pilot && process.env.DIRECT_META_SEND==="true"};
 }
 
 export async function change(rt:Runtime,actor:string,request:string,input:z.infer<typeof command>){
@@ -102,7 +106,16 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
     if(prior.rowCount) return prior.rows[0].actor===actor && prior.rows[0].request_hash===fingerprint?200:409;
     let id:string|null=null,before="",after="";
     if(rt.pilot && input.action==="register")return 403;
-    if(input.action==="pilot"){
+    if(input.action==="shared_tester"){
+      if(rt.env!=="qa" || !rt.allowed() || !rt.shared || !rt.checkoutSchema)return 403;
+      const result=await rt.shared.assign(db,input.chefId,input.tester);
+      if(!result)return 409;
+      id=result.id;
+      before=result.replacedMock?"mock":"unassigned";
+      after=result.created?"pending":"tester added";
+      if(rt.commerce && result.created && id)await assignDefault(db,rt.env,id,actor);
+    } else if(input.action==="pilot"){
+      if(rt.shared)return 403;
       const binding=rt.pilot?.hotels.find(r=>r.connection===input.id);
       if(rt.env!=="qa" || !rt.pilot?.enabled() || !binding)return 403;
       const inserted=await db.query(`INSERT INTO wa_connections(id,environment,provider,chef_id,business_account_id,phone_number_id)
@@ -194,7 +207,10 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
   if(rt.pilot)app.post(admin+"/provider-health",rate,guard,secure,async(req,res)=>{
     const id=uuid.safeParse(req.body?.connection);
     if(!id.success || !rt.allowed())return res.sendStatus(403);
-    const {rows:[c]}=await rt.pool.query("SELECT chef_id,business_account_id,phone_number_id FROM wa_connections WHERE id=$1 AND environment='qa' AND provider='meta_qa' AND status='active' AND revoked_at IS NULL",[id.data]);
+    if(rt.shared)await rt.shared.refresh();
+    const {rows:[c]}=await rt.pool.query(`SELECT chef_id,business_account_id,phone_number_id FROM wa_connections
+      WHERE id=$1 AND environment='qa' AND provider='meta_qa' AND revoked_at IS NULL
+      AND (${rt.shared?"status IN ('pending','active','paused')":"status='active'"})`,[id.data]);
     if(!c || !rt.pilot?.matches(id.data,c.chef_id,c.business_account_id,c.phone_number_id))return res.sendStatus(404);
     return res.json({state:await rt.pilot.health(id.data)});
   });
@@ -211,7 +227,8 @@ export function installControls(app:Express,rt:Runtime,guard:RequestHandler,part
         JOIN orders o ON o.id=w.order_id AND o.user_id=w.customer_id AND o.chef_id=c.chef_id
         ${rt.hybridSchema?"LEFT JOIN hybrid_delivery_executions d ON d.order_id=o.id":"CROSS JOIN (SELECT NULL::jsonb AS state) d"}
         WHERE c.environment=$1 AND c.provider='${rt.pilot?"meta_qa":"mock"}' AND o.billing_snapshot->>'orderSource'='WHATSAPP'
-        AND ($2::uuid[] IS NULL OR (c.id=ANY($2) AND o.billing_snapshot->>'verificationRun'=$3))
+        AND ($2::uuid[] IS NULL OR c.id=ANY($2))
+        AND ($3::text IS NULL OR o.billing_snapshot->>'verificationRun'=$3)
         ORDER BY o.created_at DESC LIMIT 500`,[rt.env,rt.pilot?.connections??rt.verification?.fixtures.map(f=>f.connection)??null,rt.verification?.run??null]);
       res.json(rows);
     }catch{res.status(503).json(unavailable);}

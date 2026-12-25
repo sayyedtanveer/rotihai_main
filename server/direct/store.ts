@@ -16,7 +16,7 @@ export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   } catch(error){await db.query("ROLLBACK");throw error;}
   finally{db.release();}
 }
-export type Runtime={commerce?:boolean;pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+export type Runtime={shared?:ReturnType<typeof import("./sharedQa").sharedQaSender>;commerce?:boolean;pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
 const gate=(rt:Runtime)=>`FROM wa_connections c JOIN wa_settings s USING(environment)
  JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
  AND h.is_active AND h.is_verified AND c.provider='${rt.pilot?"meta_qa":"mock"}'
@@ -27,14 +27,24 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
   return transaction(rt.pool,async db=>{
     let accepted=0;
     for(const e of events){
+      const sharedConnection=rt.shared?rt.pilot?.inboundConnection(e):undefined;
+      if(rt.shared && !sharedConnection) continue;
       const {rows:[c]}=await db.query((rt.pilot?"SELECT c.id,c.chef_id ":"SELECT c.id ")+gate(rt)+
-        " AND business_account_id=$2 AND phone_number_id=$3 FOR SHARE OF c,s,h",[rt.env,e.account,e.phone]);
+        " AND business_account_id=$2 AND phone_number_id=$3"+
+        (rt.shared?` AND c.id=$4 AND c.shared_qa
+          AND EXISTS(SELECT 1 FROM wa_qa_tester_routes r WHERE r.connection_id=c.id AND r.tester_key=$5
+            AND r.assigned_at<=$6 FOR SHARE OF r)`:"")+" FOR SHARE OF c,s,h",
+        rt.shared?[rt.env,e.account,e.phone,sharedConnection,digest(rt.key,"shared-qa-tester:"+e.sender),e.at]:[rt.env,e.account,e.phone]);
       if(!c || !rt.allowed()) continue;
       if(rt.pilot && (!rt.journey || !rt.pilot.matches(c.id,c.chef_id,e.account,e.phone) ||
         !rt.pilot.owns(c.id,digest(rt.key,c.id+":"+e.sender),e.sender)))continue;
       if(rt.verification&&!rt.verification.fixtures.some(f=>f.connection===c.id&&f.sender===e.sender))continue;
       const message=digest(rt.key,c.id+":"+e.message);
       const sender=digest(rt.key,c.id+":"+e.sender);
+      if(rt.shared && statuses.includes(e.kind) && !(await db.query(
+        `SELECT 1 FROM wa_messages m JOIN wa_conversations v ON (v.connection_id,v.id)=(m.connection_id,m.conversation_id)
+         WHERE m.connection_id=$1 AND m.provider_key=$2 AND v.sender_key=$3 AND m.direction='out'`,
+        [c.id,message,sender])).rowCount) continue;
       const key=(statuses.includes(e.kind)?e.kind:"incoming")+":"+message;
       const insert=await db.query(`INSERT INTO wa_inbox_events
         (connection_id,event_key,correlation,kind,sender_key,message_key,occurred_at)
@@ -208,6 +218,7 @@ export function startWorker(rt:Runtime){
     if(busy || !rt.allowed()) return;
     busy=true;
     try {
+      if(rt.shared)await rt.shared.refresh();
       if(Date.now()-lastSweep>30000){
         lastSweep=Date.now();
         await transaction(rt.pool,async db=>{

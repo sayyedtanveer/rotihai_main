@@ -6,6 +6,7 @@ import {requirePartner} from "../partnerAuth";
 import {directQaEnabled} from "./qaGate";
 import {hostedFeatures} from "../hostedQaPolicy";
 import {createPilot,type Pilot} from "./pilot";
+import {sharedQaSender} from "./sharedQa";
 import {scope} from "./protocol";
 import {installControls,installWebhook} from "./routes";
 import {startWorker,accept,type Runtime} from "./store";
@@ -21,19 +22,28 @@ export function directFoundation(app:Express){
   if(!env || !sign || !verify || !key || !jwt ||
     [sign,verify,key,jwt].some(v=>v.length<32) || new Set([sign,verify,key,jwt]).size!==4) return;
   let pilot:Pilot|undefined;
+  let shared:Runtime["shared"];
   if(meta){
-    try {pilot=createPilot(process.env,key,fetch);}
+    try {
+      if(process.env.DIRECT_META_SHARED_QA_SENDER) shared=sharedQaSender(pool,key,process.env,fetch);
+      else pilot=createPilot(process.env,key,fetch);
+    }
     catch {console.warn("Direct QA provider configuration rejected");return;}
   }
-  const allowed=()=>(!pilot || pilot.enabled()) && scope(process.env)===env && (env==="local" || directQaEnabled(hostedFeatures(),!!pilot));
+  let ready=!shared;
+  const allowed=()=>ready && (!pilot || pilot.enabled()) && scope(process.env)===env && (env==="local" || directQaEnabled(hostedFeatures(),meta));
   const verification=readRun();
-  const runtime:Runtime={env,pool,key,pilot,verification,allowed:()=>allowed()&&(!verification||verification.until>Date.now())};
+  const runtime:Runtime={env,pool,key,shared,get pilot(){return shared?.pilot??pilot;},verification,allowed:()=>allowed()&&(!verification||verification.until>Date.now())};
   if(verification)app.use("/api",(req,res,next)=>{
     if(!localRequest(req)||!runtime.allowed())return res.sendStatus(403);
     next();
   });
-  installWebhook(app,{sign,verify},allowed,(events,id)=>accept(runtime,events,id),pilot);
+  installWebhook(app,{sign,verify},allowed,(events,id)=>accept(runtime,events,id),()=>runtime.pilot,shared?.refresh);
   return async()=>{
+    if(shared){
+      try {await shared.refresh(true);ready=true;}
+      catch {console.warn("Direct shared QA sender schema or configuration unavailable");return;}
+    }
     const result=await pool.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='wa_connections' AND column_name='journey_config') AS installed");
     runtime.journey=result.rows[0].installed===true;
     if(runtime.journey)runtime.hybridSchema=(await pool.query("SELECT to_regclass('public.hybrid_delivery_executions') IS NOT NULL AS installed")).rows[0].installed;

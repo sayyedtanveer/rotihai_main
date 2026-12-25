@@ -121,3 +121,7 @@ Admin opens RotiHai Direct → Onboard hotel. Choose a verified hotel or start a
 Hosted QA can explicitly authorize one existing kitchen ID via DIRECT_META_APPROVED_QA_KITCHEN. The ID must match its DIRECT_META_ROUTES entry, which must supply the Meta test sender display number. Existing synthetic routes still work. Admin and Partner can see the provider and configured number. Admin can also see the last persisted inbound webhook. Pausing and resuming retains the binding and history.
 
 Hosted verification is pending. Confirm the approved sender and recipient, ensure the old mock connection is paused before activating the Meta mapping, and verify the sandbox checkout provider before taking an order. Production requires separately authorized partner-owned Meta assets and the appropriate Embedded Signup or Coexistence flow.
+
+### Shared Meta QA sender routing
+
+Local change adds one sender with up to five approved testers, each assigned to an eligible Partner in Admin. See the shared-sender section of P5_PILOT and reviewed migration 13 plus verification 14. No hosted schema write, Meta connection, conversation, or Partner order evidence yet. Hosted Direct COD remains unsupported.
