@@ -41,5 +41,5 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npx --no-install tsc --noEmit
-      - run: node --import tsx --test tests/direct-p6.test.ts tests/direct-qa-mock.test.ts
+      - run: node --import tsx --test tests/direct-p6.test.ts tests/direct-qa-mock.test.ts tests/direct-shared-qa.test.ts
       - run: npm run build
