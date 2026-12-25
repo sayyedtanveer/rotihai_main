@@ -80,3 +80,13 @@ test("Admin mapping refuses an unapproved tester and an unsafe reassignment",asy
   assert.equal(await qa.assign(session,rows[1].chef_id,qa.testers()[0].key),undefined);
   assert.equal(queries.length,1);
 });
+test("typing uses the approved shared sender and never sends a message to an unknown tester",async()=>{
+ const calls:string[]=[];
+ const qa=sharedQaSender(db,key,env,async(_,options)=>{calls.push(String(options?.body));return Response.json({success:true})});
+ await qa.refresh(true);
+ const raw=incoming(["91"+phones[0]]);
+ const [e]=qa.pilot.decode(raw,sign(raw),secret).events;
+ await qa.pilot.typing({...e,sender:"919000000099"});
+ await qa.pilot.typing(e);
+ assert.deepEqual(calls.map(x=>JSON.parse(x)),[{messaging_product:"whatsapp",status:"read",message_id:e.message,typing_indicator:{type:"text"}}]);
+});

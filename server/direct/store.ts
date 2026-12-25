@@ -16,7 +16,7 @@ export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   } catch(error){await db.query("ROLLBACK");throw error;}
   finally{db.release();}
 }
-export type Runtime={shared?:ReturnType<typeof import("./sharedQa").sharedQaSender>;commerce?:boolean;pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
+export type Runtime={wake?:()=>void;shared?:ReturnType<typeof import("./sharedQa").sharedQaSender>;commerce?:boolean;pilot?:import("./pilot").Pilot;hybridSchema?:boolean;verification?:import("./localProfile").LocalRun;checkoutSchema?:boolean;checkout?:boolean;journey?:boolean;pool:Pool;env:Scope;key:string;allowed:()=>boolean};
 const gate=(rt:Runtime)=>`FROM wa_connections c JOIN wa_settings s USING(environment)
  JOIN chefs h ON h.id=c.chef_id WHERE s.environment=$1 AND s.enabled AND c.status='active'
  AND h.is_active AND h.is_verified AND c.provider='${rt.pilot?"meta_qa":"mock"}'
@@ -24,7 +24,8 @@ const gate=(rt:Runtime)=>`FROM wa_connections c JOIN wa_settings s USING(environ
  ${rt.commerce&&rt.pilot&&process.env.DIRECT_EMBEDDED_SIGNUP==="true"?"AND EXISTS(SELECT 1 FROM wa_commerce_profiles x WHERE x.connection_id=c.id AND x.validated_at IS NOT NULL AND NOT x.demo AND (x.expires_at IS NULL OR x.expires_at>now()))":""}
  AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=c.chef_id)`;
 export async function accept(rt:Runtime,events:Event[],correlation:string){
-  return transaction(rt.pool,async db=>{
+  const hints:Event[]=[];
+  const count=await transaction(rt.pool,async db=>{
     let accepted=0;
     for(const e of events){
       const sharedConnection=rt.shared?rt.pilot?.inboundConnection(e):undefined;
@@ -66,10 +67,18 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
         }
         await db.query("UPDATE wa_inbox_events SET state='done'"+(rt.journey?",sealed_input=NULL":"")+" WHERE connection_id=$1 AND event_key=$2",[c.id,key]);
       }
+      if(insert.rowCount && e.input && rt.shared && !statuses.includes(e.kind) &&
+        command!=="STOP" && command!=="START" && hints.length<5 && Date.now()-e.at.getTime()<30000)
+        hints.push(e);
       accepted+=insert.rowCount??0;
     }
     return accepted;
   });
+  if(count && rt.shared && rt.allowed()){
+    rt.wake?.();
+    for(const event of hints)void rt.pilot?.typing(event);
+  }
+  return count;
 }
 
 export type Inbox={sealed_input?:string;id:string;connection_id:string;sender_key:string;kind:string;message_key:string;
@@ -214,7 +223,8 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
 
 export function startWorker(rt:Runtime){
   let busy=false,lastSweep=0;
-  const timer=setInterval(async()=>{
+  let requested=false;
+  const run=async()=>{
     if(busy || !rt.allowed()) return;
     busy=true;
     try {
@@ -255,8 +265,16 @@ export function startWorker(rt:Runtime){
         if(!await dispatch(rt) && !inbound) break;
       }
     } catch {console.warn(JSON.stringify({component:"direct",state:"worker_unavailable"}));}
-    finally{busy=false;}
-  },1500);
+    finally{
+      busy=false;
+      if(requested){requested=false;setImmediate(run);}
+    }
+  };
+  const timer=setInterval(run,1500);
+  if(rt.shared)rt.wake=()=>{
+    if(busy)requested=true;
+    else void run();
+  };
   timer.unref();
   return timer;
 }

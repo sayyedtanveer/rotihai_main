@@ -157,3 +157,12 @@ test("concurrent choices derived from one prompt cannot both apply after seriali
  await f.send({token});
  assert.equal(f.s.error,"stale");assert.equal(f.s.cart.length,1);
 });
+test("quantity buttons add an item, retain the cart and reject stale taps",async()=>{
+ const f=fixture();await f.choose();
+ const token=f.button("quantity","2");
+ await f.send({token});assert.equal(f.s.cart[0].quantity,2);
+ await f.send({token});assert.equal(f.s.cart[0].quantity,2);
+ await f.send({text:"cart"});assert.equal(f.s.cart[0].quantity,2);
+ await f.tap("line");await f.tap("edit");await f.tap("quantity","1");
+ assert.equal(f.s.cart[0].quantity,1);
+});
