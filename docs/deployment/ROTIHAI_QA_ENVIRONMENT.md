@@ -1,5 +1,9 @@
 # RotiHai QA environment
 
+## Direct UI readiness review
+
+The Direct backend currently accepts only QA and isolated local scope. The Admin test workspace now requires a recognized server environment, and partner commerce responses omit queue diagnostics. The Partner app uses its existing portal URL configuration outside QA and rejects unidentified or QA connections in production. Production-owned Meta onboarding, credential storage and webhook routing remain unimplemented; the current schema also restricts Direct to local/QA. Do not enable production until those requirements have been reviewed and verified. No hosted settings, migrations, OTP or deployments were changed by this review.
+
 ## Hosted workflow testing — 2026-12-15
 
 [QA feature setup and verification](qa-features.md) describes the opt-in profile, Render and Vercel imports, and the separate Cashfree sandbox and manual simulation settings. The provider restrictions below describe the default profile without ROTIHAI_QA_FEATURES_ENABLED=true. Enabling that key permits workers, test providers, authenticated uploads and gated business workflows after project validation. Explicit onboarding and agreement write controls still apply. Production resources are unchanged.
