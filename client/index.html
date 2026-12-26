@@ -7,7 +7,8 @@
 
     <!-- Google tag (gtag.js) -->
     <script>
-      if (location.pathname === '/business-application') {
+      if (location.pathname === '/business-application' ||
+          (location.hostname === 'rotihai-qa-frontend.onrender.com' && location.pathname.startsWith('/order/'))) {
         const referrer = document.createElement('meta');
         referrer.name = 'referrer';
         referrer.content = 'no-referrer';
