@@ -37,6 +37,20 @@ export function graph(token:string,transport:typeof fetch=fetch){
   };
 }
 type Graph=ReturnType<typeof graph>;
+// Read only. IDs come from the existing validated route, never from browser input.
+export async function inspectCatalog(waba:string,phone:string,call:Graph){
+  if(![waba,phone].every(v=>/^[1-9]\d{4,23}$/.test(v)))throw Error("scope");
+  const catalog=await discoverCatalog(waba,call);
+  if(!catalog)return {catalog:null,check:"No catalog linked to this WhatsApp account."};
+  const phones=await list(call,waba+"/phone_numbers?fields=id");
+  if(phones.length!==1||phones[0].id!==phone)return {catalog,check:"Account has other numbers or a different sender. Keep sync off."};
+  const settings=await call(phone+"/whatsapp_commerce_settings");
+  if(settings.data?.length!==1||settings.data[0].is_catalog_visible!==false||settings.data[0].is_cart_enabled!==true)
+    return {catalog,check:"Check storefront visibility and shopping cart settings before sync."};
+  const sample=await call(catalog+"/products?fields=id&limit=1");
+  if(!Array.isArray(sample.data))throw Error("permission");
+  return {catalog,check:"Read access confirmed. Verify ownership, write permissions, eligible categories and device isolation separately."};
+}
 export async function discoverCatalog(waba:string,call:Graph){
   if(!/^[1-9]\d{4,23}$/.test(waba))throw Error("scope");
   const linked=await list(call,waba+"/product_catalogs?fields=id");

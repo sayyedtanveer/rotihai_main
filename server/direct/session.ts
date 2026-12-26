@@ -47,6 +47,7 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   }
   const {catalog}=await import("./catalog");
   const ctx=await catalog(link.chef_id,cfg,digest(rt.key,scope+":"+v.version),v.id);
+  ctx.guided=!!rt.shared && rt.env==="qa";
   if(rt.shared && process.env.DIRECT_META_CATALOG_QA==="true"){
     await db.query("SAVEPOINT optional_menu");
     try{await (await import("./catalogWorker")).nativeContext(db,rt,c,ctx);}

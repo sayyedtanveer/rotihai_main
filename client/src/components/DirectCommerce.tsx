@@ -10,6 +10,7 @@ type Hotel = {
   name: string;
   status: string;
   menuSync?:{message:string;last?:string};
+  canInspectCatalog?:boolean;
   verified: boolean;
   expires: string | null;
   demo: boolean;
@@ -173,10 +174,9 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
   async function checkCatalog(id:string){
     setDiscovery(old=>({...old,[id]:"Checking Meta…"}));
     try{
-      const {data}=await api.get<{catalog:string|null}>(root+"/"+id+"/catalog");
-      setDiscovery(old=>({...old,[id]:data.catalog?
-        "Linked catalog "+data.catalog+". Confirm exclusive QA ownership and approved food categories before authorizing sync.":
-        "No catalog found. Connect one dedicated QA catalog in WhatsApp Manager, then check again."}));
+      const {data}=await api.get<{catalog:string|null;check:string;phone:string;waba:string}>(root+"/"+id+"/catalog");
+      setDiscovery(old=>({...old,[id]:[data.check,"WABA "+data.waba,"Phone ID "+data.phone,
+        data.catalog&&"Catalog "+data.catalog,"Connection "+id].filter(Boolean).join(" · ")}));
     }catch{setDiscovery(old=>({...old,[id]:"Could not check. Verify Meta asset permissions and QA sender eligibility."}));}
   }
   const result = useQuery({
@@ -301,7 +301,7 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                   <strong>WhatsApp menu</strong> · {h.menuSync.message}
                   {h.menuSync.last&&<span className="block">Last successful check · {new Date(h.menuSync.last).toLocaleString()}</span>}
                 </p>}
-                {!partner&&h.menuSync&&h.status==="active"&&<details className="rounded-xl border p-3 text-sm">
+                {!partner&&h.canInspectCatalog&&h.status==="active"&&<details className="rounded-xl border p-3 text-sm">
                   <summary className="cursor-pointer">Check WhatsApp catalog</summary>
                   <p>Use a dedicated test catalog. Keep the storefront hidden and cart enabled. Never share a catalog across kitchens.</p>
                   <Button type="button" variant="outline" onClick={()=>void checkCatalog(h.id)}>Check linked catalog</Button>

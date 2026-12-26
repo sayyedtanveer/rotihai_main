@@ -1,4 +1,11 @@
 export const words={
+  editCart:["Edit cart","कार्ट बदलें","Cart badlein"],
+  changeAddress:["Change address","पता बदलें","Pata badlein"],
+  continueShopping:["Continue shopping","और जोड़ें","Aur jodein"],
+  cartActions:["Cart options","कार्ट विकल्प","Cart options"],
+  packCount:["pieces","नग","pieces"],
+  langSwitch:["Language","भाषा","Bhasha"],
+  itemGuide:["Send quantities with names in one message, or open an item for its photo.","मात्रा और नाम एक साथ भेजें या फोटो के लिए आइटम खोलें।","Quantity aur naam saath bhejein ya photo ke liye item kholein."],
   cartLimit:["Choose up to 10 different items per cart.","एक कार्ट में 10 अलग आइटम तक चुनें।","Cart mein 10 alag items tak chunein."],
   orderFood:["Order food","खाना मँगाएँ","Khana mangayein"],
   kitchen:["Contact kitchen","रसोई से बात करें","Kitchen se baat"],
