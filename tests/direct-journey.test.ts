@@ -41,6 +41,47 @@ function fixture(){
   }
   return {ctx,send,tap,button,start,choose,cart,address,get s(){return s!;}};
 }
+function mixed(){
+ const f=fixture();
+ f.ctx.catalog=[{...item,image:"https://example.org/photo.jpg"},
+  {...item,id:"bread",name:"Roti",variantId:undefined,price:1200,offer:1000,limit:3},
+  {...item,id:"foreign",chef:"B",name:"Other kitchen"}];
+ return f;
+}
+for(const lang of ["en","hi","hinglish"])test("quick menu and absolute cart edits "+lang,async()=>{
+ const f=mixed(),other=mixed();
+ await f.send({text:"Hi"});await f.tap("language",lang);
+ const menu=await f.tap("browse");
+ assert.doesNotMatch(menu!.body,/Other kitchen/);
+ await other.start();await other.tap("browse");
+ const reply=await f.send({text:lang==="hi"?"१×२, २×३":"1x2, 2x3"});
+ assert.match(reply!.body,/₹240\.00/);assert.match(reply!.body,/₹30\.00/);
+ assert.equal(other.s.cart.length,0);
+ await f.send({text:"1x2,2x3"});assert.deepEqual(f.s.cart.map(l=>l.quantity),[2,3]);
+ await f.send({text:"1X3\n2*1"});assert.deepEqual(f.s.cart.map(l=>l.quantity),[3,1]);
+ await f.send({text:"2x0"});assert.equal(f.s.cart.length,1);
+ await f.tap("browse");await f.send({text:"2x2"});assert.equal(f.s.cart.length,2);
+ await f.tap("address");assert.equal(f.s.state,"ADDRESS_SELECTION");
+});
+test("quick changes are atomic on stale menu, invalid input, cap, stock and foreign items",async()=>{
+ const f=mixed();await f.start();await f.tap("browse");
+ for(const text of ["1x1,2x4","1x2,1x1","1x2,3x2","1x5","1x2,2x-1","1x1,2x1=0"]){
+  await f.send({text});assert.equal(f.s.cart.length,0);assert.equal(f.s.rev,0);
+ }
+ f.ctx.catalog.reverse();await f.send({text:"1x2"});assert.equal(f.s.cart[0].id,"meal");
+ await f.tap("browse");f.ctx.catalog[1].offer=1100;
+ await f.send({text:"1x1,2x2"});assert.equal(f.s.error,"refreshMenu");
+ assert.equal(f.s.cart[0].quantity,2);assert.equal(f.s.cart.length,1);
+ f.ctx.catalog[1].stock=0;await f.send({text:"1x1,2x2"});assert.equal(f.s.cart[0].quantity,2);
+ const photo=await f.tap("detail","1");assert.equal(photo?.image,"https://example.org/photo.jpg");
+});
+test("quick menu paginates within Meta limits and preserves variants across pages",async()=>{
+ const f=fixture();f.ctx.catalog=Array.from({length:14},(_,i)=>({...item,variantId:String(i),size:"Size "+i,category:"Group "+i}));
+ await f.start();await f.tap("browse");await f.tap("next");
+ await f.send({text:"1x1"});assert.equal(f.s.cart.length,0);
+ await f.send({text:"7x1,8x2"});assert.deepEqual(f.s.cart.map(l=>l.variantId),["6","7"]);
+ await f.tap("browse");await f.tap("categories");await f.tap("category");assert.equal(f.s.state,"PRODUCT_SELECTION");
+});
 test("persistent journey with encrypted round trip after every step",async()=>{
  const f=fixture();await f.address();
  const review=await f.tap("confirm");assert.equal(f.s.state,"CHECKOUT_QUOTE");
