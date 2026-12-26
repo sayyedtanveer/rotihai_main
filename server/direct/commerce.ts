@@ -61,7 +61,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
       const {rows:[c]}=await rt.pool.query(`SELECT id,chef_id,business_account_id,phone_number_id FROM wa_connections
         WHERE id=$1 AND environment='qa' AND provider='meta_qa' AND shared_qa AND status='active' AND revoked_at IS NULL`,[req.params.id]);
       if(!c||!rt.pilot?.matches(c.id,c.chef_id,c.business_account_id,c.phone_number_id))return res.sendStatus(403);
-      const check=await inspectCatalog(c.business_account_id,c.phone_number_id,graph(process.env.DIRECT_CATALOG_TOKEN||""));
+      const token=process.env.DIRECT_CATALOG_TOKEN||"";
+      const check=await inspectCatalog(c.business_account_id,c.phone_number_id,graph(token),graph(token,fetch,"v27.0"));
       return res.json({...check,connection:c.id,phone:c.phone_number_id,waba:c.business_account_id});
     }catch{return res.sendStatus(503);}
   });

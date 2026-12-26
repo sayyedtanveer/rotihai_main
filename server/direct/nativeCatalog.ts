@@ -24,41 +24,58 @@ export function productsFor(b:Binding,items:Item[],brand:string,link:string){
   return rows;
 }
 export const fingerprint=(rows:ReturnType<typeof productsFor>)=>hash(rows.map(r=>[r.retailer_id,r.custom_label_0]).sort());
-export function graph(token:string,transport:typeof fetch=fetch){
+class GraphFailure extends Error {
+  constructor(readonly status:number,readonly code?:number,readonly subcode?:number){
+    super([401,403].includes(status)?"permission":"retry");
+  }
+}
+function diagnostic(error:unknown){
+  if(!(error instanceof GraphFailure))return "unknown";
+  const codes=[error.code,error.subcode].filter(n=>typeof n==="number" && Number.isSafeInteger(n) && n>=0 && n<=99999999);
+  return ["HTTP "+error.status,...codes].join("/");
+}
+export function graph(token:string,transport:typeof fetch=fetch,version:"v25.0"|"v27.0"="v25.0"){
   return async(path:string,data?:object)=>{
     if(!token)throw Error("permission");
-    const r=await transport("https://graph.facebook.com/v25.0/"+path,{
+    const r=await transport("https://graph.facebook.com/"+version+"/"+path,{
       method:data?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
       body:data?JSON.stringify(data):undefined,redirect:"error",signal:AbortSignal.timeout(6000)});
-    if(!r.ok)throw Error([401,403].includes(r.status)?"permission":"retry");
-    const out=await r.json();
-    if(!out || out.error || out.success===false)throw Error("retry");
+    const out=await r.json().catch(()=>null);
+    if(!r.ok || !out || out.error || out.success===false)
+      throw new GraphFailure(r.status,out?.error?.code,out?.error?.error_subcode);
     return out;
   };
 }
 type Graph=ReturnType<typeof graph>;
 // Read only. IDs come from the existing validated route, never from browser input.
-export async function inspectCatalog(waba:string,phone:string,call:Graph){
+export async function inspectCatalog(waba:string,phone:string,call:Graph,compare?:Graph){
   if(![waba,phone].every(v=>/^[1-9]\d{4,23}$/.test(v)))throw Error("scope");
-  const catalog=await discoverCatalog(waba,call);
+  let catalog:string|undefined,edge="empty";
+  try {catalog=await discoverCatalog(waba,call);}
+  catch(e){if(!(e instanceof GraphFailure))throw e;edge=diagnostic(e);}
   if(!catalog){
     // An empty edge can also mean the calling token cannot see the link.
     // Probe only this route and this credential. Never return Graph responses.
-    const [rights,numbers,cart]=await Promise.allSettled([
+    const [rights,numbers,cart,latest]=await Promise.allSettled([
       list(call,"me/permissions?fields=permission,status"),
       list(call,waba+"/phone_numbers?fields=id"),
       call(phone+"/whatsapp_commerce_settings"),
+      compare?discoverCatalog(waba,compare):Promise.resolve(undefined),
     ]);
     const scope=(name:string)=>{
       if(rights.status!=="fulfilled"||!rights.value.length)return "unknown";
       return rights.value.some(p=>p?.permission===name&&p.status==="granted")?"granted":"not listed as granted";
     };
     const sender=numbers.status!=="fulfilled"?"unknown":numbers.value.some(p=>p?.id===phone)?"visible":"not listed";
-    const settings=cart.status==="fulfilled"&&cart.value?.data?.length===1?"readable":"unknown";
+    const settings=cart.status==="rejected"?diagnostic(cart.reason):cart.value?.data?.length===1?"readable":"empty or unsupported";
+    const alternate=latest.status==="rejected"?diagnostic(latest.reason):latest.value?"visible":"empty";
     return {catalog:null,check:[
-      "Graph returned no visible catalog. Keep sync off. If Manager shows a link, check the catalog token and asset access before reconnecting.",
+      "Keep sync off. Check token permissions and asset access before reconnecting.",
+      "Catalog v25 "+edge,...(compare?["v27 "+alternate]:[]),
       "catalog_management "+scope("catalog_management"),
       "whatsapp_business_management "+scope("whatsapp_business_management"),
+      "whatsapp_business_messaging "+scope("whatsapp_business_messaging"),
+      "public_profile "+scope("public_profile"),
       "business_management "+scope("business_management"),
       "Sender "+sender,"Commerce settings "+settings
     ].join(" · ")};
