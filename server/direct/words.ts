@@ -1,4 +1,8 @@
 export const words={
+  shortAddress:["Send in one message, separated by commas or new lines:\nFlat, building, street, area, city, PIN\nOptional: landmark after PIN. Then share your location for the bill.",
+    "एक मैसेज में कॉमा या नई लाइन से अलग करें:\nघर, इमारत, सड़क, इलाका, शहर, पिनकोड\nचाहें तो अंत में पहचान लिखें। फिर बिल के लिए लोकेशन भेजें।",
+    "Ek message mein comma ya alag lines par bhejein:\nFlat, building, street, area, city, PIN\nLandmark optional hai. Phir bill ke liye location bhejein."],
+  fastOrder:["Reply with quantities and names, e.g.","मात्रा और नाम साथ भेजें, जैसे","Quantity aur naam saath bhejein, jaise"],
   editCart:["Edit cart","कार्ट बदलें","Cart badlein"],
   changeAddress:["Change address","पता बदलें","Pata badlein"],
   continueShopping:["Continue shopping","और जोड़ें","Aur jodein"],

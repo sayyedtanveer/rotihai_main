@@ -246,3 +246,5 @@ RH-167 / P2 T04–06, T11, T18 — server/direct/journey.ts and words.ts → tes
 RH-167 P2/P5/P6 T04–06 T11 T18 · Direct native menu, address Flow, isolated cart and partner catalog sync → nativeCatalog.ts, catalogWorker.ts, session.ts, protocol.ts, provider.ts, journey.ts, store.ts, commerce.ts, DirectCommerce.tsx and Partner DirectSetup. Evidence in tests/direct-native.test.ts and NATIVE_COMMERCE_QA.md. Automated provisioning and actual Meta consent, catalog, devices, timing, production capacity and live QA pending.
 
 RH-167 QA catalog eligibility and guided quantities — DirectCommerce, catalogWorker, journey and direct-native.test.ts. Fixture checks passed. Hosted evidence pending per NATIVE_COMMERCE_QA.md.
+
+RH-167 guided cart | journey.ts, words.ts | direct-guided-cart.test.ts covers bulk variants, removal, stale selections, isolation, same-session address reuse, fresh prices and final consent | hosted mobile evidence pending
