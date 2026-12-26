@@ -25,7 +25,8 @@ import { usePushNotifications } from "@/hooks/usePushNotifications";
 import { DeliveryAddressSelector, validateMenuPin } from "@/components/DeliveryAddressSelector";
 import { savedAddress } from "@shared/addressLocation";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { compareEntry } from "@/lib/storefrontEntry";
+import { compareEntry, type MenuHint } from "@/lib/storefrontEntry";
+import { CustomerPhoneVerification, saveCustomerSession } from "@/components/CustomerPhoneVerification";
 import { getImageUrl, handleImageError, hasImage } from "@/lib/imageUrl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -193,11 +194,12 @@ export default function Home({directChef}: {directChef?:string} = {}) {
   } | null>(null);
   const { user, userToken } = useAuth();
   const [entry,setEntry]=useState<string>();
+  const [menuHint,setMenuHint]=useState<MenuHint & {chef:string}>();
   const [pinBusy,setPinBusy]=useState(false);
   const [pinError,setPinError]=useState(false);
   const profilePin=directChef && user ? savedAddress(user)?.pincode : undefined;
   useEffect(()=>{
-    if(directChef)void compareEntry(directChef,userToken).then(result=>{if(result)setEntry(result);});
+    if(directChef)void compareEntry(directChef,userToken,h=>setMenuHint({...h,chef:directChef})).then(result=>{if(result)setEntry(result);});
   },[directChef,userToken]);
   const {data:brand}=useQuery<Chef|null>({
     queryKey:["direct-public-kitchen",directChef],
@@ -1178,6 +1180,24 @@ export default function Home({directChef}: {directChef?:string} = {}) {
           </div>}
           {entry==="different" && <p role="status">This browser is signed in to a different account. Check the account before ordering. No account was switched.</p>}
           {entry==="unavailable" && <p role="status">This WhatsApp link has expired or is unavailable. You can still use the public menu.</p>}
+          {!userToken && menuHint?.chef===directChef && menuHint && <div className="rounded-xl border p-3 space-y-2">
+            <strong>Use WhatsApp number ending in {menuHint.suffix}</strong>
+            <p className="text-sm">Verify once to fill your mobile number and load your saved delivery address.</p>
+            <CustomerPhoneVerification phone="" menuDestination={menuHint.destination} onVerified={session=>{
+              setMenuHint(undefined);
+              saveCustomerSession(session);
+            }}/>
+            <Button variant="ghost" onClick={()=>setIsLoginOpen(true)}>Use another number</Button>
+          </div>}
+          {profilePin && deliveryLocation.pincode && profilePin!==deliveryLocation.pincode &&
+            <Button variant="outline" disabled={pinBusy} onClick={async()=>{
+              setPinBusy(true);
+              try{
+                const data=await validateMenuPin(profilePin,new AbortController().signal);
+                if(!data.success || !Number.isFinite(data.latitude)||!Number.isFinite(data.longitude))throw Error();
+                handlePincodeSubmitted(profilePin,data.latitude,data.longitude);
+              }catch{setIsPincodeModalOpen(true);}finally{setPinBusy(false);}
+            }}>Use saved address · {profilePin}</Button>}
           {pinError && !deliveryLocation.pincode && <p role="alert">Please check your delivery PIN or enter another one.</p>}
           {pinBusy || isDetectingLocation ? <p>Checking delivery…</p> :
             !shouldLoadMenu ? <p>Enter your delivery PIN to check availability and see this kitchen’s menu.</p> :
@@ -1194,7 +1214,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
                   }}>{category.name} <span>View items →</span></Button>)}
             </>}
           {!!linkedCount && <Button className="w-full" onClick={()=>setIsCartOpen(true)}>View cart · {linkedCount}</Button>}
-          {!user && <Button variant="ghost" onClick={()=>setIsLoginOpen(true)}>Sign in for saved addresses</Button>}
+          {!user && menuHint?.chef!==directChef && <Button variant="ghost" onClick={()=>setIsLoginOpen(true)}>Sign in for saved addresses</Button>}
         </section> : <>
         {/* ── Subscription Promo Card — always visible, opens existing SubscriptionDrawer ── */}
         <section

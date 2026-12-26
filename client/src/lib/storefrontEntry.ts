@@ -9,7 +9,8 @@ if(qaStorefront && entryPath.startsWith("/order/") && window.location.hash.start
 }
 
 // One consumption only. Failures leave ordinary guest or signed-in ordering available.
-export async function compareEntry(chef:string,access:string|null){
+export type MenuHint={suffix:string;destination:string};
+export async function compareEntry(chef:string,access:string|null,onHint:(hint:MenuHint)=>void){
   if(!proof || location.pathname!==entryPath)return;
   const token=proof;
   proof="";
@@ -22,6 +23,8 @@ export async function compareEntry(chef:string,access:string|null){
     });
     if(!response.ok)return "unavailable";
     const data=await response.json();
+    if(!access && data.account==="guest" && /^\d{4}$/.test(data.suffix) && typeof data.destination==="string")
+      onHint({suffix:data.suffix,destination:data.destination});
     return data.account==="different"?"different":data.account==="matching"?"matching":"guest";
   }catch{return "unavailable";}
 }

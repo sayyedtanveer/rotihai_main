@@ -32,7 +32,8 @@ function deviceHeaders() {
 
 const localOtpProxy = import.meta.env.DEV && import.meta.env.VITE_LOCAL_CUSTOMER_OTP_PROXY === "1";
 
-export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
+export function CustomerPhoneVerification({phone, name, onVerified, disabled,menuDestination}: {
+  menuDestination?:string;
   phone: string;
   name?: string;
   onVerified: (session: VerifiedCustomerSession) => void;
@@ -68,7 +69,7 @@ export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
   const send = () => run(async () => {
     const request = await customerOtpRequest(phone, window.location.origin, () => api.post("/api/user/otp/options", {}));
     if (!active.current) return;
-    const { data } = await api.post("/api/user/otp/send", request, { headers: deviceHeaders(), ...(localOtpProxy ? { baseURL: "" } : {}) });
+    const { data } = await api.post("/api/user/otp/send", menuDestination?{menuDestination,channel:request.channel}:request, { headers: deviceHeaders(), ...(localOtpProxy ? { baseURL: "" } : {}) });
     const sentAt = Date.now();
     setNow(sentAt);
     setCode("");
@@ -76,7 +77,7 @@ export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
   });
   const verify = () => run(async () => {
     const { data } = await api.post<VerifiedCustomerSession>("/api/user/otp/verify", {
-      phone, code, name, challengeId: challenge?.id,
+      ...(menuDestination?{menuDestination}:{phone}), code, name, challengeId: challenge?.id,
     }, { headers: deviceHeaders(), ...(localOtpProxy ? { baseURL: "" } : {}) });
     if (active.current) onVerified(data);
   });
@@ -88,7 +89,7 @@ export function CustomerPhoneVerification({phone, name, onVerified, disabled}: {
         disabled={busy || disabled} onChange={event => setCode(event.target.value.replace(/\D/g, ""))}/>
       <Button type="button" onClick={verify} disabled={busy || disabled || code.length !== challenge.length}>Verify mobile number</Button>
     </>}
-    <Button type="button" variant="outline" onClick={send} disabled={busy || disabled || cooldown > 0 || !/^[6-9]\d{9}$/.test(phone)}>
+    <Button type="button" variant="outline" onClick={send} disabled={busy || disabled || cooldown > 0 || (!menuDestination && !/^[6-9]\d{9}$/.test(phone))}>
       {cooldown ? `Resend in ${cooldown}s` : challenge ? "Resend code" : "Send verification code"}
     </Button>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

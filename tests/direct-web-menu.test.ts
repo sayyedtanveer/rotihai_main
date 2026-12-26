@@ -23,6 +23,16 @@ for(const chef of ["chef_A","restaurant-B"])test("web link is scoped to "+chef,a
     assert.doesNotMatch(stale.reply!.body,/https:/);
   }
 });
+test("QA web menu uses one URL button and keeps the ordering proof out of message text",async()=>{
+  const ctx=fixture("alpha");
+  ctx.webPath=()=>"/order/alpha/kitchen#wa=fixture";
+  const {session,reply}=await advance(undefined,{text:"Hi"},1000,ctx);
+  const selected=await advance(session,{token:reply!.choices[0].id},1001,ctx);
+  const payload=messagePayload(selected.reply!);
+  assert.deepEqual(payload,{type:"interactive",interactive:{type:"cta_url",body:{text:"Kitchen"},
+    action:{name:"cta_url",parameters:{display_text:"Open menu",url:"https://rotihai-qa-frontend.onrender.com/order/alpha/kitchen#wa=fixture"}}}});
+  assert.throws(()=>messagePayload({...selected.reply!,menuUrl:"https://example.org/order/alpha"}));
+});
 test("language, cart and chat survive web entry",async()=>{
   const ctx=fixture("alpha");
   const {session}=await advance(undefined,{text:"नमस्ते"},1000,ctx);
