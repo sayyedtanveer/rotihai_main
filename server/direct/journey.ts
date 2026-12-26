@@ -28,7 +28,7 @@ type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECT
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
 export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
   picks?:Record<string,{id:string;variantId?:string;unit?:number;label?:string}>;codes?:string[];categoriesOnly?:boolean;
-  shownCatalog?:string;formToken?:string;textMenu?:boolean;
+  shownCatalog?:string;formToken?:string;textMenu?:boolean;editingCart?:boolean;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};
 export type Context={config:Config;chef:string;catalog:Item[];open:boolean;now:number;binding:string;
   native?:Native;
@@ -90,7 +90,7 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
   const text=(input.text??"").trim(),cmd=text.toLowerCase();
 
   let notice:Word|undefined=expired?"expired":undefined;
-  const move=(state:State)=>{s.state=state;s.page=0;};
+  const move=(state:State)=>{s.state=state;s.page=0;delete s.editingCart;};
   const fail=(word:Word)=>{notice=word;s.error=word;};
   const resetQuote=()=>{delete s.quote;};
 
@@ -109,6 +109,8 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
     return {session:s,reply:render(s,ctx,notice)};
   }
   const active=cfg.ordering && ctx.open;
+  const guided=ctx.guided && !ctx.native;
+  let requestQuote=false;
   const action=input.token?Object.hasOwn(s.buttons,input.token)?s.buttons[input.token]:undefined:undefined;
   if(previous && at<previous.last)return {session:previous,reply:undefined};
   s.last=at;s.error=undefined;
@@ -183,12 +185,18 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
       move("QUANTITY_SELECTION");
     }
   }
-  else if(text && s.picks && (s.state==="CATEGORY_SELECTION" || s.state==="CART_REVIEW")){
+  else if(text && s.picks && (s.state==="CATEGORY_SELECTION" || s.state==="CART_REVIEW" || (guided&&s.state==="MAIN_MENU"))){
     const next=[...s.cart],seen=new Set<string>();
     const parts=text.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).split(/[,\n]/);
     for(const part of parts){
-      const named=/^(0|[1-9]\d{0,5})\s+(.+)$/.exec(part.trim());
-      const matches:string[]=named?Object.keys(s.picks).filter(k=>s.picks![k].label?.toLowerCase()===named[2].toLowerCase()):[];
+      const normalized=(v:string)=>v.trim().toLowerCase().replace(/[()]/g," ").replace(/\s+/g," ").trim();
+      const value=part.trim();
+      const suffix=guided && /^(.+?)\s+[x×]\s*(0|[1-9]\d{0,5})$/i.exec(value);
+      const named=suffix?["",suffix[2],suffix[1]]:/^(0|[1-9]\d{0,5})\s+(.+)$/.exec(value);
+      const matches:string[]=named?Object.keys(s.picks).filter(k=>{
+        const label=s.picks![k].label;
+        return label && (guided?normalized(label)===normalized(named[2]):label.toLowerCase()===named[2].toLowerCase());
+      }):[];
       const match:string[]|null=named&&matches.length===1?["",matches[0],named[1]]:/^\s*([1-9]\d*)\s*[xX×*]\s*(0|[1-9]\d{0,5})\s*$/.exec(part);
       if(!match || seen.has(match[1])){fail("invalid");break;}
       const code=match[1],qty=Number(match[2]),ref=s.picks[code];
@@ -221,6 +229,7 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
       else{s.selected={id:item.id,variantId:item.variantId,quantity:1};move("QUANTITY_SELECTION");}
     }
   }
+  else if(action?.op==="editLines"){move("CART_REVIEW");s.editingCart=true;}
   else if(action?.op==="line"){
     const line=s.cart[Number(action.value)];
     if(line){s.selected={...line};move("LINE");}else fail("stale");
@@ -230,9 +239,10 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
   else if(action?.op==="clear"){if(mutate([])){delete s.note;delete s.address;}}
   else if(action?.op==="note")move("ITEM_INSTRUCTIONS");
   else if(action?.op==="notes")move("CART_NOTE");
-  else if(s.state==="QUANTITY_SELECTION" && s.selected){
+  else if((s.state==="QUANTITY_SELECTION" || (guided&&s.state==="LINE")) && s.selected){
     const amount=action?.op==="quantity"?action.value??"":text.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406));
-    if(!/^[1-9]\d{0,5}$/.test(amount))fail("invalid");
+    if(guided&&amount==="0"&&s.cart.some(l=>same(l,s.selected!)))mutate(s.cart.filter(l=>!same(l,s.selected!)));
+    else if(!/^[1-9]\d{0,5}$/.test(amount))fail("invalid");
     else {
       const existing=s.cart.find(l=>same(l,s.selected!));
       const line={...s.selected,...existing,quantity:Number(amount)};
@@ -251,22 +261,27 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
     }else fail("unavailable");
   }
   else if(action?.op==="add"){delete s.address;resetQuote();move("ADDRESS_CAPTURE");}
-  else if(action?.op==="reuse" && s.address?.point)move("DELIVERY_VALIDATION");
+  else if(action?.op==="reuse" && s.address?.point){
+    move("DELIVERY_VALIDATION");requestQuote=!!guided;
+  }
   else if(s.state==="ADDRESS_CAPTURE"){
-    const address=input.form?formAddress(input.form,s.formToken):parseAddress(text);
+    const raw=guided&&!/[|\n]/.test(text)?text.split(",").join("\n"):text;
+    const address=input.form?formAddress(input.form,s.formToken):parseAddress(guided?raw.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)):raw);
     if(address){s.address=address;move("LOCATION");}else fail("invalid");
   }
   else if(s.state==="LOCATION" && s.address){
     if(input.point && validCoordinates(...input.point) && input.point.every(n=>n!==0)){
-      s.address.point=input.point;move("DELIVERY_VALIDATION");
+      s.address.point=input.point;move("DELIVERY_VALIDATION");requestQuote=!!guided;
     }else fail("invalid");
   }
-  else if((action?.op==="confirm"||action?.op==="accept") && s.address?.point && s.cart.length){
+  else if((action?.op==="confirm"||action?.op==="accept") && s.address?.point && s.cart.length)requestQuote=true;
+  else fail("invalid");
+  if(requestQuote && active && s.address?.point && s.cart.length){
     const old=s.quote;resetQuote();
     if(!validCart(s.cart,ctx)){fail("unavailable");move("CART_REVIEW");}
     else try{
       const fresh=await ctx.quote(s.cart,s.address.fields,s.address.point);
-      if(action.op==="accept" && old && old.expires>now && old.version===fresh.version){
+      if(action?.op==="accept" && old && old.expires>now && old.version===fresh.version){
         s.quote=fresh;move("READY_FOR_CHECKOUT");
       }else{
         s.quote=fresh;move("CHECKOUT_QUOTE");
@@ -278,7 +293,6 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
       else {fail("failed");move("CART_REVIEW");}
     }
   }
-  else fail("invalid");
   if(!active && !["MAIN_MENU","LANGUAGE_SELECTION","CANCELLED","HUMAN_HANDOVER"].includes(s.state)){
     resetQuote();move("MAIN_MENU");fail("closed");
   }
@@ -290,6 +304,7 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
 function render(s:Session,ctx:Context,notice?:Word):Reply{
   const t=translator(s.lang),cfg=ctx.config;
   const menu=ctx.catalog.filter(i=>i.chef===ctx.chef && i.stock>0);
+  const guided=ctx.guided && !ctx.native;
   const choices:Choice[]=[];
   let body="",image:string|undefined;
   s.buttons={};
@@ -307,7 +322,8 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
   }
   function hint(){
     const examples=Object.values(s.picks??{}).map(x=>x.label).filter(x=>x&&x.length<=52&&!/[,\n]/.test(x)).slice(0,2);
-    if(examples.length)body+="\n\n"+t("quick")+": "+examples.map(x=>"1 "+x).join(", ")+"\n"+t("adjust");
+    const intro=guided && s.state!=="CART_REVIEW";
+    if(examples.length)body+="\n\n"+t(intro?"fastOrder":"quick")+": "+examples.map(x=>"1 "+x).join(", ")+(intro?"":"\n"+t("adjust"));
   }
   function add(op:string,title:string,value?:string,description?:string){
     const id=digest(ctx.binding,JSON.stringify([choices.length,op,value]));
@@ -334,6 +350,15 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
     case "MAIN_MENU":
       if((ctx.guided||ctx.native) && ctx.open && cfg.ordering){
         body=cfg.welcome+"\n*"+cfg.name+"*";
+        if(guided && menu.length && menu.length<=6 && !s.cart.length){
+          const intro=body;
+          for(const i of menu){
+            const code=numberFor(i,i);
+            body+="\n"+s.picks![code].label+" · "+money(i.offer??i.price);
+          }
+          hint();
+          if(body.length>950){body=intro;delete s.picks;}
+        }
         add("browse",t("orderFood"));
         if(s.cart.length)option("cart");
         if(cfg.support)add("talk",t("kitchen"));
@@ -394,28 +419,45 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
     case "CART_REVIEW":
       body=s.cart.length?t("cart"):t("empty");
       if(s.cart.length){
-        pages(s.cart,(l,i)=>{
+        const compact=guided&&!s.editingCart&&s.cart.length<=4;
+        const showLine=(l:Line,i:number)=>{
           const p=menu.find(m=>same(m,l));
           const label=p?[p.name.trim(),p.size].filter(Boolean).join(" "):t("unavailable");
           const pack=/\bpack\s+of\s+(\d{1,4})\b/i.exec(label);
           const units=pack?" ("+Number(pack[1])*l.quantity+" "+t("packCount")+")":"";
           numberFor(l,p);
           body+="\n"+l.quantity+" × "+label.slice(0,78)+units+(p?" · "+money((p.offer??p.price)*l.quantity):"");
-          add("line",label,String(i),l.specialInstructions||t("edit"));
-        },4);
-        if(!ctx.native)hint();option("notes");option("clear");option("address");
+          if(!compact)add("line",label,String(i),l.specialInstructions||t("edit"));
+        };
+        if(compact){
+          s.cart.forEach(showLine);
+          body+="\n"+t("adjust");
+          option("address");add("editLines",t("editCart"));
+        }else{
+          pages(s.cart,showLine,4);
+          if(!ctx.native)hint();option("notes");option("clear");option("address");
+        }
       }
       add("browse",s.cart.length?t("continueShopping"):t("orderFood"));break;
-    case "LINE":body=t("cart")+" · "+s.selected?.quantity;option("edit");option("note");option("remove");option("back");break;
+    case "LINE":{
+      const line=s.selected,item=line&&menu.find(i=>same(i,line));
+      body=t("cart")+" · "+line?.quantity;
+      if(guided&&item)body+=" × "+[item.name,item.size].filter(Boolean).join(" ")+"\n"+t("adjust");
+      else option("edit");
+      option("note");option("remove");option("back");break;
+    }
     case "CART_NOTE":case "ITEM_INSTRUCTIONS":body=t("write");option("skip");option("back");break;
-    case "ADDRESS_SELECTION":body=t("address");if(s.address?.point)option("reuse");option("add");option("back");break;
+    case "ADDRESS_SELECTION":body=t("address");if(s.address?.point){
+      if(guided)body+="\n"+s.address.fields.filter(Boolean).join(", ");
+      option("reuse");
+    }option("add");option("back");break;
     case "ADDRESS_CAPTURE":
       if(ctx.native?.flow){
         s.formToken=digest(ctx.binding,"address:"+s.rev);
         return {body:(notice?t(notice)+"\n":"")+cfg.name+" · "+t("address"),label:t("address"),choices:[],
           flow:{id:ctx.native.flow,catalog:ctx.native.catalog,token:s.formToken,draft:ctx.native.draft}};
       }
-      body=t("capture");option("back");break;
+      body=guided?t("shortAddress"):t("capture");option("back");break;
     case "LOCATION":body=t("pin");option("back");break;
     case "DELIVERY_VALIDATION":
       body=t("check")+"\n"+s.address!.fields.join(", ")+"\n"+s.address!.point!.join(", ");option("confirm");option("add");option("back");break;
@@ -424,7 +466,7 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       if(s.address)body+="\n"+t("address")+" · "+s.address.fields.filter(Boolean).join(", ").slice(0,120);
       body+="\n"+billText(s.quote!,t);
       if(s.state==="CHECKOUT_QUOTE")option("accept");
-      add("cart",t("editCart"));add("address",t("changeAddress"));break;
+      add(guided?"editLines":"cart",t("editCart"));add(guided?"add":"address",t("changeAddress"));break;
     case "HUMAN_HANDOVER":body=t("support");option("returnBot");break;
     case "CANCELLED":body=t("cancelled");break;
   }
