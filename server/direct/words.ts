@@ -9,6 +9,7 @@ export const words={
   cartLimit:["Choose up to 10 different items per cart.","एक कार्ट में 10 अलग आइटम तक चुनें।","Cart mein 10 alag items tak chunein."],
   orderFood:["Order food","खाना मँगाएँ","Khana mangayein"],
   kitchen:["Contact kitchen","रसोई से बात करें","Kitchen se baat"],
+  fullMenu:["Send Full menu for all items, including those without photos.","बिना फ़ोटो वाले आइटम सहित सब देखने के लिए पूरा मेनू लिखें।","Bina photo wale items bhi dekhne ke liye Pura menu bhejein."],
   shop:["Pick your items and send the cart together.","सभी सामान चुनकर कार्ट भेजें।","Items chunein aur cart ek saath bhejein."],
   omitted:["Unavailable items left out. Review the remaining items.","अनुपलब्ध सामान हटाया। बाकी कार्ट जाँचें।","Unavailable items hata diye. Cart check karein."],
   quick:["For example, send","ऐसे भेजें","Aise bhejein"],

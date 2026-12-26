@@ -4,7 +4,14 @@ import type {Runtime} from "./store";
 import type {Context} from "./journey";
 import {configSchema} from "./journey";
 import {scope} from "./protocol";
-import {productsFor,fingerprint,graph,reconcile,sku,type Binding} from "./nativeCatalog";
+import {productsFor,fingerprint,graph,reconcile,type Binding} from "./nativeCatalog";
+
+// Missing photos are text-menu only. All other exclusions still block native
+// presentation. Only submit the exact SKUs reconciled with this binding.
+export function coversPhotoMenu(b:Binding,items:Context["catalog"],rows:ReturnType<typeof productsFor>){
+  return rows.length>0 && items.every(i=>i.chef===b.chef_id && !!i.categoryId && b.eligible_categories.includes(i.categoryId))
+    && rows.length===items.filter(i=>!!i.image).length;
+}
 
 export function canInspectCatalog(rt:Runtime){
   return rt.env==="qa" && scope(process.env)==="qa" && !!rt.shared && !!rt.pilot && rt.allowed();
@@ -58,7 +65,7 @@ export async function syncOne(rt:Runtime,dependencies?:{menu:typeof import("./ca
       }
       return call(path,data);
     });
-    if(result==="synced" && rows.length!==ctx.catalog.length)result="incomplete";
+    if(result==="synced" && !coversPhotoMenu(b,ctx.catalog,rows))result="incomplete";
   }catch(err){
     if(err instanceof Error&&["scope","permission","visibility","link","rejected"].includes(err.message))result=err.message;
   }
@@ -79,8 +86,8 @@ export async function nativeContext(db:PoolClient,rt:Runtime,c:string,ctx:Contex
   const link=route(rt,b);
   if(!link)return;
   const rows=productsFor(b,ctx.catalog,ctx.config.name,link);
-  if(rows.length!==ctx.catalog.length||fingerprint(rows)!==b.fingerprint)return;
-  ctx.native={catalog:b.catalog,flow:b.address_flow,draft:true,ids:ctx.catalog.map(i=>sku(b.catalog,i))};
+  if(!coversPhotoMenu(b,ctx.catalog,rows)||fingerprint(rows)!==b.fingerprint)return;
+  ctx.native={catalog:b.catalog,flow:b.address_flow,draft:true,ids:rows.map(row=>row.retailer_id)};
 }
 export async function syncStatus(db:PoolClient,rt:Runtime,c:string){
   if(!catalogEnabled(rt))return;

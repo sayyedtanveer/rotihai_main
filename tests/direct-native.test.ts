@@ -5,6 +5,7 @@ import {advance,type Context,type Input,type Session} from "../server/direct/jou
 import {verifyPilotBatch,digest} from "../server/direct/protocol";
 import {messagePayload} from "../server/direct/provider";
 import {buildBill} from "../shared/billing";
+import {coversPhotoMenu} from "../server/direct/catalogWorker";
 
 const b={catalog:"12345",business:"22222",waba:"33333",phone:"44444",chef_id:"A",connection_id:"a",eligible_categories:["meal"]};
 const items=["Plain roti","Paratha","Paneer","Paneer"].map((name,i)=>({
@@ -101,6 +102,29 @@ test("wrong catalog, stale cart, disabled menu, rejected price and missing items
  await f.send({order});assert.equal(f.s.cart.length,3);
  assert.notEqual(sku(b.catalog,items[0]),sku(b.catalog,{...items[0],chef:"B"}));
 });
+test("empty Graph link reports scoped diagnostics, never assumes disconnection or echoes Graph errors",async()=>{
+ const result=await inspectCatalog(b.waba,b.phone,async(path,data)=>{
+  assert.equal(data,undefined);
+  if(path.startsWith("me/permissions"))return {data:[{permission:"whatsapp_business_management",status:"granted"}]};
+  if(path.includes("commerce_settings"))throw Error("private");
+  if(path.includes("phone_numbers"))return {data:[{id:b.phone}]};
+  return {data:[]};
+ });
+ assert.equal(result.catalog,null);
+ assert.match(result.check,/catalog_management not listed as granted/);
+ assert.match(result.check,/whatsapp_business_management granted/);
+ assert.match(result.check,/Sender visible/);
+ assert.doesNotMatch(result.check,/private|No catalog linked/);
+});
+test("only image-less products can be omitted from a scoped photo menu",()=>{
+ const menu=[{...items[0],image:""},...items.slice(1)];
+ const eligible=productsFor(b,menu,"Kitchen","https://wa.me/123456789");
+ assert.equal(eligible.length,3);
+ assert.equal(coversPhotoMenu(b,menu,eligible),true);
+ assert.equal(coversPhotoMenu(b,items,eligible),false);
+ assert.equal(coversPhotoMenu(b,menu.slice(0,1),[]),false);
+ assert.equal(coversPhotoMenu(b,[{...menu[0],categoryId:"other"},...menu.slice(1)],eligible),false);
+});
 test("catalog preflight is read-only and rejects a shared WABA or visible storefront",async()=>{
  const f=fixture();
  assert.match((await inspectCatalog(b.waba,b.phone,f.call)).check,/Read access/);
@@ -108,6 +132,14 @@ test("catalog preflight is read-only and rejects a shared WABA or visible storef
  f.setVisible();
  assert.match((await inspectCatalog(b.waba,b.phone,f.call)).check,/visibility/);
  assert.equal(f.writes.length,0);
+});
+test("partial native menu offers the full text menu and ignores stale native submissions",async()=>{
+ const f=chat();f.ctx.native!.ids=rows.slice(1).map(r=>r.retailer_id);
+ await f.send({text:"Hi"});assert.match((await f.tap("browse")).body,/Full menu/);
+ const all=await f.send({text:"Full menu"});
+ assert.equal(all.native,undefined);assert.match(all.body,/Plain roti/);
+ await f.send({text:"5 Plain roti"});assert.equal(f.s.cart[0].quantity,5);
+ await f.send({order});assert.equal(f.s.cart.length,1);assert.equal(f.s.cart[0].quantity,5);
 });
 test("guided text quantities work without repeated add taps",async()=>{
  for(const n of [1,5,10,20]){
