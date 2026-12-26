@@ -4,8 +4,16 @@ import type {Session} from "./journey";
 import type {Runtime} from "./store";
 import type {PoolClient} from "pg";
 
-// This proof only compares an independently verified browser identity.
-// No login, phone prefill, customer lookup by unverified phone, or address access.
+// A link can be forwarded. Only an opaque OTP destination may leave the server.
+export function resolveDestination(rt:Runtime,value:unknown){
+  if(rt.env!=="qa"||!rt.shared||!rt.allowed()||!rt.pilot||typeof value!=="string"||value.length>700)return;
+  try{
+    const d=unseal<{connection:string;senderKey:string;expires:number}>(rt.key,"qa-menu-destination",value);
+    if(!Number.isFinite(d.expires)||d.expires<=Date.now())return;
+    const phone=rt.pilot.recipient(d.connection,d.senderKey);
+    if(phone && /^91[6-9]\d{9}$/.test(phone))return phone.slice(2);
+  }catch{return;}
+}
 export function issueEntry(key:string,chef:string,connection:string,id:string,s:Session,now:number){
   const token=seal(key,"qa-web:"+chef,{connection,id,expires:now+10*60000});
   s.webProof=digest(key,"web:"+token);
@@ -36,5 +44,9 @@ export async function redeemEntry(db:PoolClient,rt:Runtime,chef:string,token:str
   if(!equal(s.webProof,digest(rt.key,"web:"+token))||s.until<=Date.now()||expires<=Date.now())return;
   delete s.webProof;
   await db.query("UPDATE wa_conversations SET sealed_session=$2 WHERE id=$1",[id,seal(rt.key,scope,s)]);
-  return {language:s.lang,account:verifiedPhone?(rt.pilot.owns(connection,row.sender_key,verifiedPhone)?"matching":"different"):"guest"};
+  const hint=!verifiedPhone && /^91[6-9]\d{9}$/.test(sender) ? {
+    suffix:sender.slice(-4),
+    destination:seal(rt.key,"qa-menu-destination",{connection,senderKey:row.sender_key,expires:Date.now()+600000})
+  }:undefined;
+  return {language:s.lang,account:verifiedPhone?(rt.pilot.owns(connection,row.sender_key,verifiedPhone)?"matching":"different"):"guest",...hint};
 }

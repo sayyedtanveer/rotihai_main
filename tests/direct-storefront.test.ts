@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {storefrontPath} from "../shared/storefront";
-import {issueEntry,redeemEntry} from "../server/direct/webEntry";
+import {issueEntry,redeemEntry,resolveDestination} from "../server/direct/webEntry";
 import {seal,unseal} from "../server/direct/seal";
 import type {Session} from "../server/direct/journey";
 
@@ -35,6 +35,20 @@ test("expired, foreign, tampered, disabled and replayed proof cannot acquire con
   assert.deepEqual(await redeemEntry(db,rt,"chef",token,"matching"),{language:"hi",account:"matching"});
   assert.equal(await redeemEntry(db,rt,"chef",token),undefined);
   assert.equal(unseal<Session>(rt.key,"conn:chat",row.sealed_session).cart[0].quantity,2);
+});
+test("guest destination is masked, QA only, expires and cannot expose profile or grant login",async()=>{
+  const {db,rt,token}=fixture();
+  rt.pilot.recipient=()=>"919000001234";
+  const data=await redeemEntry(db,rt,"chef",token);
+  assert.equal(data?.suffix,"1234");
+  assert.deepEqual(Object.keys(data!).sort(),["account","destination","language","suffix"]);
+  assert.ok(!JSON.stringify(data).includes("9000001234"));
+  assert.equal(resolveDestination(rt,data?.destination),"9000001234");
+  assert.equal(resolveDestination({...rt,env:"production"},data?.destination),undefined);
+  assert.equal(resolveDestination(rt,"bad"+data?.destination),undefined);
+  assert.equal(resolveDestination(rt,seal(rt.key,"qa-menu-destination",{expires:Date.now()-1})),undefined);
+  assert.equal(await redeemEntry(db,rt,"chef",token),undefined);
+  assert.equal((await redeemEntry(db,rt,"chef",fixture().token,"other"))?.destination,undefined);
 });
 test("guest and different account receive no identity, login or addresses",async()=>{
   for(const phone of [undefined,"other"]){

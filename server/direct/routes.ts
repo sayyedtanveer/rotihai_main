@@ -178,6 +178,19 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
 export function installControls(app:Express,rt:Runtime,guard:RequestHandler,partnerGuard:RequestHandler){
   const rate=limiter(120);
   if(rt.env==="qa" && rt.shared && rt.journey){
+    // Only storefront requests opt in. Continue through the regular OTP handlers and limits.
+    app.post(["/api/user/otp/send","/api/user/otp/verify"],async(req,res,next)=>{
+      if(req.body?.menuDestination===undefined)return next();
+      try{
+        const {resolveDestination}=await import("./webEntry");
+        const phone=resolveDestination(rt,req.body.menuDestination);
+        if(!phone || req.body.phone!==undefined || !req.is("application/json"))
+          return res.status(400).json({message:"Reopen the menu from WhatsApp or enter your mobile number."});
+        delete req.body.menuDestination;
+        req.body.phone=phone;
+        next();
+      }catch{res.sendStatus(503);}
+    });
     app.post("/api/direct/web-entry",limiter(40),async(req,res)=>{
       res.set("Cache-Control","no-store");
       const data=z.object({chef:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),token:z.string().regex(/^[A-Za-z0-9_-]{40,700}$/)}).strict().safeParse(req.body);

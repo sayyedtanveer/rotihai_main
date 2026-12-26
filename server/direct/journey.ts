@@ -17,6 +17,7 @@ export type Input={text?:string;token?:string;point?:[number,number];media?:stri
 export type Choice={id:string;title:string;description?:string};
 type Native={catalog:string;ids:string[];flow?:string;draft?:boolean};
 export type Reply={notification?:{stage:string;locale:string};body:string;choices:Choice[];label:string;image?:string;
+  menuUrl?:string;
  native?:Native;flow?:{catalog:string;id:string;token:string;draft?:boolean}};
 export type Item={chef:string;category:string;categoryId?:string;veg?:boolean;id:string;variantId?:string;name:string;description:string;image?:string;
   stock:number;price:number;offer?:number;limit?:number;size?:string};
@@ -176,6 +177,10 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
       const path=track?"/my-orders":ctx.webPath?.(s)??"/order/"+ctx.chef+"?source=whatsapp";
       const title=translator(s.lang)(track?"webTrack":"webMenu");
       s.until=now+cfg.minutes*60000;
+      if(!track && ctx.webPath){
+        return {session:s,reply:{body:cfg.name,choices:[],label:title,
+          menuUrl:"https://rotihai-qa-frontend.onrender.com"+path}};
+      }
       return {session:s,reply:{body:cfg.name+" · "+title+"\nhttps://rotihai-qa-frontend.onrender.com"+path,choices:[],label:title}};
     }
     fail(active?"unavailable":"closed");
