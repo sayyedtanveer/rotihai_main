@@ -7,6 +7,7 @@ import {syncStatus,catalogEnabled,canInspectCatalog} from "./catalogWorker";
 import {inspectCatalog,graph} from "./nativeCatalog";
 import { digest } from "./protocol";
 import { configSchema } from "./journey";
+import { storefrontPath } from "../../shared/storefront";
 import { options, completion, challenge, verifyAssets } from "./signup";
 import { statement, statementReview, month, plan } from "./meter";
 import { assignDefault, defaultState } from "./defaultPlan";
@@ -182,6 +183,8 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   menuSync:showSync?await syncStatus(db,rt,c.id):undefined,
                   canInspectCatalog:!staff&&canInspectCatalog(rt),
                   canSetOrderingMode:!staff&&rt.env==="qa"&&!!rt.shared,
+                  storefront:rt.env==="qa" && c.status==="active" && /^[a-zA-Z0-9_-]{1,128}$/.test(c.chef_id)
+                    ? storefrontPath(c.chef_id,c.name) : undefined,
                   invoices:(await db.query(`SELECT id,created_at,snapshot->'total' AS total,
                     snapshot->'fees' AS fees,snapshot->'supplyDay' AS day FROM wa_invoice_previews
                     WHERE connection_id=$1 AND snapshot->>'period'=$2 AND snapshot->>'mode'='simulation'

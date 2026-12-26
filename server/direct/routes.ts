@@ -177,6 +177,22 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
 
 export function installControls(app:Express,rt:Runtime,guard:RequestHandler,partnerGuard:RequestHandler){
   const rate=limiter(120);
+  if(rt.env==="qa" && rt.shared && rt.journey){
+    app.post("/api/direct/web-entry",limiter(40),async(req,res)=>{
+      res.set("Cache-Control","no-store");
+      const data=z.object({chef:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),token:z.string().regex(/^[A-Za-z0-9_-]{40,700}$/)}).strict().safeParse(req.body);
+      if(!data.success||!req.is("application/json"))return res.sendStatus(400);
+      try{
+        const auth=req.get("authorization");
+        const customer=auth?.startsWith("Bearer ")?(await import("../userAuth")).verifyToken(auth.slice(7)):null;
+        const {redeemEntry}=await import("./webEntry");
+        const result=await transaction(rt.pool,db=>redeemEntry(db,rt,data.data.chef,data.data.token,
+          customer?.phoneVerified?customer.phone:undefined));
+        if(!result)return res.sendStatus(410);
+        res.json(result);
+      }catch{res.sendStatus(503);}
+    });
+  }
   const secure:RequestHandler=(req,res,next)=>{
     res.set("Cache-Control","no-store");
     const user=(req as AuthenticatedAdminRequest).admin;

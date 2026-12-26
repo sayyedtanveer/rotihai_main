@@ -22,7 +22,10 @@ import PromotionalBannersSection from "@/components/PromotionalBannersSection";
 import ActiveOrderBanner from "@/components/ActiveOrderBanner";
 import { StreetRefinementSheet, getStoredStreetRefinement, saveStreetRefinement } from "@/components/StreetRefinementSheet";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
-import { DeliveryAddressSelector } from "@/components/DeliveryAddressSelector";
+import { DeliveryAddressSelector, validateMenuPin } from "@/components/DeliveryAddressSelector";
+import { savedAddress } from "@shared/addressLocation";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { compareEntry } from "@/lib/storefrontEntry";
 import { getImageUrl, handleImageError, hasImage } from "@/lib/imageUrl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -188,7 +191,24 @@ export default function Home({directChef}: {directChef?:string} = {}) {
     longitude: number;
     distance: number;
   } | null>(null);
-  const { user } = useAuth();
+  const { user, userToken } = useAuth();
+  const [entry,setEntry]=useState<string>();
+  const [pinBusy,setPinBusy]=useState(false);
+  const [pinError,setPinError]=useState(false);
+  const profilePin=directChef && user ? savedAddress(user)?.pincode : undefined;
+  useEffect(()=>{
+    if(directChef)void compareEntry(directChef,userToken).then(result=>{if(result)setEntry(result);});
+  },[directChef,userToken]);
+  const {data:brand}=useQuery<Chef|null>({
+    queryKey:["direct-public-kitchen",directChef],
+    enabled:!!directChef && /^[a-zA-Z0-9_-]{1,128}$/.test(directChef),
+    queryFn:async({signal})=>{
+      const r=await fetch(getApiUrl("/api/chefs/"+encodeURIComponent(directChef!)),{signal,credentials:"omit"});
+      if(!r.ok)return null;
+      const kitchen=await r.json();
+      return kitchen?.id===directChef ? kitchen : null;
+    }
+  });
 
   const { registerPush: registerCustomerPush } = usePushNotifications(user?.id || null, "customer");
 
@@ -495,6 +515,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
   const eligibleCategoryIds = new Set(eligibleProducts.map(product => product.categoryId));
   const visibleCategories = categories.filter(category => eligibleCategoryIds.has(category.id));
   const linkedKitchen = directChef ? chefsFilteredByPincode.find(c=>c.id===directChef) : undefined;
+  const profile=linkedKitchen ?? brand;
   const linkedOpen = linkedKitchen && linkedKitchen.isActive !== false &&
     (chefStatuses[linkedKitchen.id] ?? (linkedKitchen as Chef & {isCurrentlyOpen?:boolean}).isCurrentlyOpen ?? true);
   const linkedProducts = linkedKitchen ? eligibleProducts.filter(p=>p.chefId===linkedKitchen.id) : [];
@@ -985,6 +1006,10 @@ export default function Home({directChef}: {directChef?:string} = {}) {
   const { setDeliveryLocation } = useDeliveryLocation();
 
   const handlePincodeSubmitted = (pincode: string, latitude: number, longitude: number) => {
+    if(directChef){
+      setIsCategoryMenuOpen(false);
+      setPinError(false);
+    }
     console.log("[Home] Pincode submitted:", pincode, "Coordinates:", latitude, longitude);
 
     // Store pincode and coordinates in delivery location context
@@ -992,7 +1017,8 @@ export default function Home({directChef}: {directChef?:string} = {}) {
       pincode,
       latitude,
       longitude,
-      source: "pincode"
+      source: "pincode",
+      ...(directChef ? {areaName:"PIN "+pincode,address:null,isInZone:false,distance:null,validatedAt:new Date().toISOString()} : {})
     });
 
     // Store coordinates in localStorage for Hero component access
@@ -1012,6 +1038,20 @@ export default function Home({directChef}: {directChef?:string} = {}) {
     // Close pincode modal
     setIsPincodeModalOpen(false);
   };
+
+  useEffect(()=>{
+    if(!directChef || !profilePin || !/^\d{6}$/.test(profilePin) || deliveryLocation.pincode || isPincodeModalOpen)return;
+    const controller=new AbortController();
+    setPinBusy(true);
+    validateMenuPin(profilePin,controller.signal).then(data=>{
+      if(controller.signal.aborted)return;
+      if(data.success && Number.isFinite(data.latitude) && Number.isFinite(data.longitude))
+        handlePincodeSubmitted(profilePin,data.latitude,data.longitude);
+      else setPinError(true);
+    }).catch(()=>{if(!controller.signal.aborted)setPinError(true);})
+      .finally(()=>{if(!controller.signal.aborted)setPinBusy(false);});
+    return ()=>{controller.abort();setPinBusy(false);};
+  },[directChef,profilePin,deliveryLocation.pincode,isPincodeModalOpen,user?.id]);
 
   // Listen for chef status updates and show notifications
   useEffect(() => {
@@ -1124,20 +1164,26 @@ export default function Home({directChef}: {directChef?:string} = {}) {
 
         {directChef ? <section className="max-w-xl mx-auto p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <strong className="text-primary">RotiHai</strong>
+            <span className="text-xs text-muted-foreground">Powered by <strong className="text-primary">RotiHai</strong></span>
             <Button variant="outline" onClick={()=>setIsPincodeModalOpen(true)}>
               {deliveryLocation.pincode ? "Deliver to "+deliveryLocation.pincode+" · Change" : "Enter delivery PIN"}
             </Button>
           </div>
-          {isDetectingLocation ? <p>Checking delivery…</p> :
+          {profile && <div className="flex items-center gap-3">
+            <Avatar className="h-16 w-16">
+              {hasImage(profile.image) && <AvatarImage className="object-cover" alt="" src={getImageUrl(profile.image)}/>}
+              <AvatarFallback>{profile.name.trim().slice(0,2).toUpperCase()}</AvatarFallback>
+            </Avatar>
+            <h1 className="min-w-0 font-bold text-xl break-words">{profile.name}</h1>
+          </div>}
+          {entry==="different" && <p role="status">This browser is signed in to a different account. Check the account before ordering. No account was switched.</p>}
+          {entry==="unavailable" && <p role="status">This WhatsApp link has expired or is unavailable. You can still use the public menu.</p>}
+          {pinError && !deliveryLocation.pincode && <p role="alert">Please check your delivery PIN or enter another one.</p>}
+          {pinBusy || isDetectingLocation ? <p>Checking delivery…</p> :
             !shouldLoadMenu ? <p>Enter your delivery PIN to check availability and see this kitchen’s menu.</p> :
             chefsLoading || categoriesLoading || productsLoading ? <p>Loading menu…</p> :
             !linkedKitchen ? <p>This kitchen is unavailable here. Check your delivery PIN or reopen the link from WhatsApp.</p> :
             <>
-              <div className="flex items-center gap-3">
-                {hasImage(linkedKitchen.image) && <img className="size-16 rounded-full object-cover" alt="" src={getImageUrl(linkedKitchen.image)}/>}
-                <h1 className="font-bold text-xl">{linkedKitchen.name}</h1>
-              </div>
               {!linkedOpen ? <p>This kitchen is closed. Please try again later.</p> :
                 !linkedCategories.length ? <p>No items available right now.</p> :
                 linkedCategories.map(category => <Button key={category.id} variant="outline"
@@ -1994,6 +2040,8 @@ export default function Home({directChef}: {directChef?:string} = {}) {
       />
 
       <CheckoutDialog
+        key={directChef ? JSON.stringify([directChef,user?.id,deliveryLocation.pincode]) : "marketplace"}
+        storefront={!!directChef}
         isOpen={isCheckoutOpen}
         onClose={handleCheckoutClose}
         cart={selectedCart} // Use selectedCart for the checkout dialog

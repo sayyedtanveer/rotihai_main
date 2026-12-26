@@ -2,6 +2,8 @@ import type {PoolClient} from "pg";
 import type {Runtime,Inbox} from "./store";
 import {advance,wantsBot,configSchema,type Session,type Input,type Reply} from "./journey";
 import {seal,unseal} from "./seal";
+import {issueEntry} from "./webEntry";
+import {storefrontPath} from "../../shared/storefront";
 import {digest,openWindow} from "./protocol";
 
 export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:number){
@@ -49,6 +51,8 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const ctx=await catalog(link.chef_id,cfg,digest(rt.key,scope+":"+v.version),v.id);
   ctx.guided=!!rt.shared && rt.env==="qa";
   ctx.qaWeb=ctx.guided && cfg.orderingMode!=="chat";
+  if(ctx.qaWeb)ctx.webPath=s=>storefrontPath(ctx.chef,ctx.storeName||cfg.name)+
+    "#wa="+issueEntry(rt.key,ctx.chef,c,v.id,s,Date.now());
   if(rt.shared && process.env.DIRECT_META_CATALOG_QA==="true"){
     await db.query("SAVEPOINT optional_menu");
     try{await (await import("./catalogWorker")).nativeContext(db,rt,c,ctx);}

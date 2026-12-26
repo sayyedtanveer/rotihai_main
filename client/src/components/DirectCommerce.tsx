@@ -12,6 +12,7 @@ type Hotel = {
   menuSync?:{message:string;last?:string};
   canInspectCatalog?:boolean;
   canSetOrderingMode?:boolean;
+  storefront?:string;
   verified: boolean;
   expires: string | null;
   demo: boolean;
@@ -546,6 +547,10 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                     </form>
                   </details>
                 )}
+                {h.storefront && window.location.origin==="https://rotihai-qa-frontend.onrender.com" &&
+                  <Button variant="outline" onClick={()=>run(()=>navigator.clipboard.writeText(window.location.origin+h.storefront),"Public menu link copied.")}>
+                    Copy public web menu link
+                  </Button>}
                 {h.url ? (
                   <div className="flex flex-wrap gap-2">
                     <a href={h.url} target="_blank" rel="noreferrer" className="underline">

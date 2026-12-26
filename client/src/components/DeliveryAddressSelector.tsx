@@ -7,6 +7,15 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 
+export async function validateMenuPin(pin:string,signal?:AbortSignal) {
+  const response = await fetch(getApiUrl("/api/validate-pincode"), {
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({pincode:pin.trim()}),signal
+  });
+  const data=await response.json();
+  return {...data,success:response.ok && data.success && String(data.pincode)===pin.trim()};
+}
+
 interface DeliveryAddressSelectorProps {
   isOpen: boolean;
   onPincodeSubmitted: (pincode: string, latitude: number, longitude: number) => void;
@@ -39,15 +48,8 @@ export function DeliveryAddressSelector({
 
     try {
       // Call the API to validate pincode
-      const response = await fetch(getApiUrl("/api/validate-pincode"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pincode: pincode.trim() }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
+      const data = await validateMenuPin(pincode);
+      if (!data.success) {
         setIsValidating(false);
         setError(data.message || "Pincode validation failed. Please try again.");
         console.warn("[DeliveryAddressSelector] Validation failed:", data.message);

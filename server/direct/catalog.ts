@@ -37,7 +37,7 @@ export async function catalog(chef:string,config:Config,binding:string,conversat
         price,offer:discounted?promo:undefined,limit:discounted?offer?.maxOrderQuantity:undefined});
     }
   }
-  return {config,chef,catalog:items,open,now:Date.now(),binding,async quote(lines,fields,point){
+  return {config,chef,storeName:kitchen?.name,catalog:items,open,now:Date.now(),binding,async quote(lines,fields,point){
     // No notes, street or contact data in the billing snapshot. Only the coverage inputs.
     const q=await issueQuote({chefId:chef,items:lines.map(({id,variantId,quantity})=>({id,variantId,quantity})),
       addressPincode:fields[5],customerLatitude:point[0],customerLongitude:point[1]},"guest",conversation);
