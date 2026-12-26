@@ -26,7 +26,8 @@ import { DeliveryAddressSelector, validateMenuPin } from "@/components/DeliveryA
 import { savedAddress } from "@shared/addressLocation";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { compareEntry, type MenuHint } from "@/lib/storefrontEntry";
-import { MenuLogin } from "@/components/MenuLogin";
+import { MenuLogin,useMenuLogin } from "@/components/MenuLogin";
+import {completeForPin,previousMenuAddress} from "@/lib/menuAddress";
 import { getImageUrl, handleImageError, hasImage } from "@/lib/imageUrl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -196,6 +197,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
   const [entry,setEntry]=useState<string>();
   const [menuHint,setMenuHint]=useState<MenuHint & {chef:string}>();
   const [guestCheckout,setGuestCheckout]=useState(false);
+  const login=useMenuLogin(menuHint?.destination??"");
   const checkoutHint=directChef && menuHint?.chef===directChef && !userToken && !guestCheckout ? menuHint : undefined;
   const waitingForProfile=!!directChef && !!userToken && profileLoading;
   const [pinBusy,setPinBusy]=useState(false);
@@ -250,6 +252,19 @@ export default function Home({directChef}: {directChef?:string} = {}) {
 
   // Get delivery location from Context (syncs with CheckoutDialog)
   const { location: deliveryLocation } = useDeliveryLocation();
+  const pin=deliveryLocation.pincode||"";
+  const historyEnabled=!!(directChef && isCheckoutOpen && user?.id && userToken && pin &&
+    !completeForPin(savedAddress(user),pin));
+  const historyAddress=useQuery({
+    queryKey:["menu-last-delivery",user?.id,userToken,pin],
+    enabled:historyEnabled,retry:false,gcTime:0,
+    queryFn:async({signal})=>{
+      const response=await fetch(getApiUrl("/api/orders"),{headers:{Authorization:"Bearer "+userToken},
+        signal:AbortSignal.any([signal,AbortSignal.timeout(6500)]),cache:"no-store"});
+      return response.ok?previousMenuAddress(await response.json(),user!.id,pin):null;
+    }
+  });
+  const loadingContact=waitingForProfile || (historyEnabled && historyAddress.isLoading);
 
   // Use WebSocket for real-time chef status and product availability updates
   const { chefStatuses, productAvailability, wsConnected } = useCustomerNotifications();
@@ -1187,7 +1202,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
           {!isCheckoutOpen && !userToken && menuHint?.chef===directChef && menuHint && <div className="rounded-xl border p-3 space-y-2">
             <strong>Use WhatsApp number ending in {menuHint.suffix}</strong>
             <p className="text-sm">Verify once to fill your mobile number and load your saved delivery address.</p>
-            <MenuLogin key={menuHint.destination} destination={menuHint.destination} other={()=>setIsLoginOpen(true)}/>
+            <MenuLogin login={login} other={()=>setIsLoginOpen(true)}/>
           </div>}
           {profilePin && deliveryLocation.pincode && profilePin!==deliveryLocation.pincode &&
             <Button variant="outline" disabled={pinBusy} onClick={async()=>{
@@ -2059,26 +2074,27 @@ export default function Home({directChef}: {directChef?:string} = {}) {
         }}
       />
 
-      {isCheckoutOpen && (checkoutHint || waitingForProfile) && !isLoginOpen &&
+      {isCheckoutOpen && (checkoutHint || loadingContact) && !isLoginOpen &&
         <Dialog open onOpenChange={open=>{if(!open)handleCheckoutClose();}}>
           <DialogContent className="max-w-sm max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Delivery details</DialogTitle>
               <DialogDescription>{checkoutHint
-                ? "Confirm your WhatsApp number to fill your name, mobile and saved address."
+                ? login.mode==="waiting" ? "Checking your WhatsApp confirmation. If you already approved, stay here." : "Confirm your WhatsApp number to fill your name, mobile and saved address."
                 : "Loading your saved details…"}</DialogDescription>
             </DialogHeader>
             {checkoutHint && <>
               <strong>WhatsApp · +91 ••••••{checkoutHint.suffix}</strong>
-              <MenuLogin key={checkoutHint.destination} destination={checkoutHint.destination} other={()=>setIsLoginOpen(true)}/>
-              <Button variant="ghost" onClick={()=>setGuestCheckout(true)}>Enter details manually</Button>
+              <MenuLogin login={login} other={()=>setIsLoginOpen(true)}/>
+              <Button variant="ghost" onClick={()=>{login.stop();login.setMode("otp");setGuestCheckout(true)}}>Enter details manually</Button>
             </>}
           </DialogContent>
         </Dialog>}
       <CheckoutDialog
         key={directChef ? JSON.stringify([directChef,user?.id,deliveryLocation.pincode]) : "marketplace"}
         storefront={!!directChef}
-        isOpen={isCheckoutOpen && !checkoutHint && !waitingForProfile}
+        isOpen={isCheckoutOpen && !checkoutHint && !loadingContact}
+        previousAddress={historyEnabled?historyAddress.data:null}
         onClose={handleCheckoutClose}
         cart={selectedCart} // Use selectedCart for the checkout dialog
         initialData={resumePaymentData} // 🆕 Auto-fill from pending checkout

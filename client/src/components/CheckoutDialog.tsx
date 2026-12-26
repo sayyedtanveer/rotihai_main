@@ -119,6 +119,7 @@ function useIsMobile() {
 
 export default function CheckoutDialog({
   storefront = false,
+  previousAddress,
   isOpen,
   onClose,
   cart,
@@ -1168,6 +1169,16 @@ export default function CheckoutDialog({
 
       // ✅ FIX: Parse structured address properly from user profile
       let parsedAddress:any = savedAddress(user);
+      if(storefront && previousAddress && previousAddress.pincode===deliveryLocation.pincode){
+        setAddressBuilding(previousAddress.building);
+        setAddressStreet(previousAddress.street);
+        setAddressArea(previousAddress.area);
+        setAddressCity(previousAddress.city||"Mumbai");
+        setAddressPincode(previousAddress.pincode);
+        setShowAddressForm(true);
+        profileInitializedRef.current=true;
+        return;
+      }
       if(storefront && deliveryLocation.pincode && parsedAddress?.pincode!==deliveryLocation.pincode){
         setAddressPincode(deliveryLocation.pincode);
         profileInitializedRef.current=true;
@@ -2457,6 +2468,10 @@ export default function CheckoutDialog({
                 >
                   <div className="space-y-2.5 sm:space-y-3">
                     {/* STEP 1: Show "Enter Delivery Address" button before form is shown */}
+                    {storefront && isAuthenticated && <p className="text-sm text-muted-foreground">
+                      Mobile verified · {phone.slice(-4)}
+                      {previousAddress && !addressConfirmed && " · Address from a previous order. Check the delivery pin."}
+                    </p>}
                     {!showAddressForm && !addressConfirmed && (
                       <Button
                         type="button"

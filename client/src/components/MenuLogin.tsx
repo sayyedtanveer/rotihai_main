@@ -3,11 +3,14 @@ import {Button} from "@/components/ui/button";
 import {getApiUrl} from "@/lib/apiBase";
 import {CustomerPhoneVerification,saveCustomerSession} from "./CustomerPhoneVerification";
 
-export function MenuLogin({destination,other}:{destination:string;other:()=>void}){
+export function useMenuLogin(destination:string){
   const [mode,setMode]=useState<"ready"|"sending"|"waiting"|"fallback"|"otp">("ready");
   const [match,setMatch]=useState(0);
   const run=useRef(0);
-  useEffect(()=>()=>{run.current++},[destination]);
+  useEffect(()=>{
+    setMode("ready");
+    return ()=>{run.current++};
+  },[destination]);
   async function step(action:string){
     const response=await fetch(getApiUrl("/api/direct/menu-login"),{
       method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({destination,action}),
@@ -45,12 +48,18 @@ export function MenuLogin({destination,other}:{destination:string;other:()=>void
     }catch{/* Verification code remains available. */}
     if(current===run.current)setMode("fallback");
   }
+  return {mode,setMode,match,start,stop,destination};
+}
+
+export function MenuLogin({login,other}:{login:ReturnType<typeof useMenuLogin>;other:()=>void}){
+  const {mode,setMode,match,start,stop,destination}=login;
   return <>
     {mode==="ready" && <Button onClick={start}>Confirm on WhatsApp</Button>}
     {mode==="sending" && <p role="status">Requesting confirmation…</p>}
     {mode==="waiting" && <p role="status">Match <strong>{match}</strong> in WhatsApp. Tap “Yes, it’s me” only if it matches. Return to this tab within 2 minutes.</p>}
     {mode==="fallback" && <p role="status">Sign-in wasn’t completed. Use a verification code or reopen the menu.</p>}
     {mode==="otp"?<CustomerPhoneVerification phone="" menuDestination={destination} onVerified={saveCustomerSession}/>:
+      mode!=="sending" &&
       <Button variant="outline" onClick={()=>{stop();setMode("otp")}}>Use verification code</Button>}
     <Button variant="ghost" onClick={()=>{stop();setMode("otp");other()}}>Use another number</Button>
   </>;
