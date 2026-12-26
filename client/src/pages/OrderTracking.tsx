@@ -1,4 +1,5 @@
 import { OrderTaxDocuments } from "@/components/OrderTaxDocuments";
+import { awaitingReview, forgetSubmission } from "@/lib/manualPaymentReview";
 import {orderMilestones,orderStatusLabel,savedOrderBill,savedMoney,savedItemLine,savedItemSummary,savedPayment,savedOrderDate,orderStatusText,activeHistoryOrder,trackedPaymentStatus} from '@/lib/orderPresentation';
 import {SavedOrderBill} from '@/components/SavedOrderBill';
 import { useEffect, useState } from "react";
@@ -87,7 +88,14 @@ export default function OrderTracking() {
     },
   });
   const paymentUnderReview = settlement?.outcome === "review_required" || settlement?.outcome === "suspicious";
-  const canResumePayment = !settlementUnavailable && settlement?.outcome === "pending";
+  const submitted = awaitingReview(orderId,rawOrder?.paymentStatus,rawOrder?.status,settlement?.outcome);
+  const canResumePayment = !submitted && !settlementUnavailable && settlement?.outcome === "pending";
+  useEffect(() => {
+    if (orderId && (settlement?.outcome === "confirmed" || settlement?.outcome === "failed" ||
+        rawOrder?.paymentStatus === "confirmed" || ["cancelled","rejected","expired","refunded"].includes(rawOrder?.status ?? ""))) {
+      forgetSubmission(orderId);
+    }
+  }, [orderId, settlement?.outcome, rawOrder?.paymentStatus, rawOrder?.status]);
 
   useEffect(() => {
     if (!orderId || !rawOrder || settlement?.outcome !== "pending" ||
@@ -114,6 +122,8 @@ export default function OrderTracking() {
 
   // Cast to any to access all properties (including extended ones from backend)
   const order = rawOrder && { ...rawOrder, paymentStatus: trackedPaymentStatus(rawOrder.paymentStatus, settlement?.outcome) } as any;
+  const paymentLabel = paymentUnderReview ? "Under review" : submitted ? "Verification in progress" :
+    order?.paymentStatus === "confirmed" && !savedPayment(order).refundPaise && order.status !== "refunded" ? "Verified" : undefined;
 
   useEffect(() => {
     setWsConnected(false);
@@ -203,12 +213,12 @@ export default function OrderTracking() {
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const getOrderProgress = (order:Order)=>{
+  const getOrderProgress = (order:Order & {reviewHeld?:boolean}, label?:string)=>{
  const facts=orderMilestones(order);
  const chefAccepted=["accepted_by_chef","preparing","prepared","accepted_by_delivery","out_for_delivery","delivered","completed"].includes(order.status);
  return [
   {key:"placed",label:"Order Placed",icon:<ShoppingBag className="h-5 w-5"/>,completed:true,description:format(new Date(order.createdAt),"MMM d, h:mm a")},
-  {key:"payment",label:"Payment Confirmed",icon:<CreditCard className="h-5 w-5"/>,completed:order.paymentStatus==="confirmed",description:savedPayment(order).statusLabel},
+  {key:"payment",label:"Payment",icon:<CreditCard className="h-5 w-5"/>,completed:!order.reviewHeld && order.paymentStatus==="confirmed",description:label ?? savedPayment(order).statusLabel},
   {key:"preparing",label:"Preparing",icon:<ChefHat className="h-5 w-5"/>,completed:chefAccepted,
    description:facts.prepared?"Food is ready":facts.moving?"Delivery in progress":chefAccepted?"Awaiting kitchen ready confirmation":"Waiting for chef to accept"},
   {key:"delivery",label:facts.moving?"Out for Delivery":facts.driverAccepted?"Delivery Person Accepted":"Delivery",
@@ -295,7 +305,7 @@ export default function OrderTracking() {
               <div className="flex flex-col gap-2">
                 <Badge className={getStatusColor(order.status)} data-testid="badge-status">
                   <Clock className="h-3 w-3 mr-1" />
-                  {orderStatusLabel(order)}
+              Order: {orderStatusLabel(order)}
                 </Badge>
                 {order.requiresChefConfirmation && (
                   <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200">
@@ -304,7 +314,7 @@ export default function OrderTracking() {
                 )}
                 <Badge className={getPaymentStatusColor(order.paymentStatus)} data-testid="badge-payment">
                   <CreditCard className="h-3 w-3 mr-1" />
-                  Payment: {paymentUnderReview ? "Under review" : savedPayment(order).statusLabel}
+              Payment: {paymentLabel ?? savedPayment(order).statusLabel}
                 </Badge>
               </div>
             </div>
@@ -320,6 +330,12 @@ export default function OrderTracking() {
           </div>
         )}
 
+        {submitted && !settlementUnavailable && (
+          <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+            <p className="font-semibold">Payment verification in progress</p>
+            <p>Please don’t pay again. This page will update automatically once your payment is verified.</p>
+          </div>
+        )}
         {paymentUnderReview && (
           <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
             {settlement?.message}
@@ -377,7 +393,7 @@ export default function OrderTracking() {
           </CardHeader>
           <CardContent>
             <div className="relative">
-              {getOrderProgress(order).map((step, idx) => (
+              {getOrderProgress({...order,reviewHeld:paymentUnderReview},paymentLabel).map((step, idx) => (
                 <div key={step.key} className="flex gap-4 pb-6 last:pb-0">
                   <div className="relative flex flex-col items-center">
                     <div
@@ -435,7 +451,7 @@ export default function OrderTracking() {
             </CardContent>
           </Card>
 
-          <Card className="min-w-0"><CardHeader><CardTitle className="text-lg">Bill summary</CardTitle></CardHeader><CardContent><SavedOrderBill order={order}/></CardContent></Card>
+          <Card className="min-w-0"><CardHeader><CardTitle className="text-lg">Bill summary</CardTitle></CardHeader><CardContent><SavedOrderBill order={order} paymentLabel={paymentLabel}/></CardContent></Card>
           <OrderTaxDocuments key={order.id+":"+(user?.id??"guest")} orderId={order.id} customerId={user?.id} userToken={userToken}
             historicalRefundPaise={savedPayment(order).refundPaise} />
 
@@ -528,7 +544,6 @@ export default function OrderTracking() {
           onClose={() => {
             setIsPaymentOpen(false);
             setResumeOrderId(null);
-            setLocation("/");
           }}
           paymentData={{
             orderId: resumeOrderId,
