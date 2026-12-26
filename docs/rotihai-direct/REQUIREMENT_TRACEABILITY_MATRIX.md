@@ -248,3 +248,5 @@ RH-167 P2/P5/P6 T04–06 T11 T18 · Direct native menu, address Flow, isolated c
 RH-167 QA catalog eligibility and guided quantities — DirectCommerce, catalogWorker, journey and direct-native.test.ts. Fixture checks passed. Hosted evidence pending per NATIVE_COMMERCE_QA.md.
 
 RH-167 guided cart | journey.ts, words.ts | direct-guided-cart.test.ts covers bulk variants, removal, stale selections, isolation, same-session address reuse, fresh prices and final consent | hosted mobile evidence pending
+
+RH-167 | QA web entry | Direct session, journey and commerce profile to /order/:chef and existing Home, CategoryMenuDrawer, CartSidebar, CheckoutDialog | direct-web-menu.test.ts and mobile preview | Hosted order, receipt and provider evidence pending

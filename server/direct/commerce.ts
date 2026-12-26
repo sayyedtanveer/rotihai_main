@@ -181,6 +181,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                 hotels.push({
                   menuSync:showSync?await syncStatus(db,rt,c.id):undefined,
                   canInspectCatalog:!staff&&canInspectCatalog(rt),
+                  canSetOrderingMode:!staff&&rt.env==="qa"&&!!rt.shared,
                   invoices:(await db.query(`SELECT id,created_at,snapshot->'total' AS total,
                     snapshot->'fees' AS fees,snapshot->'supplyDay' AS day FROM wa_invoice_previews
                     WHERE connection_id=$1 AND snapshot->>'period'=$2 AND snapshot->>'mode'='simulation'
@@ -248,6 +249,9 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                 [proof.number, proof.expires, demo],
               );
             } else if (input.action === "profile") {
+              if(input.config.orderingMode!==undefined && (staff || rt.env!=="qa" || !rt.shared))return 403;
+              if(input.config.orderingMode===undefined && c.journey_config?.orderingMode)
+                input.config.orderingMode=c.journey_config.orderingMode;
               if (c.status !== "active" || c.journey_revision !== input.version) return 409;
               if (
                 staff &&

@@ -14,6 +14,7 @@ import { getUserLocation } from "@/lib/locationUtils";
 import { useCustomerNotifications } from "@/hooks/useCustomerNotifications";
 
 interface CartSidebarProps {
+  directChef?: string;
   isOpen: boolean;
   pincode?: string;
   onClose: () => void;
@@ -23,6 +24,7 @@ interface CartSidebarProps {
 }
 
 export default function CartSidebar({
+  directChef,
   isOpen,
   pincode,
   onClose,
@@ -31,7 +33,8 @@ export default function CartSidebar({
 }: CartSidebarProps) {
   const { getAllCartsWithDelivery, updateQuantity, clearCart, fetchDeliverySettings, fetchPaymentSettings, setUserLocation, fetchChefStatuses, updateChefStatus, updateSpecialInstructions } = useCart();
   const { user } = useAuth();
-  const carts = getAllCartsWithDelivery(pincode);
+  const allCarts = getAllCartsWithDelivery(pincode);
+  const carts = directChef ? allCarts.filter(cart => cart.chefId === directChef) : allCarts;
   const [testMode, setTestMode] = useState(false);
   const address = user && user.locationConfirmed === true && /^\d{6}$/.test(user.addressPincode ?? "") &&
     (!pincode || user.addressPincode === pincode) &&

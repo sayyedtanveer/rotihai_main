@@ -67,6 +67,7 @@ export function operations(app:Express,rt:Runtime,admins:RequestHandler[],partne
     const rid=z.string().uuid().safeParse(req.get("Idempotency-Key"));
     if(!data.success||!rid.success)return res.sendStatus(400);
     const {id,config,version}=data.data;
+    if(config.orderingMode!==undefined && (rt.env!=="qa" || !rt.shared))return res.sendStatus(403);
     if(rt.verification&&!rt.verification.fixtures.some(f=>f.connection===id))return res.sendStatus(403);
     try {
       const code=await transaction(rt.pool,async db=>{
