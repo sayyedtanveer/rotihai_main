@@ -192,9 +192,12 @@ export default function Home({directChef}: {directChef?:string} = {}) {
     longitude: number;
     distance: number;
   } | null>(null);
-  const { user, userToken } = useAuth();
+  const { user, userToken, isLoading: profileLoading } = useAuth();
   const [entry,setEntry]=useState<string>();
   const [menuHint,setMenuHint]=useState<MenuHint & {chef:string}>();
+  const [guestCheckout,setGuestCheckout]=useState(false);
+  const checkoutHint=directChef && menuHint?.chef===directChef && !userToken && !guestCheckout ? menuHint : undefined;
+  const waitingForProfile=!!directChef && !!userToken && profileLoading;
   const [pinBusy,setPinBusy]=useState(false);
   const [pinError,setPinError]=useState(false);
   const profilePin=directChef && user ? savedAddress(user)?.pincode : undefined;
@@ -778,6 +781,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
 
   // ✅ Called when checkout dialog closes
   const handleCheckoutClose = () => {
+    setGuestCheckout(false);
     setIsCheckoutOpen(false);
     setIsReturningToCheckout(false);
     setResumePaymentData(null); // Clear pending checkout data so next checkout is clean
@@ -1180,7 +1184,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
           </div>}
           {entry==="different" && <p role="status">This browser is signed in to a different account. Check the account before ordering. No account was switched.</p>}
           {entry==="unavailable" && <p role="status">This WhatsApp link has expired or is unavailable. You can still use the public menu.</p>}
-          {!userToken && menuHint?.chef===directChef && menuHint && <div className="rounded-xl border p-3 space-y-2">
+          {!isCheckoutOpen && !userToken && menuHint?.chef===directChef && menuHint && <div className="rounded-xl border p-3 space-y-2">
             <strong>Use WhatsApp number ending in {menuHint.suffix}</strong>
             <p className="text-sm">Verify once to fill your mobile number and load your saved delivery address.</p>
             <MenuLogin key={menuHint.destination} destination={menuHint.destination} other={()=>setIsLoginOpen(true)}/>
@@ -2055,10 +2059,26 @@ export default function Home({directChef}: {directChef?:string} = {}) {
         }}
       />
 
+      {isCheckoutOpen && (checkoutHint || waitingForProfile) && !isLoginOpen &&
+        <Dialog open onOpenChange={open=>{if(!open)handleCheckoutClose();}}>
+          <DialogContent className="max-w-sm max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Delivery details</DialogTitle>
+              <DialogDescription>{checkoutHint
+                ? "Confirm your WhatsApp number to fill your name, mobile and saved address."
+                : "Loading your saved details…"}</DialogDescription>
+            </DialogHeader>
+            {checkoutHint && <>
+              <strong>WhatsApp · +91 ••••••{checkoutHint.suffix}</strong>
+              <MenuLogin key={checkoutHint.destination} destination={checkoutHint.destination} other={()=>setIsLoginOpen(true)}/>
+              <Button variant="ghost" onClick={()=>setGuestCheckout(true)}>Enter details manually</Button>
+            </>}
+          </DialogContent>
+        </Dialog>}
       <CheckoutDialog
         key={directChef ? JSON.stringify([directChef,user?.id,deliveryLocation.pincode]) : "marketplace"}
         storefront={!!directChef}
-        isOpen={isCheckoutOpen}
+        isOpen={isCheckoutOpen && !checkoutHint && !waitingForProfile}
         onClose={handleCheckoutClose}
         cart={selectedCart} // Use selectedCart for the checkout dialog
         initialData={resumePaymentData} // 🆕 Auto-fill from pending checkout
@@ -2106,6 +2126,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
         isOpen={isLoginOpen}
         onClose={() => setIsLoginOpen(false)}
         onLoginSuccess={() => {
+          if(directChef && isCheckoutOpen)return;
           window.location.reload();
         }}
       />
