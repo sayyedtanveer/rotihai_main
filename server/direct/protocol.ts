@@ -23,9 +23,14 @@ export const signature=(raw:Buffer,header:unknown,key:string)=>
 export const synthetic=z.string().regex(/^test-[a-z0-9-]{1,48}$/);
 const id=z.string().regex(/^[a-zA-Z0-9_.+=/-]{1,256}$/);
 const base=z.object({id,timestamp:z.string().regex(/^\d{10}$/)});
+const cart=z.object({catalog_id:id,product_items:z.array(z.object({
+  product_retailer_id:id,quantity:z.number().int().positive().max(999999),
+  item_price:z.number().finite().nonnegative(),currency:z.literal("INR")
+})).min(1).max(30)});
 const changeSchema=(sender:z.ZodString)=>z.object({metadata:z.object({phone_number_id:id}),
   messages:z.array(base.extend({from:sender,type:id,text:z.object({body:z.string().max(1024)}).optional(),
-    interactive:z.object({type:z.enum(["list_reply","button_reply"]),button_reply:z.object({id}).optional(),list_reply:z.object({id}).optional()}).optional(),
+    order:z.unknown().optional(),
+    interactive:z.object({type:z.enum(["list_reply","button_reply","nfm_reply"]),nfm_reply:z.object({response_json:z.string().max(4096)}).optional(),button_reply:z.object({id}).optional(),list_reply:z.object({id}).optional()}).optional(),
     location:z.object({latitude:z.number().finite(),longitude:z.number().finite()}).optional(),image:z.object({id}).optional()})).max(100).default([]),
   statuses:z.array(base.extend({recipient_id:sender,status:id})).max(100).default([])});
 const envelope=z.object({object:z.literal("whatsapp_business_account"),entry:z.array(z.object({
@@ -51,7 +56,14 @@ function parseEvents(raw:Buffer,now:number,change:typeof cloudChange){
       let input:Input|undefined;
       if("from" in row){
         if(row.type==="text")input={text:row.text?.body??""};
-        if(row.type==="interactive" && row.interactive)input={token:row.interactive[row.interactive.type]?.id};
+        if(row.type==="order"){
+          const parsed=cart.safeParse(row.order);
+          if(parsed.success)input={order:parsed.data};
+        }
+        if(row.type==="interactive" && row.interactive){
+          const reply=row.interactive;
+          input=reply.type==="nfm_reply"?{form:reply.nfm_reply?.response_json}:{token:reply[reply.type]?.id};
+        }
         if(row.type==="location" && row.location)input={point:[row.location.latitude,row.location.longitude]};
         if(row.type==="image" && row.image)input={media:row.image.id};
       }

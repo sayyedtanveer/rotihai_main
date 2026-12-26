@@ -1,0 +1,97 @@
+import {createHash} from "node:crypto";
+import type {Item} from "./journey";
+
+export type Binding={connection_id:string;chef_id:string;business:string;catalog:string;waba:string;phone:string;eligible_categories:string[]};
+const hash=(data:unknown)=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
+export const sku=(catalog:string,i:Item)=>"rh_"+hash([catalog,i.chef]).slice(0,20)+"_"+hash([i.id,i.variantId]).slice(0,32);
+export function productsFor(b:Binding,items:Item[],brand:string,link:string){
+  const rows=[];
+  for(const i of items){
+    if(i.chef!==b.chef_id)throw Error("scope");
+    if(!i.categoryId || !b.eligible_categories.includes(i.categoryId) || !i.image || !i.name.trim() ||
+       !i.description.trim() || i.stock<1 || (i.variantId && !i.size?.trim()))continue;
+    let photo:URL;
+    try{photo=new URL(i.image);}catch{continue;}
+    if(photo.protocol!=="https:" || photo.username || photo.password || photo.search || photo.hash)continue;
+    const price=i.offer??i.price;
+    if(!Number.isSafeInteger(price)||price<=0)continue;
+    const name=[i.name.trim(),i.size?.trim()].filter(Boolean).join(" — ");
+    if(name.length>150)continue;
+    const data={name,price,currency:"INR",description:[i.veg==null?null:i.veg?"Vegetarian":"Non-vegetarian",i.description.trim()].filter(Boolean).join(" · ").slice(0,5000),
+      image_url:i.image,brand,url:link,condition:"new",availability:"in stock"};
+    rows.push({retailer_id:sku(b.catalog,i),...data,custom_label_0:hash(data)});
+  }
+  return rows;
+}
+export const fingerprint=(rows:ReturnType<typeof productsFor>)=>hash(rows.map(r=>[r.retailer_id,r.custom_label_0]).sort());
+export function graph(token:string,transport:typeof fetch=fetch){
+  return async(path:string,data?:object)=>{
+    if(!token)throw Error("permission");
+    const r=await transport("https://graph.facebook.com/v25.0/"+path,{
+      method:data?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      body:data?JSON.stringify(data):undefined,redirect:"error",signal:AbortSignal.timeout(6000)});
+    if(!r.ok)throw Error([401,403].includes(r.status)?"permission":"retry");
+    const out=await r.json();
+    if(!out || out.error || out.success===false)throw Error("retry");
+    return out;
+  };
+}
+type Graph=ReturnType<typeof graph>;
+export async function discoverCatalog(waba:string,call:Graph){
+  if(!/^[1-9]\d{4,23}$/.test(waba))throw Error("scope");
+  const linked=await list(call,waba+"/product_catalogs?fields=id");
+  if(!linked.length)return;
+  if(linked.length!==1||!/^[1-9]\d{4,23}$/.test(linked[0].id))throw Error("scope");
+  return String(linked[0].id);
+}
+async function list(call:Graph,path:string){
+  const rows=[];
+  for(let page=0;page<50;page++){
+    const reply=await call(path);
+    if(!Array.isArray(reply.data))throw Error("retry");
+    rows.push(...reply.data);
+    if(!reply.paging?.next)return rows;
+    const cursor=reply.paging?.cursors?.after;
+    if(!cursor)throw Error("retry");
+    path=path.split("&after=")[0]+"&after="+encodeURIComponent(cursor);
+  }
+  throw Error("scope");
+}
+export async function checkOwnership(b:Binding,call:Graph){
+  if(await discoverCatalog(b.waba,call)!==b.catalog)throw Error("link");
+  const owned=await list(call,b.business+"/owned_product_catalogs?fields=id&limit=100");
+  const phones=await list(call,b.waba+"/phone_numbers?fields=id");
+  if(!owned.some(r=>r.id===b.catalog)||phones.length!==1||phones[0].id!==b.phone)throw Error("scope");
+  const settings=await call(b.phone+"/whatsapp_commerce_settings");
+  if(settings.data?.length!==1||settings.data[0].is_catalog_visible!==false||settings.data[0].is_cart_enabled!==true)
+    throw Error("visibility");
+}
+export async function reconcile(b:Binding,desired:ReturnType<typeof productsFor>,call:Graph){
+  await checkOwnership(b,call);
+  const remote=await list(call,b.catalog+"/products?fields=id,retailer_id,availability,custom_label_0,review_status&limit=100");
+  const prefix="rh_"+hash([b.catalog,b.chef_id]).slice(0,20)+"_";
+  const bySku=new Map(remote.map(r=>[r.retailer_id,r]));
+  if(bySku.size!==remote.length||remote.some(r=>!/^\d+$/.test(r.id)||!String(r.retailer_id).startsWith(prefix))||
+    desired.some(r=>!r.retailer_id.startsWith(prefix)))throw Error("scope");
+  let writes=0,pending=false;
+  const active=new Set(desired.map(row=>row.retailer_id));
+  for(const r of remote){
+    if(!active.has(r.retailer_id)&&r.availability!=="out of stock"){
+      await call(r.id,{availability:"out of stock"});
+      if(++writes>=10)return "pending";
+    }
+  }
+  for(const row of desired){
+    const {retailer_id,...fields}=row;
+    const old=bySku.get(retailer_id);
+    if(!old)await call(b.catalog+"/products",row);
+    else if(old.custom_label_0!==row.custom_label_0 || old.availability!==row.availability)await call(old.id,fields);
+    else{
+      if(String(old.review_status).toLowerCase()==="rejected")throw Error("rejected");
+      if(String(old.review_status).toLowerCase()!=="approved")pending=true;
+      continue;
+    }
+    if(++writes>=10)return "pending";
+  }
+  return writes?"pending":pending?"review":"synced";
+}

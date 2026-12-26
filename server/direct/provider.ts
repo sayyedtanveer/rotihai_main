@@ -15,6 +15,16 @@ export class MockProvider implements Provider {
 }
 
 export function messagePayload(reply:Reply){
+  if(reply.native){
+    const {catalog,ids}=reply.native;
+    if(!ids.length||ids.length>30||new Set(ids).size!==ids.length)throw Error("Invalid menu");
+    return {type:"interactive",interactive:{type:"product_list",header:{type:"text",text:reply.label},
+      body:{text:reply.body},action:{catalog_id:catalog,sections:[{title:reply.label.slice(0,24),
+        product_items:ids.map(product_retailer_id=>({product_retailer_id}))}]}}};
+  }
+  if(reply.flow)return {type:"interactive",interactive:{type:"flow",body:{text:reply.body},
+    action:{name:"flow",parameters:{flow_message_version:"3",flow_token:reply.flow.token,
+      flow_id:reply.flow.id,flow_cta:reply.label,flow_action:"navigate",flow_action_payload:{screen:"ADDRESS"}}}}};
   const {body,choices,label,image}=reply;
   if(!choices.length)return {type:"text",text:{body}};
   if(choices.length>10 || body.length>1024 || choices.some(c=>c.id.length>200||c.title.length>20))throw Error("Invalid interaction");

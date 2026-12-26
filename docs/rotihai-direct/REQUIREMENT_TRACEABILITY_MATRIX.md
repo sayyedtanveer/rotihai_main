@@ -241,3 +241,6 @@ Shared QA sender follow-up for T01–03 and T15. The local suite covers five sim
 
 
 RH-167 / P2 T04–06, T11, T18 — server/direct/journey.ts and words.ts → tests/direct-journey.test.ts. Batch quantity entry, variants, limits, availability, price refresh, foreign product rejection, isolated sessions and legacy selection. Checkout remains gated by existing quote and address checks. QA only, live transport pending.
+
+
+RH-167 P2/P5/P6 T04–06 T11 T18 · Direct native menu, address Flow, isolated cart and partner catalog sync → nativeCatalog.ts, catalogWorker.ts, session.ts, protocol.ts, provider.ts, journey.ts, store.ts, commerce.ts, DirectCommerce.tsx and Partner DirectSetup. Evidence in tests/direct-native.test.ts and NATIVE_COMMERCE_QA.md. Automated provisioning and actual Meta consent, catalog, devices, timing, production capacity and live QA pending.

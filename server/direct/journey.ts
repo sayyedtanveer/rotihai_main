@@ -2,6 +2,7 @@ import {z} from "zod";
 import {validCoordinates} from "../../shared/addressLocation";
 import type {Bill} from "../../shared/billing";
 import {digest} from "./protocol";
+import {sku} from "./nativeCatalog";
 import {languages,locales,translator,type Locale,type Word} from "./words";
 
 export const configSchema=z.object({
@@ -10,10 +11,13 @@ export const configSchema=z.object({
   ordering:z.boolean(),support:z.boolean(),minutes:z.number().int().min(5).max(1440)
 }).strict();
 export type Config=z.infer<typeof configSchema>;
-export type Input={text?:string;token?:string;point?:[number,number];media?:string};
+export type Input={text?:string;token?:string;point?:[number,number];media?:string;form?:string;
+ order?:{catalog_id:string;product_items:{product_retailer_id:string;quantity:number;item_price:number;currency:string}[]}};
 export type Choice={id:string;title:string;description?:string};
-export type Reply={notification?:{stage:string;locale:string};body:string;choices:Choice[];label:string;image?:string};
-export type Item={chef:string;category:string;id:string;variantId?:string;name:string;description:string;image?:string;
+type Native={catalog:string;ids:string[];flow?:string};
+export type Reply={notification?:{stage:string;locale:string};body:string;choices:Choice[];label:string;image?:string;
+ native?:Native;flow?:{catalog:string;id:string;token:string}};
+export type Item={chef:string;category:string;categoryId?:string;veg?:boolean;id:string;variantId?:string;name:string;description:string;image?:string;
   stock:number;price:number;offer?:number;limit?:number;size?:string};
 type Line={id:string;variantId?:string;quantity:number;specialInstructions?:string};
 type Address={fields:string[];point?:[number,number]};
@@ -23,9 +27,11 @@ type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECT
   "QUANTITY_SELECTION"|"ITEM_INSTRUCTIONS"|"CART_REVIEW"|"LINE"|"CART_NOTE"|"ADDRESS_SELECTION"|
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
 export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
-  picks?:Record<string,{id:string;variantId?:string;unit?:number}>;codes?:string[];categoriesOnly?:boolean;
+  picks?:Record<string,{id:string;variantId?:string;unit?:number;label?:string}>;codes?:string[];categoriesOnly?:boolean;
+  shownCatalog?:string;formToken?:string;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};
 export type Context={config:Config;chef:string;catalog:Item[];open:boolean;now:number;binding:string;
+  native?:Native;
   quote:(items:Line[],fields:string[],point:[number,number])=>Promise<Review>};
 export const initial=(cfg:Config,now:number):Session=>({state:"LANGUAGE_SELECTION",lang:cfg.languages[0],cart:[],
   rev:0,until:now+cfg.minutes*60000,page:0,buttons:{},last:0});
@@ -45,17 +51,30 @@ export function validCart(lines:Line[],ctx:Context){
   });
 }
 export function parseAddress(text:string){
-  const fields=text.split("|").map(x=>x.trim());
+  const fields=text.split(text.includes("|")?"|":"\n").map(x=>x.trim());
   if(fields.length<6 || fields.length>7 || fields.slice(0,6).some(x=>!x || x.length>90) ||
      (fields[6]?.length??0)>90 || !/^[1-9]\d{5}$/.test(fields[5]))return;
   return {fields};
 }
+function formAddress(raw:string,token?:string){
+  if(!token)return;
+  try{
+    const data=JSON.parse(raw);
+    if(data.flow_token!==token)return;
+    const parts=[data.flat,data.building,data.street,data.area,data.city,data.pin,data.landmark??""];
+    if([...parts,data.floor??""].some(x=>typeof x!=="string"||/[|\r\n]/.test(x))||!data.flat.trim())return;
+    if(data.floor)parts[0]+=", "+data.floor;
+    return parseAddress(parts.join("|"));
+  }catch{return;}
+}
 function billText(q:Review,t:ReturnType<typeof translator>){
   const b=q.bill;
-  return [...q.lines,t("subtotal")+" "+money(q.original),t("discount")+" −"+money(q.savings+b.discountPaise),
+  const totals=[t("subtotal")+" "+money(q.original),t("discount")+" −"+money(q.savings+b.discountPaise),
     t("delivery")+" "+money(b.deliveryFeePaise),t("fee")+" "+money(b.platformFeePaise),
     t("tax")+" "+money(b.gstAdditionalPaise??0),t("total")+" INR "+money(b.payablePaise),
     t("until")+" "+new Date(q.expires).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"})+" IST"].join("\n");
+  // Keep totals and expiry visible even when ten product names are long.
+  return [totals,...q.lines].join("\n");
 }
 export function wantsBot(s:Session,input:Input){
   return s.state==="HUMAN_HANDOVER" && (input.token
@@ -92,11 +111,42 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
   const action=input.token?Object.hasOwn(s.buttons,input.token)?s.buttons[input.token]:undefined:undefined;
   if(previous && at<previous.last)return {session:previous,reply:undefined};
   s.last=at;s.error=undefined;
-  if(!previous || expired || previous.state==="CANCELLED"){ /* Always start with a fresh language picker. */ }
+  if(!previous || expired || previous.state==="CANCELLED"){
+    if(ctx.native && !input.order && !input.form)move("MAIN_MENU");
+  }
+  else if(input.order){
+    const order=input.order;
+    resetQuote();move("CART_REVIEW");
+    if(!active||!ctx.native||order.catalog_id!==ctx.native.catalog||s.shownCatalog!==ctx.native.catalog)fail("stale");
+    else if(order.product_items.length>10)fail("cartLimit");
+    else{
+      const next:Line[]=[];
+      let changed=false,missing=false;
+      const seen=new Set<string>();
+      for(const line of order.product_items){
+        const id=line.product_retailer_id;
+        if(seen.has(id)||line.currency!=="INR"||!Number.isSafeInteger(line.quantity)||line.quantity<1){fail("invalid");break;}
+        seen.add(id);
+        const item=items.find(i=>sku(order.catalog_id,i)===id);
+        if(!item||!ctx.native.ids.includes(id)||line.quantity>item.stock){missing=true;continue;}
+        if(Math.round(line.item_price*100)!==(item.offer??item.price))changed=true;
+        next.push({id:item.id,variantId:item.variantId,quantity:line.quantity});
+      }
+      if(!notice){
+        if(!next.length||!validCart(next,ctx))fail("unavailable");
+        else if(mutate(next)){
+          delete s.note;delete s.selected;
+          if(missing)fail("omitted");
+          else if(changed)fail("changed");
+        }
+      }
+    }
+  }
   else if(input.token && !action)fail("stale");
   else if(["restart","पुनः"].includes(cmd)){s=initial(cfg,now);s.last=at;}
   else if(["cancel","रद्द"].includes(cmd)){s=initial(cfg,now);move("CANCELLED");}
-  else if(["menu","मेनू","hi"].includes(cmd)||action?.op==="menu"){move("MAIN_MENU");resetQuote();}
+  else if(["menu","मेनू","hi","hello","namaste","नमस्ते"].includes(cmd)||action?.op==="menu"){move("MAIN_MENU");resetQuote();}
+  else if(action?.op==="languageMenu"){move("LANGUAGE_SELECTION");resetQuote();}
   else if(["cart","कार्ट"].includes(cmd)||action?.op==="cart"){move("CART_REVIEW");resetQuote();}
   else if((["help","मदद"].includes(cmd)||action?.op==="talk")&&cfg.support){move("HUMAN_HANDOVER");resetQuote();}
   else if(["back","वापस"].includes(cmd)||action?.op==="back"){
@@ -128,7 +178,9 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
     const next=[...s.cart],seen=new Set<string>();
     const parts=text.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).split(/[,\n]/);
     for(const part of parts){
-      const match=/^\s*([1-9]\d*)\s*[xX×*]\s*(0|[1-9]\d{0,5})\s*$/.exec(part);
+      const named=/^(0|[1-9]\d{0,5})\s+(.+)$/.exec(part.trim());
+      const matches:string[]=named?Object.keys(s.picks).filter(k=>s.picks![k].label?.toLowerCase()===named[2].toLowerCase()):[];
+      const match:string[]|null=named&&matches.length===1?["",matches[0],named[1]]:/^\s*([1-9]\d*)\s*[xX×*]\s*(0|[1-9]\d{0,5})\s*$/.exec(part);
       if(!match || seen.has(match[1])){fail("invalid");break;}
       const code=match[1],qty=Number(match[2]),ref=s.picks[code];
       if(!ref){fail("invalid");break;}
@@ -185,12 +237,14 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
     else if(s.selected)mutate(s.cart.map(l=>same(l,s.selected!)?{...l,specialInstructions:value}:l));
   }
   else if(action?.op==="address" && s.cart.length){
-    if(validCart(s.cart,ctx))move("ADDRESS_SELECTION");else fail("unavailable");
+    if(validCart(s.cart,ctx)){
+      resetQuote();move(ctx.native?.flow&&!s.address?.point?"ADDRESS_CAPTURE":"ADDRESS_SELECTION");
+    }else fail("unavailable");
   }
   else if(action?.op==="add"){delete s.address;resetQuote();move("ADDRESS_CAPTURE");}
   else if(action?.op==="reuse" && s.address?.point)move("DELIVERY_VALIDATION");
   else if(s.state==="ADDRESS_CAPTURE"){
-    const address=parseAddress(text);
+    const address=input.form?formAddress(input.form,s.formToken):parseAddress(text);
     if(address){s.address=address;move("LOCATION");}else fail("invalid");
   }
   else if(s.state==="LOCATION" && s.address){
@@ -230,6 +284,7 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
   const choices:Choice[]=[];
   let body="",image:string|undefined;
   s.buttons={};
+  delete s.formToken;
   delete s.picks;
   function numberFor(line:Line|Item,item?:Item){
     const codes=s.codes??=[];
@@ -237,12 +292,13 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
     let index=codes.indexOf(key);
     if(index<0)index=codes.push(key)-1;
     const code=String(index+1);
-    (s.picks??={})[code]={id:line.id,variantId:line.variantId,unit:item?.offer??item?.price};
+    (s.picks??={})[code]={id:line.id,variantId:line.variantId,unit:item?.offer??item?.price,
+      label:item?[item.name.trim(),item.size?.trim()].filter(Boolean).join(" "):undefined};
     return code;
   }
   function hint(){
-    const ids=Object.keys(s.picks??{}).slice(0,2);
-    if(ids.length)body+="\n\n"+t("quick")+": "+ids.map(id=>id+"x1").join(", ")+"\n"+t("adjust");
+    const examples=Object.values(s.picks??{}).map(x=>x.label).filter(x=>x&&x.length<=52&&!/[,\n]/.test(x)).slice(0,2);
+    if(examples.length)body+="\n\n"+t("quick")+": "+examples.map(x=>"1 "+x).join(", ")+"\n"+t("adjust");
   }
   function add(op:string,title:string,value?:string,description?:string){
     const id=digest(ctx.binding,JSON.stringify([choices.length,op,value]));
@@ -267,10 +323,22 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       for(const l of cfg.languages)add("language",languages[locales.indexOf(l)],l);
       break;
     case "MAIN_MENU":
+      if(ctx.native && ctx.open && cfg.ordering){
+        body=cfg.welcome+"\n*"+cfg.name+"*";
+        add("browse",t("orderFood"));
+        if(s.cart.length)option("cart");
+        if(cfg.support)add("talk",t("kitchen"));
+        if(cfg.languages.length>1)add("languageMenu",t("language"));
+        break;
+      }
       body=cfg.name+" · "+t("menu");
       if(ctx.open && cfg.ordering)option("browse");else body+="\n"+t("closed");
       option("cart");if(cfg.support)option("talk");option("help");break;
     case "CATEGORY_SELECTION":{
+      if(ctx.native && !notice){
+        s.shownCatalog=ctx.native.catalog;
+        return {body:cfg.name+"\n"+t("shop"),label:t("orderFood"),choices:[],native:ctx.native};
+      }
       const categories=[...new Set(menu.map(i=>i.category))];
       body="*"+cfg.name+"*";
       if(s.categoriesOnly){
@@ -278,10 +346,10 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       }else{
         pages(menu,i=>{
           const code=numberFor(i,i);
-          const label=[i.name,i.size].filter(Boolean).join(" ").slice(0,46);
+          const label=[i.name.trim(),i.size?.trim()].filter(Boolean).join(" ");
           const qty=s.cart.find(l=>same(l,i))?.quantity;
-          body+="\n"+code+". "+label+" · "+money(i.offer??i.price)+(qty?" 🛒 ×"+qty:"");
-          add("detail",code+". "+label,code,price(i)+" · "+t("stock")+" "+i.stock);
+          body+="\n"+label.slice(0,78)+" · "+money(i.offer??i.price)+(qty?" 🛒 ×"+qty:"");
+          add("detail",code+". "+label,code,price(i)+" · "+t("stock"));
         },6);
         hint();
         if(menu.length)body+="\n"+t("details");
@@ -296,11 +364,11 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
         (i,n)=>add("product",(n+1)+". "+i.name,i.id,(i.variantId?t("size"):price(i))+" · "+i.description));option("cart");break;
     case "VARIANT_SELECTION":
       body=t("size");pages(menu.filter(i=>i.id===s.product && !!i.variantId),
-        (i,n)=>add("size",(n+1)+". "+i.size!,i.variantId,price(i)+" · "+t("stock")+" "+i.stock));option("cart");break;
+        (i,n)=>add("size",(n+1)+". "+i.size!,i.variantId,price(i)+" · "+t("stock")));option("cart");break;
     case "QUANTITY_SELECTION":{
       const item=menu.find(i=>s.selected && same(i,s.selected));
       if(item){
-        body=[item.name,item.size,item.description.slice(0,260),price(item),t("stock")+" "+item.stock,t("qty")].filter(Boolean).join("\n");
+        body=[item.name,item.size,item.description.slice(0,260),price(item),t("stock"),t("qty")].filter(Boolean).join("\n");
         image=item.image;
         const current=s.cart.find(l=>same(l,item));
         const label=current?["Set quantity","मात्रा रखें","Quantity rakho"]:["Add","जोड़ें","Add karo"];
@@ -318,25 +386,36 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
         pages(s.cart,(l,i)=>{
           const p=menu.find(m=>same(m,l));
           const label=p?[p.name,p.size].filter(Boolean).join(" "):t("unavailable");
-          body+="\n"+numberFor(l,p)+". "+l.quantity+" × "+label.slice(0,42)+(p?" · "+money((p.offer??p.price)*l.quantity):"");
+          numberFor(l,p);
+          body+="\n"+l.quantity+" × "+label.slice(0,78)+(p?" · "+money((p.offer??p.price)*l.quantity):"");
           add("line",label,String(i),l.specialInstructions||t("edit"));
         },4);
-        hint();option("notes");option("clear");option("address");
+        if(!ctx.native)hint();option("notes");option("clear");option("address");
       }
       option("browse");break;
     case "LINE":body=t("cart")+" · "+s.selected?.quantity;option("edit");option("note");option("remove");option("back");break;
     case "CART_NOTE":case "ITEM_INSTRUCTIONS":body=t("write");option("skip");option("back");break;
     case "ADDRESS_SELECTION":body=t("address");if(s.address?.point)option("reuse");option("add");option("back");break;
-    case "ADDRESS_CAPTURE":body=t("capture");option("back");break;
+    case "ADDRESS_CAPTURE":
+      if(ctx.native?.flow){
+        s.formToken=digest(ctx.binding,"address:"+s.rev);
+        return {body:(notice?t(notice)+"\n":"")+cfg.name+" · "+t("address"),label:t("address"),choices:[],
+          flow:{id:ctx.native.flow,catalog:ctx.native.catalog,token:s.formToken}};
+      }
+      body=t("capture");option("back");break;
     case "LOCATION":body=t("pin");option("back");break;
     case "DELIVERY_VALIDATION":
       body=t("check")+"\n"+s.address!.fields.join(", ")+"\n"+s.address!.point!.join(", ");option("confirm");option("add");option("back");break;
     case "CHECKOUT_QUOTE":case "READY_FOR_CHECKOUT":
-      body=t(s.state==="CHECKOUT_QUOTE"?"review":"ready")+"\n"+billText(s.quote!,t);
+      body=cfg.name+" · "+t(s.state==="CHECKOUT_QUOTE"?"review":"ready");
+      if(s.address)body+="\n"+t("address")+" · "+s.address.fields.filter(Boolean).join(", ").slice(0,120);
+      body+="\n"+billText(s.quote!,t);
       if(s.state==="CHECKOUT_QUOTE")option("accept");
-      option("cart");option("menu");break;
+      option("cart");if(ctx.native)option("address");else option("menu");break;
     case "HUMAN_HANDOVER":body=t("support");option("returnBot");break;
     case "CANCELLED":body=t("cancelled");break;
   }
-  return {body:((notice?t(notice)+"\n":"")+body).slice(0,1024),choices,label:t("choose"),image};
+  const label=s.state==="CART_REVIEW"?t("cart"):s.state==="CATEGORY_SELECTION"?t("browse"):
+    s.state==="MAIN_MENU"?t("menu"):t("choose");
+  return {body:((notice?t(notice)+"\n":"")+body).slice(0,1024),choices,label,image};
 }

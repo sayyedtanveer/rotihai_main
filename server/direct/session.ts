@@ -47,6 +47,12 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   }
   const {catalog}=await import("./catalog");
   const ctx=await catalog(link.chef_id,cfg,digest(rt.key,scope+":"+v.version),v.id);
+  if(rt.shared && process.env.DIRECT_META_CATALOG_QA==="true"){
+    await db.query("SAVEPOINT optional_menu");
+    try{await (await import("./catalogWorker")).nativeContext(db,rt,c,ctx);}
+    catch{await db.query("ROLLBACK TO SAVEPOINT optional_menu");}
+    await db.query("RELEASE SAVEPOINT optional_menu");
+  }
   const {session:s,reply}=await advance(previous,input,+e.occurred_at,ctx);
   if(previous?.state==="HUMAN_HANDOVER" && !reply)return true;
   if(rt.checkout){

@@ -128,3 +128,6 @@ Local change adds one sender with up to five approved testers, each assigned to 
 
 
 RH-167 · Direct quick cart (QA) — P2 journey refinement. Existing product master, signed routing, session expiry, address confirmation and authoritative quote remain in place. No migrations. Quick replies set absolute quantities for currently listed codes only. Photos via item details. Native catalog, Flows and account address linking remain unverified. Two products took 4 vs 10 customer inputs locally with six QA menu rows. Live Meta validation pending. Rollback by reverting the patch. Older sessions can reopen Browse menu.
+
+
+RH-167 · Native commerce QA pilot — OFF. Local backend and Partner typechecks, QA web and server builds passed. 113 backend tests passed, one existing local-write test skipped. Partner 53 passed. Disposable PostgreSQL 17 checked SQL 15/16 (RLS true, zero invalid bindings), concurrent claims, retry, readback, price and availability against a simulated Graph adapter. Test WABA Catalogue disabled in Manager. No hosted SQL, product edits, payment or live cart test. See [review and rollout checklist](NATIVE_COMMERCE_QA.md).
