@@ -30,6 +30,7 @@ type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECT
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
 export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
   webProof?:string;
+  browserLogin?:{binding:string;button?:string;until:number;state:"ready"|"waiting"|"approved"|"denied"};
   picks?:Record<string,{id:string;variantId?:string;unit?:number;label?:string}>;codes?:string[];categoriesOnly?:boolean;
   shownCatalog?:string;formToken?:string;textMenu?:boolean;editingCart?:boolean;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};

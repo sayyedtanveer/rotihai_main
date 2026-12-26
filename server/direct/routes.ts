@@ -178,6 +178,32 @@ export async function change(rt:Runtime,actor:string,request:string,input:z.infe
 export function installControls(app:Express,rt:Runtime,guard:RequestHandler,partnerGuard:RequestHandler){
   const rate=limiter(120);
   if(rt.env==="qa" && rt.shared && rt.journey){
+    app.post("/api/direct/menu-login",limiter(360),async(req,res)=>{
+      res.set("Cache-Control","no-store");
+      const input=z.object({destination:z.string().min(40).max(700),action:z.enum(["request","poll","cancel"])}).strict().safeParse(req.body);
+      if(!input.success || !req.is("application/json") || req.get("origin")!=="https://rotihai-qa-frontend.onrender.com")
+        return res.sendStatus(400);
+      try{
+        const {browserStep}=await import("./browserLogin");
+        const {customerOtpOptions}=await import("../services/customerOtpPolicy");
+        const {businessOn}=await import("../businessSwitchState");
+        const {qaRecipientAllowed}=await import("../hostedQaPolicy");
+        const auth=await import("../userAuth");
+        if(!businessOn("customerCode") || customerOtpOptions().preferred!=="whatsapp" ||
+          !auth.configuredCustomerJwtSecret() || process.env.DIRECT_META_SEND!=="true")return res.sendStatus(503);
+        const {destination,action}=input.data;
+        const step=await transaction(rt.pool,db=>browserStep(db,rt,destination,action,phone=>qaRecipientAllowed("phone",phone)));
+        if(!step)return res.sendStatus(410);
+        if(step.state!=="approved" || !step.phone){
+          if(step.match)rt.wake?.();
+          return res.json({state:step.state,match:step.match});
+        }
+        const {storage}=await import("../storage");
+        const {user,isNewUser}=await storage.resolveVerifiedCustomer(step.phone,"Customer",()=>auth.hashPassword(randomUUID()));
+        res.json({state:"approved",user:{id:user.id,name:user.name,phone:user.phone},
+          accessToken:auth.generateAccessToken(user,true,isNewUser),refreshToken:auth.generateRefreshToken(user,true)});
+      }catch{res.sendStatus(503);}
+    });
     // Only storefront requests opt in. Continue through the regular OTP handlers and limits.
     app.post(["/api/user/otp/send","/api/user/otp/verify"],async(req,res,next)=>{
       if(req.body?.menuDestination===undefined)return next();

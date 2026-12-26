@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {storefrontPath} from "../shared/storefront";
 import {issueEntry,redeemEntry,resolveDestination} from "../server/direct/webEntry";
 import {seal,unseal} from "../server/direct/seal";
+import {browserStep,decideLogin} from "../server/direct/browserLogin";
 import type {Session} from "../server/direct/journey";
 
 test("branded public paths isolate names and reserved routes",()=>{
@@ -22,6 +23,8 @@ function fixture(now=Date.now()){
   const db:any={query:async(sql:string,args:any[])=>{
     if(sql.includes("FROM wa_conversations")){assert.match(sql,/FOR UPDATE OF v/);assert.deepEqual(args,["chat","conn","chef"]);return {rows:[row]};}
     if(sql.includes("wa_qa_tester_routes"))return {rowCount:1};
+    if(sql.includes("INSERT INTO wa_messages"))return {rows:[{id:"message"}]};
+    if(sql.includes("INSERT INTO wa_outbox"))return {rowCount:1};
     assert.match(sql,/UPDATE wa_conversations/);row.sealed_session=args[1];
   }};
   return {rt,db,token,row};
@@ -49,6 +52,36 @@ test("guest destination is masked, QA only, expires and cannot expose profile or
   assert.equal(resolveDestination(rt,seal(rt.key,"qa-menu-destination",{expires:Date.now()-1})),undefined);
   assert.equal(await redeemEntry(db,rt,"chef",token),undefined);
   assert.equal((await redeemEntry(db,rt,"chef",fixture().token,"other"))?.destination,undefined);
+});
+test("one-tap requires the correct button, route, allowed phone and original browser, once only",async()=>{
+  for(const action of ["yes","no","expired","cancel"]){
+    const {db,rt,token,row}=fixture();
+    rt.pilot.recipient=()=>"919000001234";
+    const destination=(await redeemEntry(db,rt,"chef",token))!.destination!;
+    const call=(a:"poll"|"request"|"cancel")=>browserStep(db,rt,destination,a,()=>true);
+    assert.equal(await call("poll"),undefined);
+    const pending=await call("request");
+    assert.ok(pending?.match);
+    assert.equal(await call("request"),undefined);
+    assert.deepEqual(await call("poll"),{state:"waiting"});
+    if(action==="cancel")await call("cancel");
+    const s=unseal<Session>(rt.key,"conn:chat",row.sealed_session);
+    assert.equal(decideLogin(s,"login.y.wrong"),false);
+    if(action==="expired")s.browserLogin!.until=1;
+    const button="login."+(action==="no"?"n":"y")+"."+s.browserLogin?.button;
+    assert.equal(decideLogin(s,button),action==="yes"||action==="no");
+    assert.equal(decideLogin(s,button),false);
+    row.sealed_session=seal(rt.key,"conn:chat",s);
+    assert.equal(await browserStep(db,rt,destination,"poll",()=>false),undefined);
+    assert.equal(await browserStep(db,rt,destination+"x","poll",()=>true),undefined);
+    rt.pilot.matches=()=>false;
+    assert.equal(await call("poll"),undefined);
+    rt.pilot.matches=()=>true;
+    const result=await call("poll");
+    assert.equal(result?.phone,action==="yes"?"9000001234":undefined);
+    assert.equal(await call("poll"),undefined);
+    assert.equal(s.cart[0].quantity,2);
+  }
 });
 test("guest and different account receive no identity, login or addresses",async()=>{
   for(const phone of [undefined,"other"]){
