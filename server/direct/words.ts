@@ -1,4 +1,9 @@
 export const words={
+  quick:["Send item x quantity","नंबर x मात्रा भेजें","Item x quantity bhejein"],
+  adjust:["Set total quantity · 0 removes","कुल मात्रा लिखें · 0 से हटाएँ","Total quantity likhein · 0 se hatayein"],
+  details:["Select below for details","जानकारी के लिए नीचे चुनें","Details ke liye neeche chunein"],
+  categories:["By category","श्रेणी अनुसार","Category se dekhein"],
+  refreshMenu:["Price changed. Check and resend.","दाम बदला है। देखकर फिर भेजें।","Daam badla hai. Check karke phir bhejein."],
   hi:["Welcome","स्वागत है","Swagat hai"],
   language:["Choose language","भाषा चुनें","Bhasha chunein"],
   menu:["Main menu","मुख्य मेनू","Main menu"],

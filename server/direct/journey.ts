@@ -23,13 +23,15 @@ type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECT
   "QUANTITY_SELECTION"|"ITEM_INSTRUCTIONS"|"CART_REVIEW"|"LINE"|"CART_NOTE"|"ADDRESS_SELECTION"|
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
 export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
+  picks?:Record<string,{id:string;variantId?:string;unit?:number}>;codes?:string[];categoriesOnly?:boolean;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};
 export type Context={config:Config;chef:string;catalog:Item[];open:boolean;now:number;binding:string;
   quote:(items:Line[],fields:string[],point:[number,number])=>Promise<Review>};
 export const initial=(cfg:Config,now:number):Session=>({state:"LANGUAGE_SELECTION",lang:cfg.languages[0],cart:[],
   rev:0,until:now+cfg.minutes*60000,page:0,buttons:{},last:0});
 const money=(paise:number)=>"₹"+(paise/100).toFixed(2);
-const same=(a:Line|Item,b:Line|Item)=>a.id===b.id && a.variantId===b.variantId;
+type ItemKey=Pick<Item,"id"|"variantId">;
+const same=(a:ItemKey,b:ItemKey)=>a.id===b.id && a.variantId===b.variantId;
 export function supportAllowed(action:string,assigned:string|null,partner:string,actual:number,expected:number){
   return !!partner && actual===expected && (action==="claim"?assigned===null:
     ["close","read","reply","resume","release"].includes(action) && assigned===partner);
@@ -109,7 +111,44 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
   else if(action?.op==="help")notice="guide";
   else if(action?.op==="next")s.page++;
   else if(!active){fail("closed");resetQuote();move("MAIN_MENU");}
-  else if(action?.op==="browse")move("CATEGORY_SELECTION");
+  else if(action?.op==="browse" || action?.op==="categories"){
+    s.categoriesOnly=action.op==="categories";move("CATEGORY_SELECTION");
+  }
+  else if(action?.op==="detail"){
+    const ref=s.picks?.[action.value!];
+    const item=ref && items.find(i=>same(i,ref));
+    if(!item)fail("unavailable");
+    else{
+      s.category=item.category;s.product=item.id;
+      s.selected={id:item.id,variantId:item.variantId,quantity:1};
+      move("QUANTITY_SELECTION");
+    }
+  }
+  else if(text && s.picks && (s.state==="CATEGORY_SELECTION" || s.state==="CART_REVIEW")){
+    const next=[...s.cart],seen=new Set<string>();
+    const parts=text.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-2406)).split(/[,\n]/);
+    for(const part of parts){
+      const match=/^\s*([1-9]\d*)\s*[xX×*]\s*(0|[1-9]\d{0,5})\s*$/.exec(part);
+      if(!match || seen.has(match[1])){fail("invalid");break;}
+      const code=match[1],qty=Number(match[2]),ref=s.picks[code];
+      if(!ref){fail("invalid");break;}
+      seen.add(code);
+      const idx=next.findIndex(l=>same(l,ref));
+      if(!qty){
+        if(idx<0){fail("invalid");break;}
+        next.splice(idx,1);continue;
+      }
+      const item=items.find(i=>same(i,ref));
+      if(!item || qty>item.stock){fail("unavailable");break;}
+      if((item.offer??item.price)!==ref.unit){fail("refreshMenu");break;}
+      if(idx>=0)next[idx]={...next[idx],quantity:qty};
+      else next.push({id:item.id,variantId:item.variantId,quantity:qty});
+    }
+    if(!notice){
+      if(!validCart(next,ctx))fail("unavailable");
+      else if(mutate(next) && !next.length){delete s.note;delete s.address;}
+    }
+  }
   else if(action?.op==="category"){s.category=action.value;move("PRODUCT_SELECTION");}
   else if(action?.op==="product" || action?.op==="size"){
     const item=items.find(i=>i.category===s.category && (action.op==="product"?i.id===action.value:
@@ -191,6 +230,20 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
   const choices:Choice[]=[];
   let body="",image:string|undefined;
   s.buttons={};
+  delete s.picks;
+  function numberFor(line:Line|Item,item?:Item){
+    const codes=s.codes??=[];
+    const key=JSON.stringify([line.id,line.variantId]);
+    let index=codes.indexOf(key);
+    if(index<0)index=codes.push(key)-1;
+    const code=String(index+1);
+    (s.picks??={})[code]={id:line.id,variantId:line.variantId,unit:item?.offer??item?.price};
+    return code;
+  }
+  function hint(){
+    const ids=Object.keys(s.picks??{}).slice(0,2);
+    if(ids.length)body+="\n\n"+t("quick")+": "+ids.map(id=>id+"x1").join(", ")+"\n"+t("adjust");
+  }
   function add(op:string,title:string,value?:string,description?:string){
     const id=digest(ctx.binding,JSON.stringify([choices.length,op,value]));
     s.buttons[id]={op,value};
@@ -217,8 +270,26 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       body=cfg.name+" · "+t("menu");
       if(ctx.open && cfg.ordering)option("browse");else body+="\n"+t("closed");
       option("cart");if(cfg.support)option("talk");option("help");break;
-    case "CATEGORY_SELECTION":
-      body="*"+cfg.name+"*\n"+t("category");pages([...new Set(menu.map(i=>i.category))],c=>add("category",c,c));option("cart");break;
+    case "CATEGORY_SELECTION":{
+      const categories=[...new Set(menu.map(i=>i.category))];
+      body="*"+cfg.name+"*";
+      if(s.categoriesOnly){
+        body+="\n"+t("category");pages(categories,c=>add("category",c,c));
+      }else{
+        pages(menu,i=>{
+          const code=numberFor(i,i);
+          const label=[i.name,i.size].filter(Boolean).join(" ").slice(0,46);
+          const qty=s.cart.find(l=>same(l,i))?.quantity;
+          body+="\n"+code+". "+label+" · "+money(i.offer??i.price)+(qty?" 🛒 ×"+qty:"");
+          add("detail",code+". "+label,code,price(i)+" · "+t("stock")+" "+i.stock);
+        },6);
+        hint();
+        if(menu.length)body+="\n"+t("details");
+        if(categories.length===1)add("category",categories[0],categories[0]);
+        else if(categories.length)option("categories");
+      }
+      option("cart");break;
+    }
     case "PRODUCT_SELECTION":
       body="*"+cfg.name+"* · "+s.category+"\n"+t("product");
       pages([...new Map(menu.filter(i=>i.category===s.category).map(i=>[i.id,i])).values()],
@@ -247,10 +318,10 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
         pages(s.cart,(l,i)=>{
           const p=menu.find(m=>same(m,l));
           const label=p?[p.name,p.size].filter(Boolean).join(" "):t("unavailable");
-          body+="\n"+l.quantity+" × "+label.slice(0,42)+(p?" · "+price(p):"");
+          body+="\n"+numberFor(l,p)+". "+l.quantity+" × "+label.slice(0,42)+(p?" · "+money((p.offer??p.price)*l.quantity):"");
           add("line",label,String(i),l.specialInstructions||t("edit"));
         },4);
-        option("notes");option("clear");option("address");
+        hint();option("notes");option("clear");option("address");
       }
       option("browse");break;
     case "LINE":body=t("cart")+" · "+s.selected?.quantity;option("edit");option("note");option("remove");option("back");break;

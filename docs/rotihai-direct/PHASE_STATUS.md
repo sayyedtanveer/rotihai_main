@@ -125,3 +125,6 @@ Hosted verification is pending. Confirm the approved sender and recipient, ensur
 ### Shared Meta QA sender routing
 
 Local change adds one sender with up to five approved testers, each assigned to an eligible Partner in Admin. See the shared-sender section of P5_PILOT and reviewed migration 13 plus verification 14. No hosted schema write, Meta connection, conversation, or Partner order evidence yet. Hosted Direct COD remains unsupported.
+
+
+RH-167 · Direct quick cart (QA) — P2 journey refinement. Existing product master, signed routing, session expiry, address confirmation and authoritative quote remain in place. No migrations. Quick replies set absolute quantities for currently listed codes only. Photos via item details. Native catalog, Flows and account address linking remain unverified. Two products took 4 vs 10 customer inputs locally with six QA menu rows. Live Meta validation pending. Rollback by reverting the patch. Older sessions can reopen Browse menu.
