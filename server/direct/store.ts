@@ -1,4 +1,5 @@
 import {seal,unseal} from "./seal";
+import {catalogEnabled,syncOne} from "./catalogWorker";
 import type {Reply} from "./journey";
 import type {Pool,PoolClient} from "pg";
 import {advances,delay,digest,openWindow,retry,statuses,type Event,type Scope} from "./protocol";
@@ -194,6 +195,16 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
     if(rt.commerce && rt.pilot && !await (await import("./dispatchSlots")).reserveDelivery(db,o.connection_id,o.sender_key,o.id))return {deferred:true} as const;
     await db.query("UPDATE wa_outbox SET state='sending',lease_until=now()+interval '60 seconds',attempts=attempts+1 WHERE id=$1",[o.id]);
     const reply=o.sealed_reply?unseal<Reply>(rt.key,o.connection_id+":"+o.intent_key,o.sealed_reply):undefined;
+    if(reply?.native||reply?.flow){
+      if(!catalogEnabled(rt)||!(await db.query(`SELECT 1 FROM wa_catalog_bindings WHERE connection_id=$1
+        AND enabled AND showcase AND result='synced' AND synced_at>now()-interval '4 minutes'
+        AND catalog=$2 AND phone=$3 AND waba=$4 AND chef_id=$5 AND ($6::text IS NULL OR address_flow=$6)`,
+        [o.connection_id,reply.native?.catalog??reply.flow?.catalog,current.phone_number_id,current.business_account_id,current.chef_id,reply.flow?.id??null])).rowCount){
+        await db.query("UPDATE wa_outbox SET state='dead',error_code='policy' WHERE id=$1",[o.id]);
+        await db.query("UPDATE wa_messages SET status='suppressed' WHERE id=$1",[o.message_id]);
+        return;
+      }
+    }
     return {...o,...current,reply};
   });
   if(!job) return false;
@@ -222,6 +233,7 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
 }
 
 export function startWorker(rt:Runtime){
+  let syncing=false;
   let busy=false,lastSweep=0;
   let requested=false;
   const run=async()=>{
@@ -231,6 +243,10 @@ export function startWorker(rt:Runtime){
       if(rt.shared)await rt.shared.refresh();
       if(Date.now()-lastSweep>30000){
         lastSweep=Date.now();
+        if(!syncing && catalogEnabled(rt)){
+          syncing=true;
+          void syncOne(rt).catch(()=>console.warn("Direct catalog sync unavailable")).finally(()=>{syncing=false;});
+        }
         await transaction(rt.pool,async db=>{
           const check=await db.query("UPDATE wa_settings SET heartbeat=now() WHERE environment=$1",[rt.env]);
           if(!check.rowCount) throw Error();

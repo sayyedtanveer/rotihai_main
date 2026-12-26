@@ -1,0 +1,104 @@
+{
+  "version": "7.1",
+  "screens": [
+    {
+      "id": "ADDRESS",
+      "title": "Delivery address",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "address",
+            "children": [
+              {
+                "type": "TextInput",
+                "name": "flat",
+                "label": "Flat or house number",
+                "required": true,
+                "input-type": "text",
+                "max-chars": 55
+              },
+              {
+                "type": "TextInput",
+                "name": "floor",
+                "label": "Floor",
+                "required": false,
+                "input-type": "text",
+                "max-chars": 30
+              },
+              {
+                "type": "TextInput",
+                "name": "building",
+                "label": "Building or society",
+                "required": true,
+                "input-type": "text",
+                "max-chars": 90
+              },
+              {
+                "type": "TextInput",
+                "name": "street",
+                "label": "Street",
+                "required": true,
+                "input-type": "text",
+                "max-chars": 90
+              },
+              {
+                "type": "TextInput",
+                "name": "area",
+                "label": "Area",
+                "required": true,
+                "input-type": "text",
+                "max-chars": 90
+              },
+              {
+                "type": "TextInput",
+                "name": "city",
+                "label": "City",
+                "required": true,
+                "input-type": "text",
+                "max-chars": 90
+              },
+              {
+                "type": "TextInput",
+                "name": "pin",
+                "label": "PIN code",
+                "required": true,
+                "input-type": "number",
+                "max-chars": 6
+              },
+              {
+                "type": "TextInput",
+                "name": "landmark",
+                "label": "Landmark",
+                "required": false,
+                "input-type": "text",
+                "max-chars": 90
+              },
+              {
+                "type": "Footer",
+                "label": "Continue",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "flat": "${form.flat}",
+                    "floor": "${form.floor}",
+                    "building": "${form.building}",
+                    "street": "${form.street}",
+                    "area": "${form.area}",
+                    "city": "${form.city}",
+                    "pin": "${form.pin}",
+                    "landmark": "${form.landmark}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

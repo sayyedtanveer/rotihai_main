@@ -9,6 +9,7 @@ type Hotel = {
   id: string;
   name: string;
   status: string;
+  menuSync?:{message:string;last?:string};
   verified: boolean;
   expires: string | null;
   demo: boolean;
@@ -168,6 +169,16 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
   const [message, show] = useState("");
   const [busy, wait] = useState(false);
   const [flow, begin] = useState<{ id: string; nonce: string }>();
+  const [discovery,setDiscovery]=useState<Record<string,string>>({});
+  async function checkCatalog(id:string){
+    setDiscovery(old=>({...old,[id]:"Checking Meta…"}));
+    try{
+      const {data}=await api.get<{catalog:string|null}>(root+"/"+id+"/catalog");
+      setDiscovery(old=>({...old,[id]:data.catalog?
+        "Linked catalog "+data.catalog+". Confirm exclusive QA ownership and approved food categories before authorizing sync.":
+        "No catalog found. Connect one dedicated QA catalog in WhatsApp Manager, then check again."}));
+    }catch{setDiscovery(old=>({...old,[id]:"Could not check. Verify Meta asset permissions and QA sender eligibility."}));}
+  }
   const result = useQuery({
     queryKey: [root, period, after],
     enabled: open,
@@ -286,6 +297,16 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                 <legend className="px-2 font-semibold">
                   {h.name} · {h.status}
                 </legend>
+                {h.menuSync&&<p role="status" className="rounded-xl bg-muted p-3 text-sm">
+                  <strong>WhatsApp menu</strong> · {h.menuSync.message}
+                  {h.menuSync.last&&<span className="block">Last successful check · {new Date(h.menuSync.last).toLocaleString()}</span>}
+                </p>}
+                {!partner&&h.menuSync&&h.status==="active"&&<details className="rounded-xl border p-3 text-sm">
+                  <summary className="cursor-pointer">Check WhatsApp catalog</summary>
+                  <p>Use a dedicated test catalog. Keep the storefront hidden and cart enabled. Never share a catalog across kitchens.</p>
+                  <Button type="button" variant="outline" onClick={()=>void checkCatalog(h.id)}>Check linked catalog</Button>
+                  <p role="status">{discovery[h.id]}</p>
+                </details>}
                 <section className="rounded-xl bg-muted p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <strong>{h.statement.terms?.name ?? "No active plan"}</strong>

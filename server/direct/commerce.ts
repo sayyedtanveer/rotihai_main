@@ -3,6 +3,8 @@ import type { AuthenticatedPartnerRequest } from "../partnerAuth";
 import type { AuthenticatedAdminRequest } from "../adminAuth";
 import { z } from "zod";
 import { transaction, type Runtime } from "./store";
+import {syncStatus,catalogEnabled} from "./catalogWorker";
+import {discoverCatalog,graph} from "./nativeCatalog";
 import { digest } from "./protocol";
 import { configSchema } from "./journey";
 import { options, completion, challenge, verifyAssets } from "./signup";
@@ -51,6 +53,18 @@ const command = z.discriminatedUnion("action", [
     .strict(),
 ]);
 export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], partners: RequestHandler[]) {
+  app.get("/api/admin/whatsapp/commerce/:id/catalog",...admins,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    if(!catalogEnabled(rt)||!(req as AuthenticatedAdminRequest).admin?.adminId||
+      !z.string().uuid().safeParse(req.params.id).success)return res.sendStatus(403);
+    try{
+      const {rows:[c]}=await rt.pool.query(`SELECT id,chef_id,business_account_id,phone_number_id FROM wa_connections
+        WHERE id=$1 AND environment='qa' AND provider='meta_qa' AND shared_qa AND status='active' AND revoked_at IS NULL`,[req.params.id]);
+      if(!c||!rt.pilot?.matches(c.id,c.chef_id,c.business_account_id,c.phone_number_id))return res.sendStatus(403);
+      const catalog=await discoverCatalog(c.business_account_id,graph(process.env.DIRECT_CATALOG_TOKEN||process.env.WHATSAPP_API_TOKEN||""));
+      return res.json({catalog:catalog??null});
+    }catch{return res.sendStatus(503);}
+  });
   app.post("/api/admin/whatsapp/commerce/default", ...admins, async(req,res)=>{
     const actor=(req as AuthenticatedAdminRequest).admin?.adminId;
     if(!actor||!rt.allowed())return res.sendStatus(403);
@@ -134,6 +148,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
             );
             if (!write) {
               const hotels = [];
+              const showSync=catalogEnabled(rt) && !!(await db.query("SELECT to_regclass('public.wa_catalog_bindings') AS ref")).rows[0]?.ref;
               const visible = data.rows.slice(0,20);
               const queues = staff ? {rows: []} : await db.query(
                 `SELECT connection_id, count(*) FILTER (WHERE state='pending')::int pending,
@@ -163,6 +178,7 @@ export function commerce(app: Express, rt: Runtime, admins: RequestHandler[], pa
                   ? "https://wa.me/" + number + "?text=" + encodeURIComponent(c.preferences.greeting ?? "Hi")
                   : null;
                 hotels.push({
+                  menuSync:showSync?await syncStatus(db,rt,c.id):undefined,
                   invoices:(await db.query(`SELECT id,created_at,snapshot->'total' AS total,
                     snapshot->'fees' AS fees,snapshot->'supplyDay' AS day FROM wa_invoice_previews
                     WHERE connection_id=$1 AND snapshot->>'period'=$2 AND snapshot->>'mode'='simulation'

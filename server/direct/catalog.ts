@@ -32,7 +32,7 @@ export async function catalog(chef:string,config:Config,binding:string,conversat
       const price=discountedUnitPricePaise(v?.price??p.price,p.offerPercentage);
       const promo=offer?paise(offer.promotionalPrice):undefined;
       const discounted=promo!==undefined && promo<price;
-      items.push({chef,category,id:p.id,name:p.name,description:p.description||"",stock,
+      items.push({chef,category,categoryId:p.categoryId,veg:p.isVeg,id:p.id,name:p.name,description:p.description||"",stock,
         variantId:v?.id,size:v?.displayName||v?.name,image:p.image?.startsWith("https://")?p.image:undefined,
         price,offer:discounted?promo:undefined,limit:discounted?offer?.maxOrderQuantity:undefined});
     }
@@ -43,6 +43,6 @@ export async function catalog(chef:string,config:Config,binding:string,conversat
       addressPincode:fields[5],customerLatitude:point[0],customerLongitude:point[1]},"guest",conversation);
     return {ref:q.quoteId,expires:Date.parse(q.expiresAt),bill:q.bill,original:q.originalSubtotalPaise,
       savings:q.productSavingsPaise,version:digest(conversation,JSON.stringify([q.pricingVersion,q.inputHash,q.delivery,q.items,q.bill,q.tax])),
-      lines:q.items.map(i=>i.quantity+" × "+[i.name,i.variantName].filter(Boolean).join(" ").slice(0,30)+" ₹"+(i.lineTotalPaise/100).toFixed(2))};
+      lines:q.items.map(i=>[i.name,i.variantName].filter(Boolean).join(" ").slice(0,48)+" · "+i.quantity+" × ₹"+Number(i.price).toFixed(2)+" → ₹"+(i.lineTotalPaise/100).toFixed(2))};
   }};
 }
