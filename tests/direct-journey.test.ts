@@ -166,3 +166,22 @@ test("quantity buttons add an item, retain the cart and reject stale taps",async
  await f.tap("line");await f.tap("edit");await f.tap("quantity","1");
  assert.equal(f.s.cart[0].quantity,1);
 });
+test("customer returns from support with cart intact and no old quote or private question",async()=>{
+ const f=fixture();await f.cart();await f.send({text:"help"});
+ f.s.question="private";
+ const token=f.button("returnBot");
+ assert.equal(await f.send({text:"Hi"}),undefined);
+ assert.equal(await f.send({token:"unknown"}),undefined);
+ const reply=await f.send({token});
+ assert.equal(f.s.state,"CART_REVIEW");assert.equal(f.s.cart[0].quantity,2);
+ assert.equal(f.s.question,undefined);assert.equal(f.s.quote,undefined);
+ assert.match(reply!.body,/Thali/);
+ await f.send({text:"help"});await f.send({token});
+ assert.equal(f.s.state,"HUMAN_HANDOVER");
+ await f.send({text:"BOT"});assert.equal(f.s.state,"CART_REVIEW");
+});
+test("return command works for legacy handovers without reviving expired carts",async()=>{
+ const f=fixture();await f.cart();await f.send({text:"help"});f.s.buttons={};
+ f.ctx.now+=31*60000;await f.send({text:"return to bot"});
+ assert.equal(f.s.state,"MAIN_MENU");assert.equal(f.s.cart.length,0);
+});
