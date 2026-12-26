@@ -10,6 +10,7 @@ import { Loader2, Copy, Smartphone, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import QRCode from "qrcode";
 import { useLocation } from "wouter";
+import { rememberSubmission } from "@/lib/manualPaymentReview";
 import { generateUPIIntent, isMobileDevice } from "@/lib/upi-payment";
 import { PAYMENT_CONFIG } from "@/lib/paymentConfig";
 import api from "@/lib/apiClient";
@@ -304,7 +305,11 @@ export default function PaymentQRDialog({
           console.warn("Failed to open WhatsApp link:", openErr);
         }
 
+        if (paymentMode === "online" && res.data.order.id && res.data.order.paymentStatus === "pending") {
+          rememberSubmission(res.data.order.id);
+        }
         onOrderSuccess?.();
+        if (paymentMode === "online" && res.data.order.id) setLocation("/track/" + encodeURIComponent(res.data.order.id));
         return;
       }
 
@@ -315,6 +320,7 @@ export default function PaymentQRDialog({
         const res = await api.post(
           `/api/orders/${encodeURIComponent(orderIdFromCheckout)}/payment-confirmed`
         );
+        if (paymentMode === "online" && res.data?.outcome === "pending") rememberSubmission(orderIdFromCheckout);
         if (res.data?.outcome === "confirmed") onOrderSuccess?.();
         onClose();
         setLocation(`/track/${encodeURIComponent(orderIdFromCheckout)}`);

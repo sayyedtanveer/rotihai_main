@@ -1,4 +1,5 @@
 import {orderStatusLabel} from '@/lib/orderPresentation';
+import { awaitingReview } from "@/lib/manualPaymentReview";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getApiUrl } from "@/lib/apiBase";
 import { useAuth } from "@/hooks/useAuth";
@@ -227,7 +228,8 @@ export default function ActiveOrderBanner({
   const config = getStatusConfig(activeOrder.status);
 
   // ── STEP 2: Payment status logic ─────────────────────────────────────────
-  const isPaymentPending =
+  const submitted = awaitingReview(activeOrder.id, activeOrder.paymentStatus, activeOrder.status);
+  const isPaymentPending = !submitted &&
     activeOrder.status === "pending" &&
     activeOrder.paymentStatus === "pending";
 
@@ -261,6 +263,7 @@ export default function ActiveOrderBanner({
   if (isPaymentPending) {
     displayLabel = "Waiting for payment...";
   }
+  if (submitted) displayLabel = "Payment verification in progress";
 
   if (isPaymentCompleted) {
     displayLabel = "Your order has been received. Waiting for admin confirmation...";
