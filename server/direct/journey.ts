@@ -55,6 +55,11 @@ function billText(q:Review,t:ReturnType<typeof translator>){
     t("tax")+" "+money(b.gstAdditionalPaise??0),t("total")+" INR "+money(b.payablePaise),
     t("until")+" "+new Date(q.expires).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata"})+" IST"].join("\n");
 }
+export function wantsBot(s:Session,input:Input){
+  return s.state==="HUMAN_HANDOVER" && (input.token
+    ? Object.hasOwn(s.buttons,input.token) && s.buttons[input.token].op==="returnBot"
+    : /^(?:bot|return to bot|बॉट पर लौटें|bot par lautein)$/i.test(input.text?.trim()??""));
+}
 export async function advance(previous:Session|undefined,input:Input,at:number,ctx:Context){
   const {config:cfg,now}=ctx;
   const expired=!!previous && previous.until<=now;
@@ -72,7 +77,15 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
     if(action?.op!=="remove" && !validCart(next,ctx)){fail("unavailable");move("CART_REVIEW");return false;}
     s.cart=next;s.rev++;resetQuote();move("CART_REVIEW");return true;
   };
-  if(s.state==="HUMAN_HANDOVER")return {session:s,reply:undefined};
+  if(previous?.state==="HUMAN_HANDOVER"){
+    if(!wantsBot(previous,input)||at<previous.last)return {session:previous,reply:undefined};
+    delete s.question;delete s.questionRead;delete s.selected;delete s.product;delete s.error;
+    resetQuote();s.last=at;
+    if(!cfg.languages.includes(s.lang))s.lang=cfg.languages[0];
+    s.until=now+cfg.minutes*60000;
+    move(s.cart.length && cfg.ordering && ctx.open?"CART_REVIEW":"MAIN_MENU");
+    return {session:s,reply:render(s,ctx,notice)};
+  }
   const active=cfg.ordering && ctx.open;
   const action=input.token?Object.hasOwn(s.buttons,input.token)?s.buttons[input.token]:undefined:undefined;
   if(previous && at<previous.last)return {session:previous,reply:undefined};
@@ -251,7 +264,7 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       body=t(s.state==="CHECKOUT_QUOTE"?"review":"ready")+"\n"+billText(s.quote!,t);
       if(s.state==="CHECKOUT_QUOTE")option("accept");
       option("cart");option("menu");break;
-    case "HUMAN_HANDOVER":body=t("support");break;
+    case "HUMAN_HANDOVER":body=t("support");option("returnBot");break;
     case "CANCELLED":body=t("cancelled");break;
   }
   return {body:((notice?t(notice)+"\n":"")+body).slice(0,1024),choices,label:t("choose"),image};

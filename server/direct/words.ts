@@ -39,6 +39,7 @@ export const words={
   review:["Review bill","बिल जाँचें","Bill dekhein"],
   accept:["Confirm total","राशि पक्की करें","Total confirm"],
   ready:["Ready for checkout. No order or payment made.","बिल तैयार है। ऑर्डर या भुगतान नहीं हुआ।","Checkout ready. Order ya payment nahi hua."],
+  returnBot:["Return to bot","बॉट पर लौटें","Bot par lautein"],
   support:["Help requested. Automation paused.","मदद मांगी गई। बॉट रुका है।","Help request bheji. Bot ruka hai."],
   cancelled:["Session cancelled. Send Hi to restart.","सत्र रद्द। फिर शुरू करने के लिए Hi लिखें।","Cancel hua. Hi bhejkar phir shuru karein."],
   subtotal:["Items","खाना","Items"],

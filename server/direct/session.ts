@@ -1,6 +1,6 @@
 import type {PoolClient} from "pg";
 import type {Runtime,Inbox} from "./store";
-import {advance,configSchema,type Session,type Input,type Reply} from "./journey";
+import {advance,wantsBot,configSchema,type Session,type Input,type Reply} from "./journey";
 import {seal,unseal} from "./seal";
 import {digest,openWindow} from "./protocol";
 
@@ -33,7 +33,7 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const scope=c+":"+v.id;
   const input=e.sealed_input?unseal<Input>(rt.key,c+":"+e.message_key,e.sealed_input):{};
   const previous=v.sealed_session?unseal<Session>(rt.key,scope,v.sealed_session):undefined;
-  if(previous?.state==="HUMAN_HANDOVER"){
+  if(previous?.state==="HUMAN_HANDOVER" && !wantsBot(previous,input)){
     if(input.text){
       previous.question=input.text.slice(0,500);
       previous.questionRead=false;
@@ -41,20 +41,21 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
     }
     return true;
   }
-  if(previous && v.journey_revision!==link.journey_revision){
+  if(previous && previous.state!=="HUMAN_HANDOVER" && v.journey_revision!==link.journey_revision){
     previous.buttons={};previous.quote=undefined;previous.state="MAIN_MENU";
     if(!cfg.languages.includes(previous.lang))previous.lang=cfg.languages[0];
   }
   const {catalog}=await import("./catalog");
   const ctx=await catalog(link.chef_id,cfg,digest(rt.key,scope+":"+v.version),v.id);
   const {session:s,reply}=await advance(previous,input,+e.occurred_at,ctx);
+  if(previous?.state==="HUMAN_HANDOVER" && !reply)return true;
   if(rt.checkout){
     if(s.rev<v.cart_revision || !previous || s.state==="CANCELLED" || input.text?.trim().toLowerCase()==="restart")
       s.rev=v.cart_revision+1;
     if(reply && s.state==="READY_FOR_CHECKOUT" && previous?.state==="CHECKOUT_QUOTE" && s.quote)
       await (await import("./checkout")).offer(db,rt,c,v.id,v.version,s,reply);
   }
-  await db.query(`UPDATE wa_conversations SET state='OPEN',journey_state=$2,sealed_session=$3,
+  await db.query(`UPDATE wa_conversations SET state='OPEN',assigned_partner=NULL,journey_state=$2,sealed_session=$3,
     cart_units=$4,cart_revision=$5,cart_until=$6,last_problem=$7,quote_ref=$8,quote_until=$9,journey_revision=$10
     WHERE id=$1`,[v.id,s.state,seal(rt.key,scope,s),s.cart.reduce((n,l)=>n+l.quantity,0),
       s.rev,new Date(s.until),s.error,s.quote?.ref,s.quote?new Date(s.quote.expires):null,link.journey_revision]);
