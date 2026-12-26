@@ -1,18 +1,30 @@
 -- Operator template, not a migration. Only after 15/16, dedicated QA ownership,
 -- category eligibility, Meta authorization and one-time isolation review.
--- Enter IDs from the verified QA connection, not a phone number or secret.
+-- DO NOT execute while the asset mismatch is unresolved. Run only the SELECT first.
+-- Confirm that its single result matches Admin preflight. No tester IDs or secrets.
+SELECT c.id AS connection_ref,c.chef_id,c.business_account_id,c.phone_number_id,
+ EXISTS(SELECT 1 FROM public.wa_qa_tester_routes t WHERE t.connection_id=c.id) AS has_route
+FROM public.wa_connections c
+WHERE c.chef_id='NLIjWWk8BowQeSFqJNTlk' AND c.environment='qa' AND c.provider='meta_qa'
+ AND c.shared_qa AND c.status='active' AND c.revoked_at IS NULL;
+
+-- Separate authorization step. Never infer compliance or catalog from its name.
 DO $$
 DECLARE
   connection_ref uuid := NULL;
-  partner_ref text := NULL;
-  waba_ref text := NULL;
-  phone_ref text := NULL;
-  business_ref text := NULL;
+  partner_ref text := 'NLIjWWk8BowQeSFqJNTlk';
+  waba_ref text := '1062909810155142';
+  phone_ref text := '1487363457788833';
+  business_ref text := '377895647609003';
   catalog_ref text := NULL;
-  category_refs text[] := '{}';
+  -- Observed menu category only. Supply approval evidence separately.
+  category_refs text[] := ARRAY['ce4cbd16-a9ef-4e8b-94fa-9cf1548062b8'];
   evidence text := NULL;
 BEGIN
-  IF cardinality(category_refs)=0 OR evidence IS NULL OR
+  IF connection_ref IS NULL OR catalog_ref IS NULL OR evidence IS NULL OR
+     NOT EXISTS(SELECT 1 FROM public.wa_settings WHERE environment='qa') OR
+     cardinality(category_refs)=0 OR EXISTS(SELECT 1 FROM unnest(category_refs) AS a(category)
+       WHERE NOT EXISTS(SELECT 1 FROM public.products p WHERE p.chef_id=partner_ref AND p.category_id=a.category)) OR
      EXISTS(SELECT 1 FROM public.wa_settings WHERE environment <> 'qa') THEN
     RAISE EXCEPTION 'Missing reviewed QA authorization';
   END IF;

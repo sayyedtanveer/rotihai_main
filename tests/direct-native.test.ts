@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {productsFor,reconcile,sku,graph} from "../server/direct/nativeCatalog";
+import {productsFor,reconcile,sku,graph,inspectCatalog} from "../server/direct/nativeCatalog";
 import {advance,type Context,type Input,type Session} from "../server/direct/journey";
 import {verifyPilotBatch,digest} from "../server/direct/protocol";
 import {messagePayload} from "../server/direct/provider";
@@ -100,6 +100,31 @@ test("wrong catalog, stale cart, disabled menu, rejected price and missing items
  assert.equal(f.s.error,"omitted");f.ctx.native=undefined;
  await f.send({order});assert.equal(f.s.cart.length,3);
  assert.notEqual(sku(b.catalog,items[0]),sku(b.catalog,{...items[0],chef:"B"}));
+});
+test("catalog preflight is read-only and rejects a shared WABA or visible storefront",async()=>{
+ const f=fixture();
+ assert.match((await inspectCatalog(b.waba,b.phone,f.call)).check,/Read access/);
+ assert.match((await inspectCatalog(b.waba,"55555",f.call)).check,/different sender/);
+ f.setVisible();
+ assert.match((await inspectCatalog(b.waba,b.phone,f.call)).check,/visibility/);
+ assert.equal(f.writes.length,0);
+});
+test("guided text quantities work without repeated add taps",async()=>{
+ for(const n of [1,5,10,20]){
+  const f=chat();f.ctx.native=undefined;f.ctx.guided=true;
+  await f.send({text:"Hi"});await f.tap("browse");await f.tap("detail");
+  await f.send({text:String(n)});assert.equal(f.s.cart[0]?.quantity,n);
+ }
+});
+test("guided QA accepts named packs and goes directly to address",async()=>{
+ const f=chat(); f.ctx.native=undefined; f.ctx.guided=true;
+ f.ctx.catalog=[{...items[0],name:"Plain Gehu Roti (Pack of 10)",price:12000}];
+ await f.send({text:"Hi"});await f.tap("browse");
+ const cart=await f.send({text:"2 Plain Gehu Roti (Pack of 10)"});
+ assert.match(cart.body,/240\.00/);assert.match(cart.body,/20/);
+ await f.tap("address");assert.equal(f.s.state,"ADDRESS_CAPTURE");
+ await f.send({text:"10\nDemo\nStreet\nArea\nCity\n400070"});
+ assert.equal(f.s.address?.fields[5],"400070");
 });
 test("existing menu accepts whole names and quantities without codes",async()=>{
  const f=chat();f.ctx.native=undefined;await f.send({text:"Hi"});await f.tap("language");await f.tap("browse");

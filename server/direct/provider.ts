@@ -24,7 +24,7 @@ export function messagePayload(reply:Reply){
   }
   if(reply.flow)return {type:"interactive",interactive:{type:"flow",body:{text:reply.body},
     action:{name:"flow",parameters:{flow_message_version:"3",flow_token:reply.flow.token,
-      flow_id:reply.flow.id,flow_cta:reply.label,flow_action:"navigate",flow_action_payload:{screen:"ADDRESS"}}}}};
+      ...(reply.flow.draft?{mode:"draft"}:{}),flow_id:reply.flow.id,flow_cta:reply.label,flow_action:"navigate",flow_action_payload:{screen:"ADDRESS"}}}}};
   const {body,choices,label,image}=reply;
   if(!choices.length)return {type:"text",text:{body}};
   if(choices.length>10 || body.length>1024 || choices.some(c=>c.id.length>200||c.title.length>20))throw Error("Invalid interaction");

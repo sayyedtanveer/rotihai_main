@@ -6,9 +6,11 @@ import {configSchema} from "./journey";
 import {scope} from "./protocol";
 import {productsFor,fingerprint,graph,reconcile,sku,type Binding} from "./nativeCatalog";
 
+export function canInspectCatalog(rt:Runtime){
+  return rt.env==="qa" && scope(process.env)==="qa" && !!rt.shared && !!rt.pilot && rt.allowed();
+}
 export function catalogEnabled(rt:Runtime){
-  return rt.env==="qa" && scope(process.env)==="qa" && !!rt.shared && !!rt.pilot &&
-    process.env.DIRECT_META_CATALOG_QA==="true" && rt.allowed();
+  return canInspectCatalog(rt) && process.env.DIRECT_META_CATALOG_QA==="true";
 }
 const matches=`c.environment='qa' AND c.shared_qa AND c.provider='meta_qa' AND c.status='active'
  AND c.revoked_at IS NULL AND b.enabled AND c.id=b.connection_id AND c.chef_id=b.chef_id
@@ -40,18 +42,23 @@ export async function syncOne(rt:Runtime,dependencies?:{menu:typeof import("./ca
     const ctx=await load(b.chef_id,cfg,"sync","sync");
     const rows=productsFor(b,ctx.catalog,cfg.name,link);
     count=rows.length;stamp=fingerprint(rows);
-    const call=dependencies?.call??graph(process.env.DIRECT_CATALOG_TOKEN||process.env.WHATSAPP_API_TOKEN||"");
+    const call=dependencies?.call??graph(process.env.DIRECT_CATALOG_TOKEN||"");
     result=await reconcile(b,rows,async(path,data)=>{
       if(!catalogEnabled(rt)||!route(rt,b))throw Error("scope");
       if(data){
         const ok=await rt.pool.query(`SELECT 1 FROM wa_catalog_bindings b,wa_connections c
           WHERE ${matches} AND b.connection_id=$1 AND b.lease=$2 AND b.catalog=$3 AND b.business=$4
-          AND b.eligible_categories=$5 AND b.due_at>now() AND c.journey_config=$6`,
-          [b.connection_id,lease,b.catalog,b.business,b.eligible_categories,JSON.stringify(cfg)]);
+          AND b.eligible_categories=$5 AND b.due_at>now() AND c.journey_config=$6
+          AND b.waba=$7 AND b.phone=$8 AND b.chef_id=$9
+          AND EXISTS(SELECT 1 FROM wa_settings WHERE environment='qa' AND enabled)
+          AND EXISTS(SELECT 1 FROM chefs WHERE id=b.chef_id AND is_active AND is_verified)
+          AND EXISTS(SELECT 1 FROM partner_users WHERE chef_id=b.chef_id)`,
+          [b.connection_id,lease,b.catalog,b.business,b.eligible_categories,JSON.stringify(cfg),b.waba,b.phone,b.chef_id]);
         if(!ok.rowCount)throw Error("scope");
       }
       return call(path,data);
     });
+    if(result==="synced" && rows.length!==ctx.catalog.length)result="incomplete";
   }catch(err){
     if(err instanceof Error&&["scope","permission","visibility","link","rejected"].includes(err.message))result=err.message;
   }
@@ -60,7 +67,8 @@ export async function syncOne(rt:Runtime,dependencies?:{menu:typeof import("./ca
     item_count=$3,fingerprint=$4,failures=CASE WHEN $2 IN ('synced','review','pending') THEN 0 ELSE failures+1 END,
     due_at=now()+make_interval(secs=>CASE WHEN $2='pending' THEN 30 WHEN $2='synced' THEN 90
       WHEN $2='review' THEN 300 ELSE least(1800,60*power(2,least(failures,5))) END)
-    WHERE lease=$1 AND catalog=$5 AND enabled`,[lease,result,count,stamp,b.catalog]);
+    WHERE lease=$1 AND catalog=$5 AND enabled AND waba=$6 AND phone=$7 AND chef_id=$8 AND business=$9
+    AND eligible_categories=$10`,[lease,result,count,stamp,b.catalog,b.waba,b.phone,b.chef_id,b.business,b.eligible_categories]);
 }
 export async function nativeContext(db:PoolClient,rt:Runtime,c:string,ctx:Context){
   if(!catalogEnabled(rt)||!ctx.open||!ctx.config.ordering)return;
@@ -72,7 +80,7 @@ export async function nativeContext(db:PoolClient,rt:Runtime,c:string,ctx:Contex
   if(!link)return;
   const rows=productsFor(b,ctx.catalog,ctx.config.name,link);
   if(rows.length!==ctx.catalog.length||fingerprint(rows)!==b.fingerprint)return;
-  ctx.native={catalog:b.catalog,flow:b.address_flow,ids:ctx.catalog.map(i=>sku(b.catalog,i))};
+  ctx.native={catalog:b.catalog,flow:b.address_flow,draft:true,ids:ctx.catalog.map(i=>sku(b.catalog,i))};
 }
 export async function syncStatus(db:PoolClient,rt:Runtime,c:string){
   if(!catalogEnabled(rt))return;
@@ -80,7 +88,8 @@ export async function syncStatus(db:PoolClient,rt:Runtime,c:string){
     b.due_at<now()-interval '3 minutes' AS overdue FROM wa_catalog_bindings b,wa_connections c
     WHERE ${matches} AND b.connection_id=$1`,[c]);
   if(!r)return {message:"Ask Admin to verify a dedicated WhatsApp catalog and authorize menu sync."};
-  const hints:Record<string,string>={link:"Connect the authorized catalog in WhatsApp Manager.",permission:"Ask Admin to review catalog permissions.",
+  const hints:Record<string,string>={incomplete:"Check menu photos, descriptions and approved categories. Chat ordering remains available.",
+    link:"Connect the authorized catalog in WhatsApp Manager.",permission:"Ask Admin to review catalog permissions.",
     scope:"Ask Admin to check catalog ownership and approved categories.",visibility:"Admin must hide the storefront and enable the cart.",
     rejected:"Check rejected products with Admin.",pending:"Updating menu…",review:"Waiting for Meta product review."};
   return {last:r.synced_at,message:r.overdue?"Sync delayed. Ask Admin to check the connection.":r.result==="synced"?
