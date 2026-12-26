@@ -26,7 +26,7 @@ import { DeliveryAddressSelector, validateMenuPin } from "@/components/DeliveryA
 import { savedAddress } from "@shared/addressLocation";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { compareEntry, type MenuHint } from "@/lib/storefrontEntry";
-import { CustomerPhoneVerification, saveCustomerSession } from "@/components/CustomerPhoneVerification";
+import { MenuLogin } from "@/components/MenuLogin";
 import { getImageUrl, handleImageError, hasImage } from "@/lib/imageUrl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1183,11 +1183,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
           {!userToken && menuHint?.chef===directChef && menuHint && <div className="rounded-xl border p-3 space-y-2">
             <strong>Use WhatsApp number ending in {menuHint.suffix}</strong>
             <p className="text-sm">Verify once to fill your mobile number and load your saved delivery address.</p>
-            <CustomerPhoneVerification phone="" menuDestination={menuHint.destination} onVerified={session=>{
-              setMenuHint(undefined);
-              saveCustomerSession(session);
-            }}/>
-            <Button variant="ghost" onClick={()=>setIsLoginOpen(true)}>Use another number</Button>
+            <MenuLogin key={menuHint.destination} destination={menuHint.destination} other={()=>setIsLoginOpen(true)}/>
           </div>}
           {profilePin && deliveryLocation.pincode && profilePin!==deliveryLocation.pincode &&
             <Button variant="outline" disabled={pinBusy} onClick={async()=>{

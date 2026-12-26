@@ -35,6 +35,13 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const scope=c+":"+v.id;
   const input=e.sealed_input?unseal<Input>(rt.key,c+":"+e.message_key,e.sealed_input):{};
   const previous=v.sealed_session?unseal<Session>(rt.key,scope,v.sealed_session):undefined;
+  if(rt.env==="qa" && rt.shared && rt.pilot && input.token?.startsWith("login.")){
+    if(previous && v.state==="OPEN" && v.journey_revision===link.journey_revision &&
+       (await import("./browserLogin")).decideLogin(previous,input.token)){
+      await db.query("UPDATE wa_conversations SET sealed_session=$2 WHERE id=$1",[v.id,seal(rt.key,scope,previous)]);
+    }
+    return true;
+  }
   if(previous?.state==="HUMAN_HANDOVER" && !wantsBot(previous,input)){
     if(input.text){
       previous.question=input.text.slice(0,500);
