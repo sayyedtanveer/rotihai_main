@@ -41,7 +41,28 @@ type Graph=ReturnType<typeof graph>;
 export async function inspectCatalog(waba:string,phone:string,call:Graph){
   if(![waba,phone].every(v=>/^[1-9]\d{4,23}$/.test(v)))throw Error("scope");
   const catalog=await discoverCatalog(waba,call);
-  if(!catalog)return {catalog:null,check:"No catalog linked to this WhatsApp account."};
+  if(!catalog){
+    // An empty edge can also mean the calling token cannot see the link.
+    // Probe only this route and this credential. Never return Graph responses.
+    const [rights,numbers,cart]=await Promise.allSettled([
+      list(call,"me/permissions?fields=permission,status"),
+      list(call,waba+"/phone_numbers?fields=id"),
+      call(phone+"/whatsapp_commerce_settings"),
+    ]);
+    const scope=(name:string)=>{
+      if(rights.status!=="fulfilled"||!rights.value.length)return "unknown";
+      return rights.value.some(p=>p?.permission===name&&p.status==="granted")?"granted":"not listed as granted";
+    };
+    const sender=numbers.status!=="fulfilled"?"unknown":numbers.value.some(p=>p?.id===phone)?"visible":"not listed";
+    const settings=cart.status==="fulfilled"&&cart.value?.data?.length===1?"readable":"unknown";
+    return {catalog:null,check:[
+      "Graph returned no visible catalog. Keep sync off. If Manager shows a link, check the catalog token and asset access before reconnecting.",
+      "catalog_management "+scope("catalog_management"),
+      "whatsapp_business_management "+scope("whatsapp_business_management"),
+      "business_management "+scope("business_management"),
+      "Sender "+sender,"Commerce settings "+settings
+    ].join(" · ")};
+  }
   const phones=await list(call,waba+"/phone_numbers?fields=id");
   if(phones.length!==1||phones[0].id!==phone)return {catalog,check:"Account has other numbers or a different sender. Keep sync off."};
   const settings=await call(phone+"/whatsapp_commerce_settings");

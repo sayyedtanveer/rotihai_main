@@ -28,7 +28,7 @@ type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECT
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
 export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
   picks?:Record<string,{id:string;variantId?:string;unit?:number;label?:string}>;codes?:string[];categoriesOnly?:boolean;
-  shownCatalog?:string;formToken?:string;
+  shownCatalog?:string;formToken?:string;textMenu?:boolean;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};
 export type Context={config:Config;chef:string;catalog:Item[];open:boolean;now:number;binding:string;
   native?:Native;
@@ -166,7 +166,11 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
   else if(action?.op==="help")notice="guide";
   else if(action?.op==="next")s.page++;
   else if(!active){fail("closed");resetQuote();move("MAIN_MENU");}
+  else if(ctx.native && ["full menu","पूरा मेनू","pura menu"].includes(cmd)){
+    s.textMenu=true;s.categoriesOnly=false;delete s.shownCatalog;resetQuote();move("CATEGORY_SELECTION");
+  }
   else if(action?.op==="browse" || action?.op==="categories"){
+    if(action.op==="browse")delete s.textMenu;
     s.categoriesOnly=action.op==="categories";move("CATEGORY_SELECTION");
   }
   else if(action?.op==="detail"){
@@ -340,9 +344,10 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       if(ctx.open && cfg.ordering)option("browse");else body+="\n"+t("closed");
       option("cart");if(cfg.support)option("talk");option("help");break;
     case "CATEGORY_SELECTION":{
-      if(ctx.native && !notice){
+      if(ctx.native && !notice && !s.textMenu){
         s.shownCatalog=ctx.native.catalog;
-        return {body:cfg.name+"\n"+t("shop"),label:t("orderFood"),choices:[],native:ctx.native};
+        const hintText=ctx.native.ids.length<menu.length?"\n"+t("fullMenu"):"";
+        return {body:cfg.name+"\n"+t("shop")+hintText,label:t("orderFood"),choices:[],native:ctx.native};
       }
       const categories=[...new Set(menu.map(i=>i.category))];
       body="*"+cfg.name+"*";
