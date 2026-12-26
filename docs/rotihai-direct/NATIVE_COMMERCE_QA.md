@@ -69,3 +69,7 @@ Four-item fixture, 100 runs through quote, excluding final acceptance and phone 
 Manager showed the correct catalog on 0821 while the Graph product_catalogs edge returned no visible rows. Do not disconnect it. The QA Admin check now queries the same credential for permission status, sender visibility and commerce settings. Unknown means the read could not establish the answer. Do not enable sync on an empty edge. Revert this follow-up to restore the previous diagnostic and all-photo requirement. No migration or credential change.
 
 A missing image alone no longer blocks a scoped photo menu. Full menu opens the existing text menu and invalidates the previous native selection. Customer-visible native IDs must match the reconciled subset. Category, tenant, stock, freshness, price and rollout checks still apply. Verified in direct-native.test.ts using fixtures. Device test pending.
+
+### Empty catalog troubleshooting
+
+The QA Admin check reports the scopes listed in the [Meta product catalogs reference](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/product_catalogs/). On an empty or failed v25 lookup it compares a read-only v27 lookup using the same Direct credential. A visible v27 result never authorizes writes. HTTP status and numeric Graph codes are safe for the operator to share. Unknown scope means inconclusive. Do not rotate OTP credentials or reconnect an existing link based on this check alone.

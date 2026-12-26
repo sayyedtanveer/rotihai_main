@@ -102,6 +102,22 @@ test("wrong catalog, stale cart, disabled menu, rejected price and missing items
  await f.send({order});assert.equal(f.s.cart.length,3);
  assert.notEqual(sku(b.catalog,items[0]),sku(b.catalog,{...items[0],chef:"B"}));
 });
+test("catalog diagnostics compare read versions and expose only bounded provider codes",async()=>{
+ const transport:typeof fetch=async(url,init)=>{
+   assert.equal(init?.method,"GET");
+   const path=String(url);
+   if(path.includes("me/permissions"))return Response.json({data:[{permission:"public_profile",status:"granted"}]});
+   if(path.includes("commerce_settings"))return Response.json({error:{message:"private",code:100,error_subcode:33}},{status:400});
+   return Response.json({data:path.includes("/v27.0/")?[{id:b.catalog}]:[]});
+ };
+ const result=await inspectCatalog(b.waba,b.phone,graph("secret",transport),graph("secret",transport,"v27.0"));
+ assert.equal(result.catalog,null);
+ assert.match(result.check,/v27 visible/);
+ assert.match(result.check,/HTTP 400\/100\/33/);
+ assert.match(result.check,/public_profile granted/);
+ assert.match(result.check,/whatsapp_business_messaging not listed as granted/);
+ assert.doesNotMatch(result.check,/private|secret/);
+});
 test("empty Graph link reports scoped diagnostics, never assumes disconnection or echoes Graph errors",async()=>{
  const result=await inspectCatalog(b.waba,b.phone,async(path,data)=>{
   assert.equal(data,undefined);
