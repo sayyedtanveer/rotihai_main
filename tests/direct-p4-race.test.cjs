@@ -3,22 +3,34 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const bin='C:/Program Files/PostgreSQL/17/bin';
 test('two Direct riders contend on separate PostgreSQL sessions, one assignment commits',{
- skip:!fs.existsSync(path.join(bin,'initdb.exe')),timeout:120000
+ skip:!fs.existsSync(path.join(bin,'initdb.exe')),timeout:360000
 },async t=>{
- const data=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'direct-claim-'));
+ assert.ok(!process.env.PGHOSTADDR&&!process.env.PGSERVICE&&!process.env.RENDER&&!process.env.ROTIHAI_HOSTED_QA);
+ const prefix=path.join(require('node:os').tmpdir(),'direct-claim-');
  const probe=require("node:net").createServer();
  await new Promise(resolve=>probe.listen(0,'127.0.0.1',resolve));
  const port=probe.address().port;
  await new Promise(resolve=>probe.close(resolve));
- const run=(name,args)=>require("node:child_process").execFileSync(path.join(bin,name+'.exe'),args,{windowsHide:true,stdio:'ignore',timeout:45000});
- const pw=crypto.randomBytes(24).toString("hex"),file=data+'.pw';
- fs.writeFileSync(file,pw,{flag:'wx',mode:0o600});
- try{run('initdb',['-D',data,'-U','fixture','-A','scram-sha-256','--pwfile='+file,'--no-locale','--no-sync','-E','UTF8']);}
- finally{fs.unlinkSync(file)}
+ const run=(name,args,timeout=45000)=>require("node:child_process").execFileSync(path.join(bin,name+'.exe'),args,{windowsHide:true,stdio:'ignore',timeout});
+ const pw=crypto.randomBytes(24).toString("hex");
+ // Windows can stall during cold cluster initialization. Never reuse a partial
+ // cluster or retry a running database, a SQL statement or a test assertion.
+ let data;
+ for(const timeout of [45000,120000]){
+   data=fs.mkdtempSync(prefix);
+   const file=data+'.pw';
+   fs.writeFileSync(file,pw,{flag:'wx',mode:0o600});
+   try{
+     run('initdb',['-D',data,'-U','fixture','-A','scram-sha-256','--pwfile='+file,'--no-locale','--no-sync','-E','UTF8'],timeout);
+     break;
+   }catch(error){
+     if(error.code!=='ETIMEDOUT'||timeout!==45000)throw error;
+     t.diagnostic('initdb timed out. Retrying once with a fresh disposable directory.');
+   }finally{fs.unlinkSync(file)}
+ }
  run('pg_ctl',['-D',data,'-l',path.join(data,'test.log'),'-o','-h 127.0.0.1 -p '+port,'-w','start']);
  let pool;
  t.after(async()=>{try{await pool?.end()}finally{run('pg_ctl',['-D',data,'-m','fast','-w','stop'])}});
- assert.ok(!process.env.PGHOSTADDR&&!process.env.PGSERVICE&&!process.env.RENDER&&!process.env.ROTIHAI_HOSTED_QA);
  process.env.DATABASE_URL='postgresql://fixture:'+pw+'@127.0.0.1:'+port+'/postgres';
  const load=p=>require('tsx/cjs/api').require('../'+p+'.ts',__filename);
  const shared=load('shared/db'),orm=require('drizzle-orm'),schema=load('shared/schema');

@@ -118,6 +118,8 @@ function useIsMobile() {
 
 
 export default function CheckoutDialog({
+  storefront = false,
+  previousAddress,
   isOpen,
   onClose,
   cart,
@@ -256,6 +258,7 @@ export default function CheckoutDialog({
   // Delivery address zone validation (NOT GPS-based)
   const [addressInDeliveryZone, setAddressInDeliveryZone] = useState(true);
   const [addressZoneValidated, setAddressZoneValidated] = useState<boolean>(() => {
+    if(storefront)return false;
     try {
       const stored = localStorage.getItem("lastValidatedDeliveryAddress");
       if (stored) {
@@ -284,6 +287,7 @@ export default function CheckoutDialog({
 
   // Address confirmation state - controls visibility of below content
   const [addressConfirmed, setAddressConfirmed] = useState<boolean>(() => {
+    if(storefront)return false;
     try {
       const stored = localStorage.getItem("lastValidatedDeliveryAddress");
       if (stored) {
@@ -340,6 +344,7 @@ export default function CheckoutDialog({
   // State for View/Edit mode
   // Default to closed (not editing) when a recently validated delivery address exists
   const [isEditingAddress, setIsEditingAddress] = useState<boolean>(() => {
+    if(storefront)return true;
     try {
       const stored = localStorage.getItem("lastValidatedDeliveryAddress");
       if (stored) {
@@ -453,7 +458,7 @@ export default function CheckoutDialog({
       return;
     }
 
-    const storedPincode = getStoredPincodeValidation();
+    const storedPincode = storefront ? null : getStoredPincodeValidation();
     if (storedPincode) {
       console.log("[AUTO-SYNC-PINCODE] Found stored pincode from Hero, auto-syncing:", storedPincode.pincode);
 
@@ -1164,6 +1169,21 @@ export default function CheckoutDialog({
 
       // ✅ FIX: Parse structured address properly from user profile
       let parsedAddress:any = savedAddress(user);
+      if(storefront && previousAddress && previousAddress.pincode===deliveryLocation.pincode){
+        setAddressBuilding(previousAddress.building);
+        setAddressStreet(previousAddress.street);
+        setAddressArea(previousAddress.area);
+        setAddressCity(previousAddress.city||"Mumbai");
+        setAddressPincode(previousAddress.pincode);
+        setShowAddressForm(true);
+        profileInitializedRef.current=true;
+        return;
+      }
+      if(storefront && deliveryLocation.pincode && parsedAddress?.pincode!==deliveryLocation.pincode){
+        setAddressPincode(deliveryLocation.pincode);
+        profileInitializedRef.current=true;
+        return;
+      }
       if(parsedAddress){
         setAddressBuilding(parsedAddress.building||'');setAddressStreet(parsedAddress.street||'');setAddressArea(parsedAddress.area||'');setAddressCity(parsedAddress.city||'Mumbai');setAddressPincode(parsedAddress.pincode||'');
         if(validCoordinates(Number((user as any).latitude),Number((user as any).longitude))&&(user as any).latitude!=null&&(user as any).longitude!=null){
@@ -1257,7 +1277,7 @@ export default function CheckoutDialog({
   useEffect(() => {
     if (isOpen) {
       // Try to restore previously entered form data from localStorage
-      const savedFormData = localStorage.getItem("checkoutFormData");
+      const savedFormData = storefront ? null : localStorage.getItem("checkoutFormData");
       if (savedFormData) {
         try {
           const formData = JSON.parse(savedFormData);
@@ -1318,7 +1338,7 @@ export default function CheckoutDialog({
           addressConfirmed
         }
       };
-      localStorage.setItem("checkoutFormData", JSON.stringify(formData));
+      if(!storefront)localStorage.setItem("checkoutFormData", JSON.stringify(formData));
     }
   }, [
     customerName, phone, email, 
@@ -1341,7 +1361,7 @@ export default function CheckoutDialog({
       !!addressArea.trim() ||
       !!addressPincode.trim();
 
-    if (isOpen && deliveryLocation.address && !hasCheckoutAddressFields) {
+    if (!storefront && isOpen && deliveryLocation.address && !hasCheckoutAddressFields) {
       console.log("[CHECKOUT] Restoring address from Context:", deliveryLocation.address);
 
       // Try to restore from localStorage - it has the structured fields
@@ -2448,6 +2468,10 @@ export default function CheckoutDialog({
                 >
                   <div className="space-y-2.5 sm:space-y-3">
                     {/* STEP 1: Show "Enter Delivery Address" button before form is shown */}
+                    {storefront && isAuthenticated && <p className="text-sm text-muted-foreground">
+                      Mobile verified · {phone.slice(-4)}
+                      {previousAddress && !addressConfirmed && " · Address from a previous order. Check the delivery pin."}
+                    </p>}
                     {!showAddressForm && !addressConfirmed && (
                       <Button
                         type="button"

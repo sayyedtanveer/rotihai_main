@@ -22,7 +22,12 @@ import PromotionalBannersSection from "@/components/PromotionalBannersSection";
 import ActiveOrderBanner from "@/components/ActiveOrderBanner";
 import { StreetRefinementSheet, getStoredStreetRefinement, saveStreetRefinement } from "@/components/StreetRefinementSheet";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
-import { DeliveryAddressSelector } from "@/components/DeliveryAddressSelector";
+import { DeliveryAddressSelector, validateMenuPin } from "@/components/DeliveryAddressSelector";
+import { savedAddress } from "@shared/addressLocation";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { compareEntry, type MenuHint } from "@/lib/storefrontEntry";
+import { MenuLogin,useMenuLogin } from "@/components/MenuLogin";
+import {completeForPin,previousMenuAddress} from "@/lib/menuAddress";
 import { getImageUrl, handleImageError, hasImage } from "@/lib/imageUrl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -137,7 +142,7 @@ function ReferEarnBanner({ user }: { user: any }) {
   );
 }
 
-export default function Home() {
+export default function Home({directChef}: {directChef?:string} = {}) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutCategoryId, setCheckoutCategoryId] = useState<string>("");
@@ -188,7 +193,29 @@ export default function Home() {
     longitude: number;
     distance: number;
   } | null>(null);
-  const { user } = useAuth();
+  const { user, userToken, isLoading: profileLoading } = useAuth();
+  const [entry,setEntry]=useState<string>();
+  const [menuHint,setMenuHint]=useState<MenuHint & {chef:string}>();
+  const [guestCheckout,setGuestCheckout]=useState(false);
+  const login=useMenuLogin(menuHint?.destination??"");
+  const checkoutHint=directChef && menuHint?.chef===directChef && !userToken && !guestCheckout ? menuHint : undefined;
+  const waitingForProfile=!!directChef && !!userToken && profileLoading;
+  const [pinBusy,setPinBusy]=useState(false);
+  const [pinError,setPinError]=useState(false);
+  const profilePin=directChef && user ? savedAddress(user)?.pincode : undefined;
+  useEffect(()=>{
+    if(directChef)void compareEntry(directChef,userToken,h=>setMenuHint({...h,chef:directChef})).then(result=>{if(result)setEntry(result);});
+  },[directChef,userToken]);
+  const {data:brand}=useQuery<Chef|null>({
+    queryKey:["direct-public-kitchen",directChef],
+    enabled:!!directChef && /^[a-zA-Z0-9_-]{1,128}$/.test(directChef),
+    queryFn:async({signal})=>{
+      const r=await fetch(getApiUrl("/api/chefs/"+encodeURIComponent(directChef!)),{signal,credentials:"omit"});
+      if(!r.ok)return null;
+      const kitchen=await r.json();
+      return kitchen?.id===directChef ? kitchen : null;
+    }
+  });
 
   const { registerPush: registerCustomerPush } = usePushNotifications(user?.id || null, "customer");
 
@@ -225,6 +252,19 @@ export default function Home() {
 
   // Get delivery location from Context (syncs with CheckoutDialog)
   const { location: deliveryLocation } = useDeliveryLocation();
+  const pin=deliveryLocation.pincode||"";
+  const historyEnabled=!!(directChef && isCheckoutOpen && user?.id && userToken && pin &&
+    !completeForPin(savedAddress(user),pin));
+  const historyAddress=useQuery({
+    queryKey:["menu-last-delivery",user?.id,userToken,pin],
+    enabled:historyEnabled,retry:false,gcTime:0,
+    queryFn:async({signal})=>{
+      const response=await fetch(getApiUrl("/api/orders"),{headers:{Authorization:"Bearer "+userToken},
+        signal:AbortSignal.any([signal,AbortSignal.timeout(6500)]),cache:"no-store"});
+      return response.ok?previousMenuAddress(await response.json(),user!.id,pin):null;
+    }
+  });
+  const loadingContact=waitingForProfile || (historyEnabled && historyAddress.isLoading);
 
   // Use WebSocket for real-time chef status and product availability updates
   const { chefStatuses, productAvailability, wsConnected } = useCustomerNotifications();
@@ -279,6 +319,10 @@ export default function Home() {
 
         // FIRST: Check if address was already validated in checkout (from Context)
         if (deliveryLocation.isInZone && deliveryLocation.address) {
+          if (directChef && deliveryLocation.latitude && deliveryLocation.longitude &&
+              (userLatitude !== deliveryLocation.latitude || userLongitude !== deliveryLocation.longitude)) {
+            setUserLocation(deliveryLocation.latitude, deliveryLocation.longitude);
+          }
           setUserInDeliveryZone(true);
           setDeliveryZoneDetected(true);
           setIsDetectingLocation(false);
@@ -317,7 +361,7 @@ export default function Home() {
 
   // ── Show Street Refinement Sheet after pincode validation ─────────────────
   useEffect(() => {
-    if (!userInDeliveryZone || !deliveryLocation.pincode) return;
+    if (directChef || !userInDeliveryZone || !deliveryLocation.pincode) return;
 
     try {
       const stored = getStoredStreetRefinement();
@@ -490,6 +534,14 @@ export default function Home() {
   }) : [];
   const eligibleCategoryIds = new Set(eligibleProducts.map(product => product.categoryId));
   const visibleCategories = categories.filter(category => eligibleCategoryIds.has(category.id));
+  const linkedKitchen = directChef ? chefsFilteredByPincode.find(c=>c.id===directChef) : undefined;
+  const profile=linkedKitchen ?? brand;
+  const linkedOpen = linkedKitchen && linkedKitchen.isActive !== false &&
+    (chefStatuses[linkedKitchen.id] ?? (linkedKitchen as Chef & {isCurrentlyOpen?:boolean}).isCurrentlyOpen ?? true);
+  const linkedProducts = linkedKitchen ? eligibleProducts.filter(p=>p.chefId===linkedKitchen.id) : [];
+  const linkedCategories = directChef ? visibleCategories.filter(c=>linkedProducts.some(p=>p.categoryId===c.id)) : [];
+  const linkedCount = directChef ? carts.filter(c=>c.chefId===directChef)
+    .reduce((total,c)=>total+c.items.reduce((n,i)=>n+i.quantity,0),0) : 0;
   const chefMatchesCategory = (chef: { id: string }, categoryId: string) =>
     eligibleProducts.some(product => product.chefId === chef.id && product.categoryId === categoryId);
 
@@ -500,6 +552,7 @@ export default function Home() {
   }, [deliveryLocation.pincode, userLatitude, userLongitude]);
 
   const handleAddToCart = (product: Product, specialInstructions?: string) => {
+    if (directChef && product.chefId !== directChef) return;
     const category = categories.find((c: Category) => c.id === product.categoryId);
     const categoryName = category?.name || "Unknown";
 
@@ -591,6 +644,7 @@ export default function Home() {
 
   // ✅ Called when checkout creates order successfully
   const handleCheckout = (categoryId: string, chefId?: string) => {
+    if (directChef && chefId !== directChef) return;
     // ZOMATO-STYLE: Check if user is in delivery zone before allowing checkout
     if (!userInDeliveryZone && !userLatitude && !userLongitude) {
       toast({
@@ -720,7 +774,7 @@ export default function Home() {
       setIsReturningToCheckout(true);
       try {
         const res = await api.get("/api/pending-checkouts/latest");
-        setResumePaymentData(res.data || null);
+        setResumePaymentData(directChef && res.data?.chefId !== directChef ? null : res.data || null);
         setIsCheckoutOpen(true);
       } catch (err) {
         setIsCheckoutOpen(true); // Fallback
@@ -742,6 +796,7 @@ export default function Home() {
 
   // ✅ Called when checkout dialog closes
   const handleCheckoutClose = () => {
+    setGuestCheckout(false);
     setIsCheckoutOpen(false);
     setIsReturningToCheckout(false);
     setResumePaymentData(null); // Clear pending checkout data so next checkout is clean
@@ -972,6 +1027,10 @@ export default function Home() {
   const { setDeliveryLocation } = useDeliveryLocation();
 
   const handlePincodeSubmitted = (pincode: string, latitude: number, longitude: number) => {
+    if(directChef){
+      setIsCategoryMenuOpen(false);
+      setPinError(false);
+    }
     console.log("[Home] Pincode submitted:", pincode, "Coordinates:", latitude, longitude);
 
     // Store pincode and coordinates in delivery location context
@@ -979,7 +1038,8 @@ export default function Home() {
       pincode,
       latitude,
       longitude,
-      source: "pincode"
+      source: "pincode",
+      ...(directChef ? {areaName:"PIN "+pincode,address:null,isInZone:false,distance:null,validatedAt:new Date().toISOString()} : {})
     });
 
     // Store coordinates in localStorage for Hero component access
@@ -999,6 +1059,20 @@ export default function Home() {
     // Close pincode modal
     setIsPincodeModalOpen(false);
   };
+
+  useEffect(()=>{
+    if(!directChef || !profilePin || !/^\d{6}$/.test(profilePin) || deliveryLocation.pincode || isPincodeModalOpen)return;
+    const controller=new AbortController();
+    setPinBusy(true);
+    validateMenuPin(profilePin,controller.signal).then(data=>{
+      if(controller.signal.aborted)return;
+      if(data.success && Number.isFinite(data.latitude) && Number.isFinite(data.longitude))
+        handlePincodeSubmitted(profilePin,data.latitude,data.longitude);
+      else setPinError(true);
+    }).catch(()=>{if(!controller.signal.aborted)setPinError(true);})
+      .finally(()=>{if(!controller.signal.aborted)setPinBusy(false);});
+    return ()=>{controller.abort();setPinBusy(false);};
+  },[directChef,profilePin,deliveryLocation.pincode,isPincodeModalOpen,user?.id]);
 
   // Listen for chef status updates and show notifications
   useEffect(() => {
@@ -1032,7 +1106,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background pb-16 md:pb-0">
-      <Header
+      {!directChef && <Header
         cartItemCount={totalItems}
         onCartClick={() => setIsCartOpen(true)}
         onMenuClick={() => setIsMenuOpen(true)}
@@ -1047,12 +1121,9 @@ export default function Home() {
             setSelectedCategoryTab("all");
           }
         }}
-      />
-
-
-
+      />}
       <main className="flex-1">
-        {!isSubscriptionOpen && (
+        {!directChef && !isSubscriptionOpen && (
           <ActiveOrderBanner
             isPaymentOpen={isPaymentQROpen}
             isCheckoutOpen={isCheckoutOpen}
@@ -1061,7 +1132,7 @@ export default function Home() {
         )}
 
         {/* ── STEP 4: Resume pending order banner ────────────────────────── */}
-        {pendingCheckout && !isPaymentQROpen && !isCheckoutOpen && !isSubscriptionOpen && (
+        {pendingCheckout && (!directChef || pendingCheckout.chefId===directChef) && !isPaymentQROpen && !isCheckoutOpen && !isSubscriptionOpen && (
           <div className="fixed bottom-16 left-0 right-0 z-[55] px-4 pointer-events-none">
 
             <div className="max-w-2xl mx-auto pointer-events-auto">
@@ -1096,8 +1167,8 @@ export default function Home() {
             </div>
           </div>
         )}
-        <Hero />
-        <InstallPrompt blocked={!streetRefinementDone || Boolean(pendingCheckout) || isReturningToCheckout || isCheckoutOpen ||
+        {!directChef && <Hero />}
+        <InstallPrompt blocked={!!directChef || !streetRefinementDone || Boolean(pendingCheckout) || isReturningToCheckout || isCheckoutOpen ||
           isPaymentQROpen || isLoginOpen || isPincodeModalOpen || showAddressModal || showStreetSheet ||
           isAddressVerificationOpen || isDetectingLocation || isSubscriptionOpen || isCartOpen ||
           isMenuOpen || isChefListOpen || isCategoryMenuOpen} />
@@ -1112,6 +1183,54 @@ export default function Home() {
           onSkip={handleStreetRefinementSkip}
         />
 
+        {directChef ? <section className="max-w-xl mx-auto p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">Powered by <strong className="text-primary">RotiHai</strong></span>
+            <Button variant="outline" onClick={()=>setIsPincodeModalOpen(true)}>
+              {deliveryLocation.pincode ? "Deliver to "+deliveryLocation.pincode+" · Change" : "Enter delivery PIN"}
+            </Button>
+          </div>
+          {profile && <div className="flex items-center gap-3">
+            <Avatar className="h-16 w-16">
+              {hasImage(profile.image) && <AvatarImage className="object-cover" alt="" src={getImageUrl(profile.image)}/>}
+              <AvatarFallback>{profile.name.trim().slice(0,2).toUpperCase()}</AvatarFallback>
+            </Avatar>
+            <h1 className="min-w-0 font-bold text-xl break-words">{profile.name}</h1>
+          </div>}
+          {entry==="different" && <p role="status">This browser is signed in to a different account. Check the account before ordering. No account was switched.</p>}
+          {entry==="unavailable" && <p role="status">This WhatsApp link has expired or is unavailable. You can still use the public menu.</p>}
+          {!isCheckoutOpen && !userToken && menuHint?.chef===directChef && menuHint && <div className="rounded-xl border p-3 space-y-2">
+            <strong>Use WhatsApp number ending in {menuHint.suffix}</strong>
+            <p className="text-sm">Verify once to fill your mobile number and load your saved delivery address.</p>
+            <MenuLogin login={login} other={()=>setIsLoginOpen(true)}/>
+          </div>}
+          {profilePin && deliveryLocation.pincode && profilePin!==deliveryLocation.pincode &&
+            <Button variant="outline" disabled={pinBusy} onClick={async()=>{
+              setPinBusy(true);
+              try{
+                const data=await validateMenuPin(profilePin,new AbortController().signal);
+                if(!data.success || !Number.isFinite(data.latitude)||!Number.isFinite(data.longitude))throw Error();
+                handlePincodeSubmitted(profilePin,data.latitude,data.longitude);
+              }catch{setIsPincodeModalOpen(true);}finally{setPinBusy(false);}
+            }}>Use saved address · {profilePin}</Button>}
+          {pinError && !deliveryLocation.pincode && <p role="alert">Please check your delivery PIN or enter another one.</p>}
+          {pinBusy || isDetectingLocation ? <p>Checking delivery…</p> :
+            !shouldLoadMenu ? <p>Enter your delivery PIN to check availability and see this kitchen’s menu.</p> :
+            chefsLoading || categoriesLoading || productsLoading ? <p>Loading menu…</p> :
+            !linkedKitchen ? <p>This kitchen is unavailable here. Check your delivery PIN or reopen the link from WhatsApp.</p> :
+            <>
+              {!linkedOpen ? <p>This kitchen is closed. Please try again later.</p> :
+                !linkedCategories.length ? <p>No items available right now.</p> :
+                linkedCategories.map(category => <Button key={category.id} variant="outline"
+                  className="w-full h-auto flex justify-between p-4" onClick={()=>{
+                    setSelectedChefForMenu(linkedKitchen);
+                    setSelectedCategoryForMenu(category);
+                    setIsCategoryMenuOpen(true);
+                  }}>{category.name} <span>View items →</span></Button>)}
+            </>}
+          {!!linkedCount && <Button className="w-full" onClick={()=>setIsCartOpen(true)}>View cart · {linkedCount}</Button>}
+          {!user && menuHint?.chef!==directChef && <Button variant="ghost" onClick={()=>setIsLoginOpen(true)}>Sign in for saved addresses</Button>}
+        </section> : <>
         {/* ── Subscription Promo Card — always visible, opens existing SubscriptionDrawer ── */}
         <section
           className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 pt-4 pb-1"
@@ -1805,10 +1924,11 @@ export default function Home() {
             </>
           )}
         </section>
+        </>}
       </main>
 
 
-      <Footer />
+      {!directChef && <><Footer />
 
       {/* Mobile Bottom Navigation - Zomato Style */}
       <nav className="fixed bottom-0 left-0 right-0 bg-background border-t shadow-lg z-50 md:hidden safe-area-inset-bottom">
@@ -1873,7 +1993,7 @@ export default function Home() {
             <span className="text-[10px] font-medium">{user ? 'Profile' : 'Sign In'}</span>
           </button>
         </div>
-      </nav>
+      </nav></>}
 
       {/* Floating WhatsApp Support Button - Adjusted for mobile nav */}
       {/* <Button
@@ -1907,11 +2027,11 @@ export default function Home() {
       />
 
       <CategoryMenuDrawer
-        isOpen={isCategoryMenuOpen}
+        isOpen={isCategoryMenuOpen && (!directChef || (!!linkedOpen && selectedChefForMenu?.id===directChef))}
         onClose={() => setIsCategoryMenuOpen(false)}
         category={selectedCategoryForMenu}
         chef={selectedChefForMenu}
-        products={products.filter(p => chefsFilteredByPincode.some(chef => chef.id === p.chefId))}
+        products={directChef ? linkedProducts : products.filter(p => chefsFilteredByPincode.some(chef => chef.id === p.chefId))}
         onAddToCart={handleAddToCart}
         onUpdateQuantity={updateQuantity}
         cartItems={
@@ -1935,6 +2055,7 @@ export default function Home() {
 
       {/* ✅ Sidebar + Checkout Dialog */}
       <CartSidebar
+        directChef={directChef}
         isOpen={isCartOpen}
         pincode={deliveryLocation.pincode || undefined}
         onClose={() => setIsCartOpen(false)}
@@ -1953,8 +2074,27 @@ export default function Home() {
         }}
       />
 
+      {isCheckoutOpen && (checkoutHint || loadingContact) && !isLoginOpen &&
+        <Dialog open onOpenChange={open=>{if(!open)handleCheckoutClose();}}>
+          <DialogContent className="max-w-sm max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Delivery details</DialogTitle>
+              <DialogDescription>{checkoutHint
+                ? login.mode==="waiting" ? "Checking your WhatsApp confirmation. If you already approved, stay here." : "Confirm your WhatsApp number to fill your name, mobile and saved address."
+                : "Loading your saved details…"}</DialogDescription>
+            </DialogHeader>
+            {checkoutHint && <>
+              <strong>WhatsApp · +91 ••••••{checkoutHint.suffix}</strong>
+              <MenuLogin login={login} other={()=>setIsLoginOpen(true)}/>
+              <Button variant="ghost" onClick={()=>{login.stop();login.setMode("otp");setGuestCheckout(true)}}>Enter details manually</Button>
+            </>}
+          </DialogContent>
+        </Dialog>}
       <CheckoutDialog
-        isOpen={isCheckoutOpen}
+        key={directChef ? JSON.stringify([directChef,user?.id,deliveryLocation.pincode]) : "marketplace"}
+        storefront={!!directChef}
+        isOpen={isCheckoutOpen && !checkoutHint && !loadingContact}
+        previousAddress={historyEnabled?historyAddress.data:null}
         onClose={handleCheckoutClose}
         cart={selectedCart} // Use selectedCart for the checkout dialog
         initialData={resumePaymentData} // 🆕 Auto-fill from pending checkout
@@ -2002,6 +2142,7 @@ export default function Home() {
         isOpen={isLoginOpen}
         onClose={() => setIsLoginOpen(false)}
         onLoginSuccess={() => {
+          if(directChef && isCheckoutOpen)return;
           window.location.reload();
         }}
       />

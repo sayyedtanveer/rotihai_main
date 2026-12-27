@@ -15,6 +15,14 @@ export class MockProvider implements Provider {
 }
 
 export function messagePayload(reply:Reply){
+  if(reply.menuUrl){
+    const url=new URL(reply.menuUrl);
+    if(url.origin!=="https://rotihai-qa-frontend.onrender.com" || url.username || url.password ||
+       !url.pathname.startsWith("/order/") || !reply.label || reply.label.length>20 || reply.menuUrl.length>2000)
+      throw Error("Invalid menu destination");
+    return {type:"interactive",interactive:{type:"cta_url",body:{text:reply.body},
+      action:{name:"cta_url",parameters:{display_text:reply.label,url:url.href}}}};
+  }
   if(reply.native){
     const {catalog,ids}=reply.native;
     if(!ids.length||ids.length>30||new Set(ids).size!==ids.length)throw Error("Invalid menu");

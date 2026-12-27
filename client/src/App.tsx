@@ -216,7 +216,9 @@ function Router() {
       <Route path="/delivery/dashboard" ><OperationalDashboard role="delivery"/></Route>
 
       {/* ---------- USERROUTES ---------- */}
-      <Route path="/" component={Home} />
+      <Route path="/"><Home /></Route>
+      {window.location.origin==="https://rotihai-qa-frontend.onrender.com" &&
+        <Route path="/order/:chef/:slug?">{({chef}) => <Home key={chef} directChef={chef}/>}</Route>}
       <Route path="/landing" component={Landing} />
 
       {/* Protected (requires JWT or replit user) */}

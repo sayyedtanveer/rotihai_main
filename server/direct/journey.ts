@@ -6,6 +6,7 @@ import {sku} from "./nativeCatalog";
 import {languages,locales,translator,type Locale,type Word} from "./words";
 
 export const configSchema=z.object({
+  orderingMode:z.enum(["web","chat"]).optional(),
   name:z.string().trim().min(1).max(60), welcome:z.string().trim().max(200),
   languages:z.array(z.enum(["en","hi","hinglish"])).min(1).max(3).refine(a=>new Set(a).size===a.length),
   ordering:z.boolean(),support:z.boolean(),minutes:z.number().int().min(5).max(1440)
@@ -16,6 +17,7 @@ export type Input={text?:string;token?:string;point?:[number,number];media?:stri
 export type Choice={id:string;title:string;description?:string};
 type Native={catalog:string;ids:string[];flow?:string;draft?:boolean};
 export type Reply={notification?:{stage:string;locale:string};body:string;choices:Choice[];label:string;image?:string;
+  menuUrl?:string;
  native?:Native;flow?:{catalog:string;id:string;token:string;draft?:boolean}};
 export type Item={chef:string;category:string;categoryId?:string;veg?:boolean;id:string;variantId?:string;name:string;description:string;image?:string;
   stock:number;price:number;offer?:number;limit?:number;size?:string};
@@ -27,10 +29,15 @@ type State="LANGUAGE_SELECTION"|"MAIN_MENU"|"CATEGORY_SELECTION"|"PRODUCT_SELECT
   "QUANTITY_SELECTION"|"ITEM_INSTRUCTIONS"|"CART_REVIEW"|"LINE"|"CART_NOTE"|"ADDRESS_SELECTION"|
   "ADDRESS_CAPTURE"|"LOCATION"|"DELIVERY_VALIDATION"|"CHECKOUT_QUOTE"|"READY_FOR_CHECKOUT"|"HUMAN_HANDOVER"|"CANCELLED";
 export type Session={question?:string;questionRead?:boolean;state:State;lang:Locale;cart:Line[];rev:number;until:number;page:number;buttons:Record<string,Action>;
+  webProof?:string;
+  browserLogin?:{binding:string;button?:string;until:number;state:"ready"|"waiting"|"approved"|"denied"};
   picks?:Record<string,{id:string;variantId?:string;unit?:number;label?:string}>;codes?:string[];categoriesOnly?:boolean;
   shownCatalog?:string;formToken?:string;textMenu?:boolean;editingCart?:boolean;
   category?:string;product?:string;selected?:Line;address?:Address;note?:string;quote?:Review;error?:string;last:number};
 export type Context={config:Config;chef:string;catalog:Item[];open:boolean;now:number;binding:string;
+  qaWeb?:boolean;
+  storeName?:string;
+  webPath?:(session:Session)=>string;
   native?:Native;
   guided?:boolean;
   quote:(items:Line[],fields:string[],point:[number,number])=>Promise<Review>};
@@ -165,6 +172,20 @@ export async function advance(previous:Session|undefined,input:Input,at:number,c
       CHECKOUT_QUOTE:"ADDRESS_SELECTION",READY_FOR_CHECKOUT:"CART_REVIEW",MAIN_MENU:"LANGUAGE_SELECTION"} as Partial<Record<State,State>>)[s.state]??"MAIN_MENU");
   }
   else if(action?.op==="language"){s.lang=action.value as Locale;move("MAIN_MENU");}
+  else if(ctx.qaWeb && (action?.op==="webMenu" || action?.op==="webTrack") && s.state==="MAIN_MENU"){
+    const track=action.op==="webTrack";
+    if(track || (active && items.length && /^[A-Za-z0-9_-]{1,128}$/.test(ctx.chef))){
+      const path=track?"/my-orders":ctx.webPath?.(s)??"/order/"+ctx.chef+"?source=whatsapp";
+      const title=translator(s.lang)(track?"webTrack":"webMenu");
+      s.until=now+cfg.minutes*60000;
+      if(!track && ctx.webPath){
+        return {session:s,reply:{body:cfg.name,choices:[],label:title,
+          menuUrl:"https://rotihai-qa-frontend.onrender.com"+path}};
+      }
+      return {session:s,reply:{body:cfg.name+" · "+title+"\nhttps://rotihai-qa-frontend.onrender.com"+path,choices:[],label:title}};
+    }
+    fail(active?"unavailable":"closed");
+  }
   else if(action?.op==="help")notice="guide";
   else if(action?.op==="next")s.page++;
   else if(!active){fail("closed");resetQuote();move("MAIN_MENU");}
@@ -348,6 +369,16 @@ function render(s:Session,ctx:Context,notice?:Word):Reply{
       for(const l of cfg.languages)add("language",languages[locales.indexOf(l)],l);
       break;
     case "MAIN_MENU":
+      if(ctx.qaWeb){
+        body=cfg.welcome+"\n*"+cfg.name+"*";
+        if(ctx.open && cfg.ordering && menu.length)add("webMenu",t("orderFood"));
+        else body+="\n"+t(ctx.open&&cfg.ordering?"unavailable":"closed");
+        option("webTrack");
+        if(cfg.support)add("talk",t("webSupport"));
+        if(s.cart.length)option("cart");
+        if(cfg.languages.length>1)body+="\n"+t("webLanguage");
+        break;
+      }
       if((ctx.guided||ctx.native) && ctx.open && cfg.ordering){
         body=cfg.welcome+"\n*"+cfg.name+"*";
         if(guided && menu.length && menu.length<=6 && !s.cart.length){

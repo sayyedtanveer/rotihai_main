@@ -249,4 +249,8 @@ RH-167 QA catalog eligibility and guided quantities — DirectCommerce, catalogW
 
 RH-167 guided cart | journey.ts, words.ts | direct-guided-cart.test.ts covers bulk variants, removal, stale selections, isolation, same-session address reuse, fresh prices and final consent | hosted mobile evidence pending
 
+RH-167 | QA web entry | Direct session, journey and commerce profile to /order/:chef and existing Home, CategoryMenuDrawer, CartSidebar, CheckoutDialog | direct-web-menu.test.ts and mobile preview | Hosted order, receipt and provider evidence pending
+
+RH-167 | Public storefront and restricted WhatsApp context | shared/storefront, Direct session and webEntry, Home, CheckoutDialog | direct-storefront tests, QA mobile browser preview | Device, repeat registration, order and notification evidence pending
+
 RH-167 Direct timing | store, session, dispatchSlots | disposable PostgreSQL concurrency and replay checks | hosted WhatsApp delivery timing pending

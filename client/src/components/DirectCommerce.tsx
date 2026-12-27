@@ -11,6 +11,8 @@ type Hotel = {
   status: string;
   menuSync?:{message:string;last?:string};
   canInspectCatalog?:boolean;
+  canSetOrderingMode?:boolean;
+  storefront?:string;
   verified: boolean;
   expires: string | null;
   demo: boolean;
@@ -21,6 +23,7 @@ type Hotel = {
     name: string;
     welcome: string;
     ordering: boolean;
+    orderingMode?: "web" | "chat";
     support: boolean;
     languages: string[];
     minutes: number;
@@ -446,6 +449,7 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                             welcome: v.welcome,
                             languages: f.getAll("language"),
                             ordering: f.has("ordering"),
+                            ...(f.has("orderingMode") ? {orderingMode:v.orderingMode} : {}),
                             support: f.has("support"),
                             minutes: h.config?.minutes ?? 30,
                           },
@@ -519,6 +523,13 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                         <label>
                           <input name="ordering" type="checkbox" defaultChecked={h.config?.ordering} /> Orders
                         </label>
+                        {h.canSetOrderingMode && <label>Order food opens
+                          <select name="orderingMode" className={input} defaultValue={h.config?.orderingMode ?? "web"}>
+                            <option value="web">Web menu (QA default)</option>
+                            <option value="chat">WhatsApp chat</option>
+                          </select>
+                          <small>Existing chat carts stay in WhatsApp.</small>
+                        </label>}
                         <label>
                           <input name="support" type="checkbox" defaultChecked={h.config?.support} /> Human
                           handover
@@ -536,6 +547,10 @@ export function Commerce({ partner = false, expanded=false }: { partner?: boolea
                     </form>
                   </details>
                 )}
+                {h.storefront && window.location.origin==="https://rotihai-qa-frontend.onrender.com" &&
+                  <Button variant="outline" onClick={()=>run(()=>navigator.clipboard.writeText(window.location.origin+h.storefront),"Public menu link copied.")}>
+                    Copy public web menu link
+                  </Button>}
                 {h.url ? (
                   <div className="flex flex-wrap gap-2">
                     <a href={h.url} target="_blank" rel="noreferrer" className="underline">

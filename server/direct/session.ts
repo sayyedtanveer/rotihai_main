@@ -2,6 +2,8 @@ import type {PoolClient} from "pg";
 import type {Runtime,Inbox} from "./store";
 import {advance,wantsBot,configSchema,type Session,type Input,type Reply} from "./journey";
 import {seal,unseal} from "./seal";
+import {issueEntry} from "./webEntry";
+import {storefrontPath} from "../../shared/storefront";
 import {digest,openWindow} from "./protocol";
 
 export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:number){
@@ -35,6 +37,13 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const scope=c+":"+v.id;
   const input=e.sealed_input?unseal<Input>(rt.key,c+":"+e.message_key,e.sealed_input):{};
   const previous=v.sealed_session?unseal<Session>(rt.key,scope,v.sealed_session):undefined;
+  if(rt.env==="qa" && rt.shared && rt.pilot && input.token?.startsWith("login.")){
+    if(previous && v.state==="OPEN" && v.journey_revision===link.journey_revision &&
+       (await import("./browserLogin")).decideLogin(previous,input.token)){
+      await db.query("UPDATE wa_conversations SET sealed_session=$2 WHERE id=$1",[v.id,seal(rt.key,scope,previous)]);
+    }
+    return true;
+  }
   if(previous?.state==="HUMAN_HANDOVER" && !wantsBot(previous,input)){
     if(input.text){
       previous.question=input.text.slice(0,500);
@@ -50,6 +59,9 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
   const {catalog}=await import("./catalog");
   const ctx=await catalog(link.chef_id,cfg,digest(rt.key,scope+":"+v.version),v.id);
   ctx.guided=!!rt.shared && rt.env==="qa";
+  ctx.qaWeb=ctx.guided && cfg.orderingMode!=="chat";
+  if(ctx.qaWeb)ctx.webPath=s=>storefrontPath(ctx.chef,ctx.storeName||cfg.name)+
+    "#wa="+issueEntry(rt.key,ctx.chef,c,v.id,s,Date.now());
   if(rt.shared && process.env.DIRECT_META_CATALOG_QA==="true"){
     await db.query("SAVEPOINT optional_menu");
     try{await (await import("./catalogWorker")).nativeContext(db,rt,c,ctx);}

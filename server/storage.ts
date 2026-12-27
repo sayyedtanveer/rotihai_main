@@ -76,6 +76,7 @@ export interface IStorage {
 
   // 🆕 Product Variant methods
   getVariantsByProductId(productId: string): Promise<ProductVariant[]>;
+  getPublicMenuVariants(ids: string[]): Promise<Map<string, ProductVariant[]>>;
   getVariantById(variantId: string): Promise<ProductVariant | undefined>;
   createVariant(variant: InsertProductVariant): Promise<ProductVariant>;
   updateVariant(variantId: string, variant: Partial<InsertProductVariant>): Promise<ProductVariant | undefined>;
@@ -753,6 +754,22 @@ export class MemStorage implements IStorage {
       where: (v, { eq, and }) => and(eq(v.productId, productId), eq(v.isActive, true)),
       orderBy: (v) => v.sortOrder,
     });
+  }
+
+  async getPublicMenuVariants(ids: string[]): Promise<Map<string, ProductVariant[]>> {
+    const grouped = new Map<string, ProductVariant[]>();
+    // Bound query size and pool use during cold cache refreshes.
+    for (let offset=0; offset<ids.length; offset+=500) {
+      const rows = await db.select().from(productVariants)
+        .where(and(inArray(productVariants.productId,ids.slice(offset,offset+500)),eq(productVariants.isActive,true)))
+        .orderBy(productVariants.productId,productVariants.sortOrder);
+      for (const row of rows) {
+        const group = grouped.get(row.productId);
+        if (group) group.push(row);
+        else grouped.set(row.productId,[row]);
+      }
+    }
+    return grouped;
   }
 
   async getVariantById(variantId: string): Promise<ProductVariant | undefined> {

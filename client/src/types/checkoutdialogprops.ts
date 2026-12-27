@@ -1,6 +1,8 @@
 import { CategoryCart } from "./categorycart";
 
 export interface CheckoutDialogProps {
+  storefront?: boolean;
+  previousAddress?: Record<string,string>|null;
   isOpen: boolean;
   onClose: () => void;
   cart: CategoryCart | null;

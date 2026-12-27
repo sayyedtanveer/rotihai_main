@@ -326,6 +326,15 @@ try {
   if (!agreementLifecycle && !gstBilling && !assistedIntake) {
   const verification = (await main.query("SELECT is_active,onboarding_required FROM public.chefs WHERE id='legacy-chef'")).rows[0];
   assert.deepEqual(verification, { is_active: true, onboarding_required: false });
+  await main.query("BEGIN");
+  try {
+    await main.query("INSERT INTO public.business_onboarding_cases(id,chef_id,requirements) VALUES(gen_random_uuid(),'legacy-chef','[]')");
+    await main.query("INSERT INTO public.orders(id,chef_id,status) VALUES ('legacy-test','legacy-chef','confirmed')");
+    const accepted=await main.query("UPDATE public.orders SET status='accepted_by_chef' WHERE id='legacy-test' RETURNING chef_id");
+    assert.equal(accepted.rows[0].chef_id,"legacy-chef");
+    assert.deepEqual((await main.query("SELECT is_active,onboarding_required FROM public.chefs WHERE id='legacy-chef'")).rows[0],verification);
+    console.log("PASS legacy Partner accepts order during pending onboarding without changing activation");
+  } finally { await main.query("ROLLBACK"); }
   await main.query("INSERT INTO public.chefs(id,category_id) VALUES ('new-chef','fixture-category')");
   await main.query("INSERT INTO public.delivery_personnel(id,status) VALUES ('new-rider','offline')");
   await assert.rejects(main.query("UPDATE public.chefs SET is_active=true WHERE id='new-chef'"), {code:"23514"});
