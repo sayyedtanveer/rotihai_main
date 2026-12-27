@@ -56,7 +56,7 @@ type Draft = {
 };
 type Event = { revision: number; to_state: string; reason: string | null; created_at: string };
 type Detail = { case: Draft; history: Event[]; availableActions: string[] };
-type Subject = { id: string; name: string; isActive: boolean };
+type Subject = { id: string; name: string; isActive: boolean; legacyOperational?: boolean };
 type QueuePage = { cases: Draft[]; nextOffset?: number };
 
 function queueHref(view: string, queue: QueueFilter, options: { caseId?: string; show?: string; start?: string } = {}) {
@@ -317,9 +317,11 @@ function OnboardingWorkspace({ section, intent, caseId, queueFilter, legacyFilte
             <select required className="h-10 rounded-md border bg-background px-2" value={subjectId}
               disabled={subjects.isPending || subjects.isError || create.isPending} onChange={event => { create.reset(); setSubjectId(event.target.value); }}>
               <option value="">Select an existing profile</option>
-              {subjects.data?.filter(item => item.isActive === false).map(item =>
-                <option key={item.id} value={item.id}>{item.name}</option>)}
+              {subjects.data?.filter(item => item.isActive === false || (kind==="partner" && item.legacyOperational)).map(item =>
+                <option key={item.id} value={item.id}>{item.name}{kind==="partner" && item.legacyOperational ? " · Active · Complete onboarding" : ""}</option>)}
             </select>
+            {kind==="partner" && subjects.data?.some(item=>item.id===subjectId && item.legacyOperational) &&
+              <span className="text-muted-foreground">This Partner stays active while you collect documents. Existing hours and order checks still apply.</span>}
           </label>
           {kind === "rider" && !existing.data && <label className="grid gap-1 text-sm">
             Delivery mode

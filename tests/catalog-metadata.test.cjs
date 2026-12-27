@@ -86,7 +86,7 @@ function adminHarness(){
  const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  let creates=0;
  const storage={...h.storage,updateProduct:h.storage.updateProduct.bind(h.storage),createProduct:async(data,command,actor)=>{creates++;if(command?.catalogMetadataAction==='verify')throw new meta.CatalogMetadataError(400,'Create draft first');const p={...product,...data};return {...p,catalogMetadata:meta.updateCatalogMetadata(p,{},[],command,actor)};}};
- new Function('app','requireAdminOrManager','storage','insertProductSchema','fromZodError','parseMetadataCommand','CatalogMetadataError','invalidateCachePrefix','broadcastProductAvailabilityUpdate','console',code)(app,()=>()=>{},storage,schema.insertProductSchema,e=>e,meta.parseMetadataCommand,meta.CatalogMetadataError,cache.invalidateCachePrefix,p=>events.push(p),{log(){},error(){}});
+ new Function('app','requireAdminOrManager','storage','insertProductSchema','fromZodError','parseMetadataCommand','CatalogMetadataError','invalidateCachePrefix','broadcastProductAvailabilityUpdate','console','menuTaxStatus',code)(app,()=>()=>{},storage,schema.insertProductSchema,e=>e,meta.parseMetadataCommand,meta.CatalogMetadataError,cache.invalidateCachePrefix,p=>events.push(p),{log(){},error(){}},async()=>({}));
  return {cache,h,creates:()=>creates,send:async(method,body,admin=manager)=>{let status=200,data;const res={status(n){status=n;return this;},json(v){data=v;return this;}};await handlers[method+' /api/admin/products'+(method==='PATCH'?'/:id':'')]({body,params:{id:'p'},admin},res);return {status,data};}};
 }
 test('actual Admin create/update handlers reject forged/unauthorized/stale metadata and invalidate public caches',async()=>{
