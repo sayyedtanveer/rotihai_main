@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { Readable } from "node:stream";
 import QRCode from "qrcode";
 import {GetObjectCommand,HeadObjectCommand,S3Client} from "@aws-sdk/client-s3";
 import {getSignedUrl} from "@aws-sdk/s3-request-presigner";
@@ -8,6 +9,42 @@ const roles = ["customer","partner","rider"] as const;
 type Role = typeof roles[number];
 const Bucket = "rotihai-qa-apks";
 const mime = "application/vnd.android.package-archive";
+
+// The R2 dashboard does not attach S3 user metadata. Verify the actual bytes
+// once per object revision and share the read across concurrent tester requests.
+const checks = new Map<Role, {identity:string; until:number; result:Promise<boolean>}>();
+function checkDashboardUpload(client:S3Client, role:Role, key:string, etag:string, bytes:number, sha:string) {
+  const identity = JSON.stringify([key,etag,bytes]);
+  const prior = checks.get(role);
+  if (prior?.identity === identity && prior.until > Date.now()) return prior.result;
+  const result = (async () => {
+    const signal = AbortSignal.timeout(30000);
+    const file = await client.send(new GetObjectCommand({Bucket,Key:key,IfMatch:etag}),{abortSignal:signal});
+    const stream = file.Body;
+    if (!(stream instanceof Readable)) return false;
+    const abort = () => stream.destroy(new Error("APK verification timed out"));
+    signal.addEventListener("abort",abort,{once:true});
+    try {
+      if (signal.aborted || file.ETag !== etag || file.ContentLength !== bytes || file.ContentType !== mime) return false;
+      const hash = createHash("sha256");
+      let size = 0;
+      for await (const chunk of stream) {
+        size += chunk.length;
+        if (size > bytes) return false;
+        hash.update(chunk);
+      }
+      return size === bytes && hash.digest("hex") === sha;
+    } finally {
+      signal.removeEventListener("abort",abort);
+      stream.destroy();
+    }
+  })().catch(()=>false);
+  checks.set(role,{identity,until:Date.now()+300000,result});
+  void result.then(ok => {
+    if (!ok && checks.get(role)?.result === result) checks.delete(role);
+  });
+  return result;
+}
 
 // Separate, read-only credentials scoped to the APK bucket. Never use the document store.
 async function privateBuild(role:Role, item:Record<string,unknown>) {
@@ -24,7 +61,10 @@ async function privateBuild(role:Role, item:Record<string,unknown>) {
   const object = {Bucket,Key:`android/${role}/${sha256}.apk`};
   try {
     const head = await client.send(new HeadObjectCommand(object),{abortSignal:AbortSignal.timeout(8000)});
-    if(head.ContentLength !== bytes || head.Metadata?.sha256 !== sha256 || head.ContentType !== mime) return {role};
+    if(head.ContentLength !== bytes || head.ContentType !== mime) return {role};
+    if (head.Metadata?.sha256 === undefined) {
+      if (!head.ETag || !await checkDashboardUpload(client,role,object.Key,head.ETag,bytes,sha256)) return {role};
+    } else if (head.Metadata.sha256 !== sha256) return {role};
     const ttl = Math.min(300,Math.floor((Date.parse(String(item.expiry))-Date.now())/1000));
     if (!(ttl > 60)) return {role};
     const expiry = new Date(Date.now()+ttl*1000).toISOString();
