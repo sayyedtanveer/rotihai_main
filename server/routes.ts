@@ -1456,7 +1456,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const catMap = new Map(categories.map(c => [c.id, c]));
       const chefMap = new Map(chefs.map(c => [c.id, c]));
 
-      const products = await Promise.all(filteredProducts.map(async (p) => {
+      const menuVariants = await storage.getPublicMenuVariants(filteredProducts.filter(p=>p.hasVariants).map(p=>p.id));
+      const products = filteredProducts.map((p) => {
         const cat = catMap.get(p.categoryId);
         const chef = p.chefId ? chefMap.get(p.chefId) : null;
 
@@ -1474,14 +1475,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
 
-        // 🆕 Load variants if product has them
-        let variants = undefined;
-        if (p.hasVariants) {
-          variants = await storage.getVariantsByProductId(p.id);
-        }
+        const variants = p.hasVariants ? menuVariants.get(p.id) ?? [] : undefined;
 
         return { ...p, catalogMetadata: publicCatalogMetadata(p, variants || []), effectiveMode, ...(variants && { variants }) };
-      }));
+      });
 
       if (productReadGeneration !== getCacheGeneration()) {
         return res.status(503).json({ message: "Menu changed during refresh. Please retry." });
