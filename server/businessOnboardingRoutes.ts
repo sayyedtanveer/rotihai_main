@@ -306,11 +306,15 @@ ${withInvites ? sql`,EXISTS (SELECT 1 FROM public.business_onboarding_invites i 
           }
         }
         const source = draft.kind === "partner"
-          ? sql`SELECT is_active FROM public.chefs WHERE id = ${draft.subjectId} FOR UPDATE`
+          ? sql`SELECT is_active, onboarding_required FROM public.chefs WHERE id = ${draft.subjectId} FOR UPDATE`
           : sql`SELECT is_active FROM public.delivery_personnel WHERE id = ${draft.subjectId} FOR UPDATE`;
         const subject = (await tx.execute(source)).rows[0];
         if (!subject) throw new DraftError(404, "The selected record does not exist.");
-        if (subject.is_active !== false) throw new DraftError(409, "Drafts require an inactive record.");
+        // Preserve a pre-rollout kitchen's trading status until the reviewed activation.
+        // Never accept a legacy marker from an HTTP request.
+        const liveLegacy = draft.kind === "partner" && !newDraft &&
+          subject.is_active === true && subject.onboarding_required === false;
+        if (!liveLegacy && subject.is_active !== false) throw new DraftError(409, "This active record cannot start a new application. Check existing applications.");
 
         const inserted = (await tx.execute(sql`INSERT INTO public.business_onboarding_cases
           (id, chef_id, rider_id, rider_mode, requirements)
@@ -320,7 +324,7 @@ ${withInvites ? sql`,EXISTS (SELECT 1 FROM public.business_onboarding_invites i 
           ON CONFLICT DO NOTHING RETURNING *`)).rows[0];
 
         if (!inserted) throw new DraftError(409, "An open application already exists for this record.");
-        if (draft.kind === "partner" && !newDraft) {
+        if (draft.kind === "partner" && !newDraft && !liveLegacy) {
           await tx.execute(sql`UPDATE public.chefs SET onboarding_required=true WHERE id=${draft.subjectId}`);
         }
         await tx.execute(sql`INSERT INTO public.business_onboarding_events

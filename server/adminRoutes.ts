@@ -1633,12 +1633,15 @@ export function registerAdminRoutes(app: Express) {
       const chefs = await storage.getChefs();
       // Compute runtime open/closed status (same logic as public /api/chefs endpoint)
       // so admin panel reflects auto-schedule and manual overrides accurately.
+      const legacy = new Set((await db.execute(sql`SELECT id FROM public.chefs c
+        WHERE c.is_active AND to_jsonb(c)->>'onboarding_required' = 'false'`)).rows.map(row=>row.id));
       const serializedChefs = chefs.map(chef => {
         const config = buildRestaurantConfig(chef as any);
         const status = calculateRestaurantStatus(config);
         return {
           ...chef,
           isActive: Boolean(chef.isActive),
+          legacyOperational: chef.isActive === true && legacy.has(chef.id),
           isCurrentlyOpen: status.isCurrentlyOpen,
           currentScheduleStatus: status.reason,
           nextOpeningTime: status.nextOpeningTime,
