@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 
 // Called inside the existing claim transaction. A blocked item keeps its retry budget.
-export async function reserveDelivery(db: PoolClient, connection: string, sender: string, job: string) {
+export async function reserveDelivery(db: PoolClient, connection: string, sender: string, job: string, onDue?:(ms:number)=>void) {
   const {
     rows: [row],
   } = await db.query(
@@ -17,12 +17,14 @@ export async function reserveDelivery(db: PoolClient, connection: string, sender
     [connection, sender],
   );
   if (row) return true;
-  await db.query(
+  const deferred=await db.query(
     `UPDATE wa_outbox SET next_attempt_at=greatest(clock_timestamp()+interval '250 ms',
  p.dispatch_after,(p.recipient_slots->>$2)::timestamptz)
  FROM wa_commerce_profiles p WHERE wa_outbox.id=$3 AND wa_outbox.connection_id=$1
- AND p.connection_id=wa_outbox.connection_id AND wa_outbox.state='pending'`,
+ AND p.connection_id=wa_outbox.connection_id AND wa_outbox.state='pending'
+ RETURNING ceil(1000*extract(epoch from (wa_outbox.next_attempt_at-clock_timestamp())))::int AS wait_ms`,
     [connection, sender, job],
   );
+  if(deferred.rows[0]?.wait_ms>0)onDue?.(deferred.rows[0].wait_ms);
   return false;
 }

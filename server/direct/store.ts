@@ -8,9 +8,7 @@ import {MockProvider,type Provider,type Result} from "./provider";
 export async function transaction<T>(pool:Pool,run:(db:PoolClient)=>Promise<T>){
   const db=await pool.connect();
   try {
-    await db.query("BEGIN");
-    await db.query("SET LOCAL search_path = public, pg_catalog");
-    await db.query("SET LOCAL statement_timeout = '4s'");
+    await db.query("BEGIN; SET LOCAL search_path = public, pg_catalog; SET LOCAL statement_timeout = '4s'");
     const result=await run(db);
     await db.query("COMMIT");
     return result;
@@ -25,6 +23,7 @@ const gate=(rt:Runtime)=>`FROM wa_connections c JOIN wa_settings s USING(environ
  ${rt.commerce&&rt.pilot&&process.env.DIRECT_EMBEDDED_SIGNUP==="true"?"AND EXISTS(SELECT 1 FROM wa_commerce_profiles x WHERE x.connection_id=c.id AND x.validated_at IS NOT NULL AND NOT x.demo AND (x.expires_at IS NULL OR x.expires_at>now()))":""}
  AND EXISTS(SELECT 1 FROM partner_users p WHERE p.chef_id=c.chef_id)`;
 export async function accept(rt:Runtime,events:Event[],correlation:string){
+  const started=performance.now();
   const hints:Event[]=[];
   const count=await transaction(rt.pool,async db=>{
     let accepted=0;
@@ -49,12 +48,9 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
         [c.id,message,sender])).rowCount) continue;
       const key=(statuses.includes(e.kind)?e.kind:"incoming")+":"+message;
       const insert=await db.query(`INSERT INTO wa_inbox_events
-        (connection_id,event_key,correlation,kind,sender_key,message_key,occurred_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(connection_id,event_key) DO NOTHING`,
-        [c.id,key,correlation,e.kind,sender,message,e.at]);
-      if(rt.journey && insert.rowCount && e.input)await db.query(
-        "UPDATE wa_inbox_events SET sealed_input=$3 WHERE connection_id=$1 AND event_key=$2",
-        [c.id,key,seal(rt.key,c.id+":"+message,e.input)]);
+        (connection_id,event_key,correlation,kind,sender_key,message_key,occurred_at${rt.journey?",sealed_input":""})
+        VALUES($1,$2,$3,$4,$5,$6,$7${rt.journey?",$8":""}) ON CONFLICT(connection_id,event_key) DO NOTHING`,
+        [c.id,key,correlation,e.kind,sender,message,e.at,...(rt.journey?[e.input?seal(rt.key,c.id+":"+message,e.input):null]:[])]);
       const command=e.input?.text?.trim().toUpperCase();
       if(insert.rowCount && e.kind==="text" && (command==="STOP" || command==="START")){
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[c.id+":"+sender]);
@@ -76,6 +72,8 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
     return accepted;
   });
   if(count && rt.shared && rt.allowed()){
+    if(hints.length)console.info(JSON.stringify({component:"direct",correlation,state:"inbound_committed",
+      inboundAt:hints.length===1?+hints[0].at:undefined,acceptMs:Math.round(performance.now()-started)}));
     rt.wake?.();
     for(const event of hints)void rt.pilot?.typing(event);
   }
@@ -83,15 +81,21 @@ export async function accept(rt:Runtime,events:Event[],correlation:string){
 }
 
 export type Inbox={sealed_input?:string;id:string;connection_id:string;sender_key:string;kind:string;message_key:string;
-  occurred_at:Date;correlation:string;attempts:number};
-async function apply(db:PoolClient,e:Inbox,revision:number){
+  occurred_at:Date;received_at?:Date;correlation:string;attempts:number};
+async function apply(db:PoolClient,e:Inbox,revision:number,measure=false){
   const c=e.connection_id;
   if(statuses.includes(e.kind)){
-    const {rows:[m]}=await db.query(`SELECT m.id,m.status FROM wa_messages m
+    const {rows:[m]}=await db.query(`SELECT m.id,m.status,m.correlation,m.kind FROM wa_messages m
       JOIN wa_conversations v ON (v.connection_id,v.id)=(m.connection_id,m.conversation_id)
       WHERE m.connection_id=$1 AND m.provider_key=$2 AND v.sender_key=$3 AND m.direction='out'
       FOR UPDATE OF m`,[c,e.message_key,e.sender_key]);
     if(!m) throw Error("unmatched receipt");
+    if(measure && m.kind==="bot" && e.kind==="delivered" && e.received_at){
+      // Correlate the provider delivery receipt to our inbound commit log.
+      // Meta timestamps have second precision. Do not log sender, content or provider IDs.
+      console.info(JSON.stringify({component:"direct",state:"delivery_receipt",correlation:m.correlation,
+        deliveredAt:+e.occurred_at,receiptAt:+e.received_at}));
+    }
     if(advances(m.status,e.kind)){
       await db.query("UPDATE wa_messages SET status=$2 WHERE id=$1",[m.id,e.kind]);
       if(e.kind==="failed") await db.query("UPDATE wa_outbox SET state='dead',error_code='delivery_failed' WHERE message_id=$1",[m.id]);
@@ -152,10 +156,9 @@ export async function consume(rt:Runtime){
         }
       }
       if(!rt.journey || statuses.includes(e.kind) || !await (await import("./session")).journeyEvent(db,rt,e,active.revision)){
-        await apply(db,e,active.revision);
+        await apply(db,e,active.revision,!!rt.shared);
       }
-      if(rt.journey)await db.query("UPDATE wa_inbox_events SET sealed_input=NULL WHERE id=$1",[e.id]);
-      await db.query("UPDATE wa_inbox_events SET state='done',error_code=NULL WHERE id=$1",[e.id]);
+      await db.query("UPDATE wa_inbox_events SET state='done',error_code=NULL"+(rt.journey?",sealed_input=NULL":"")+" WHERE id=$1",[e.id]);
     } catch {
       await db.query("ROLLBACK TO SAVEPOINT effect");
       console.warn(JSON.stringify({component:"direct",correlation:e.correlation,state:"processing_failed"}));
@@ -167,7 +170,8 @@ export async function consume(rt:Runtime){
   });
 }
 
-export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
+export async function dispatch(rt:Runtime,provider:Provider=new MockProvider(),onDue?:(ms:number)=>void){
+  const started=performance.now();
   const job=await transaction(rt.pool,async db=>{
     const {rows:[o]}=await db.query(`SELECT o.*,v.version AS session_version,v.sender_key,v.last_inbound_at,v.state AS session_state
       ${rt.journey?',v.cart_until,v.quote_until':''}
@@ -177,22 +181,26 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
       AND ($2::text[] IS NULL OR v.connection_id::text||':'||v.sender_key=ANY($2))
       ORDER BY ${rt.commerce&&rt.pilot?"coalesce((SELECT x.dispatch_after FROM wa_commerce_profiles x WHERE x.connection_id=c.id),'-infinity'::timestamptz),":""}o.next_attempt_at,o.id LIMIT 1 FOR UPDATE OF o,v SKIP LOCKED`,[rt.env,workerSubjects(rt)]);
     if(!o) return;
-    const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id,c.chef_id,c.business_account_id "+gate(rt)+
+    const {rows:[current]}=await db.query("SELECT s.welcome,s.revision,c.phone_number_id,c.chef_id,c.business_account_id "+
+      (rt.journey?",c.journey_revision,c.journey_config IS NOT NULL AS configured ":"")+gate(rt)+
       " AND c.id=$2 FOR SHARE OF c,s,h",[rt.env,o.connection_id]);
     if((!rt.checkout && o.intent_key?.startsWith("order:")) || !current || !rt.allowed() ||
        (rt.pilot && !rt.pilot.matches(o.connection_id,current.chef_id,current.business_account_id,current.phone_number_id)) ||
        current.revision!==o.settings_revision ||
-       (rt.journey && !o.sealed_reply && (await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_config IS NOT NULL",[o.connection_id])).rowCount) ||
+       (rt.journey && !o.sealed_reply && current.configured) ||
        (o.sealed_reply && ((o.intent_key.startsWith('bot:') && ((o.cart_until && +o.cart_until<=Date.now()) || (o.quote_until && +o.quote_until<=Date.now()))) || o.reply_revision!==o.session_version || !rt.journey ||
-        !(await db.query("SELECT 1 FROM wa_connections WHERE id=$1 AND journey_revision=$2 AND journey_config IS NOT NULL",
-          [o.connection_id,o.journey_revision])).rowCount)) ||
+        !current.configured || current.journey_revision!==o.journey_revision)) ||
        (rt.commerce && o.intent_key.startsWith("order:") && (await db.query("SELECT 1 FROM wa_commerce_profiles WHERE connection_id=$1 AND preferences->>'notifications'='false'",[o.connection_id])).rowCount) ||
        o.session_state!=="OPEN" || !openWindow(o.last_inbound_at)){
       await db.query("UPDATE wa_outbox SET state='dead',error_code='policy' WHERE id=$1",[o.id]);
       await db.query("UPDATE wa_messages SET status='suppressed' WHERE id=$1",[o.message_id]);
       return;
     }
-    if(rt.commerce && rt.pilot && !await (await import("./dispatchSlots")).reserveDelivery(db,o.connection_id,o.sender_key,o.id))return {deferred:true} as const;
+    if(rt.commerce && rt.pilot){
+      let wait=0;
+      if(!await (await import("./dispatchSlots")).reserveDelivery(db,o.connection_id,o.sender_key,o.id,ms=>{wait=ms;}))
+        return {deferred:true,wait} as const;
+    }
     await db.query("UPDATE wa_outbox SET state='sending',lease_until=now()+interval '60 seconds',attempts=attempts+1 WHERE id=$1",[o.id]);
     const reply=o.sealed_reply?unseal<Reply>(rt.key,o.connection_id+":"+o.intent_key,o.sealed_reply):undefined;
     if(reply?.native||reply?.flow){
@@ -208,7 +216,8 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
     return {...o,...current,reply};
   });
   if(!job) return false;
-  if(job.deferred)return true;
+  if(job.deferred){if(job.wait>0)onDue?.(job.wait);return true;}
+  const sending=performance.now();
   let result:Result;
   try {
     const recipient=rt.pilot?rt.pilot.recipient(job.connection_id,job.sender_key):"subject:"+job.sender_key;
@@ -219,6 +228,7 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
       phoneId:job.phone_number_id,recipient,template,body:job.reply?.body??job.welcome,reply:job.reply,intent:job.intent_key
     }):{kind:"permanent"};
   } catch {result={kind:"uncertain"};}
+  const providerMs=Math.round(performance.now()-sending);
   const state=result.kind==="sent"?"sent":retry(result.kind,job.attempts+1);
   const key=result.kind==="sent"?digest(rt.key,job.connection_id+":"+result.id):null;
   await transaction(rt.pool,async db=>{
@@ -228,7 +238,8 @@ export async function dispatch(rt:Runtime,provider:Provider=new MockProvider()){
     if(updated.rowCount) await db.query("UPDATE wa_messages SET provider_key=$2,status=$3 WHERE id=$1",
       [job.message_id,key,state==="pending"?"queued":state]);
   });
-  console.info(JSON.stringify({component:"direct",correlation:job.correlation,state}));
+  console.info(JSON.stringify({component:"direct",correlation:job.correlation,state,
+    ...(rt.shared?{claimMs:Math.round(sending-started),providerMs}:{})}));
   return true;
 }
 
@@ -236,11 +247,28 @@ export function startWorker(rt:Runtime){
   let syncing=false;
   let busy=false,lastSweep=0;
   let requested=false;
+  const deadlines=new Set<number>();
+  function schedule(ms:number){
+    if(!rt.shared||!Number.isFinite(ms)||ms<=0||ms>60000||deadlines.size>=32)return;
+    const at=Math.ceil((Date.now()+ms)/25)*25;
+    if(deadlines.has(at))return;
+    deadlines.add(at);
+    setTimeout(()=>{deadlines.delete(at);rt.wake?.();},Math.max(1,at-Date.now())).unref();
+  }
+  const drain=async()=>{
+    for(let i=0;i<20;i++){
+      const inbound=await consume(rt);
+      if(!await dispatch(rt,undefined,schedule) && !inbound)break;
+    }
+  };
   const run=async()=>{
     if(busy || !rt.allowed()) return;
     busy=true;
     try {
       if(rt.shared)await rt.shared.refresh();
+      // Process a queued chat before housekeeping. The claim still enforces
+      // recipient slots, assignment, consent and current conversation version.
+      if(rt.shared)await drain();
       if(Date.now()-lastSweep>30000){
         lastSweep=Date.now();
         if(!syncing && catalogEnabled(rt)){
@@ -276,10 +304,7 @@ export function startWorker(rt:Runtime){
         try{await (await import("./checkout")).projectNotice(rt);}
         catch{console.warn(JSON.stringify({component:"direct",state:"notice_unavailable"}));}
       }
-      for(let i=0;i<20;i++){
-        const inbound=await consume(rt);
-        if(!await dispatch(rt) && !inbound) break;
-      }
+      if(!rt.shared)await drain();
     } catch {console.warn(JSON.stringify({component:"direct",state:"worker_unavailable"}));}
     finally{
       busy=false;

@@ -8,12 +8,14 @@ import {digest,openWindow} from "./protocol";
 
 export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:number){
   const c=e.connection_id;
-  const {rows:[link]}=await db.query("SELECT chef_id,journey_config,journey_revision FROM wa_connections WHERE id=$1",[c]);
+  const {rows:[link]}=await db.query(`SELECT c.chef_id,c.journey_config,c.journey_revision
+    ${rt.commerce?",p.preferences":""} FROM wa_connections c
+    ${rt.commerce?"LEFT JOIN wa_commerce_profiles p ON p.connection_id=c.id":""}
+    WHERE c.id=$1`,[c]);
   if(!link.journey_config)return false;
   const cfg=configSchema.parse(link.journey_config);
   if(rt.commerce){
-    const profile=await db.query("SELECT preferences FROM wa_commerce_profiles WHERE connection_id=$1",[c]);
-    Object.assign(cfg,(await import("./schedule")).schedule(cfg,profile.rows[0]?.preferences));
+    Object.assign(cfg,(await import("./schedule")).schedule(cfg,link.preferences));
   }
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[c+":"+e.sender_key]);
   const {rows:[old]}=await db.query(`SELECT * FROM wa_conversations WHERE connection_id=$1
@@ -86,10 +88,11 @@ export async function journeyEvent(db:PoolClient,rt:Runtime,e:Inbox,revision:num
 
 export async function enqueue(db:PoolClient,rt:Runtime,c:string,v:string,version:number,config:number,
   revision:number,correlation:string,reply:Reply,kind:"bot"|"staff"|"order",suffix=""){
-  const {rows:[m]}=await db.query(`INSERT INTO wa_messages(connection_id,conversation_id,direction,kind,status,correlation)
-    VALUES($1,$2,'out',$3,'queued',$4) RETURNING id`,[c,v,kind,correlation]);
   const intent=kind+":"+v+":"+version+suffix;
-  await db.query(`INSERT INTO wa_outbox(connection_id,conversation_id,message_id,intent_key,correlation,settings_revision,
-    sealed_reply,reply_revision,journey_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [c,v,m.id,intent,correlation,revision,seal(rt.key,c+":"+intent,reply),version,config]);
+  await db.query(`WITH message AS (
+    INSERT INTO wa_messages(connection_id,conversation_id,direction,kind,status,correlation)
+    VALUES($1,$2,'out',$3,'queued',$5) RETURNING id)
+    INSERT INTO wa_outbox(connection_id,conversation_id,message_id,intent_key,correlation,settings_revision,
+    sealed_reply,reply_revision,journey_revision) SELECT $1,$2,id,$4,$5,$6,$7,$8,$9 FROM message`,
+    [c,v,kind,intent,correlation,revision,seal(rt.key,c+":"+intent,reply),version,config]);
 }
