@@ -1,3 +1,4 @@
+import {pendingInvite,saveInvite} from "@/hooks/useApplyReferral";
 import { showCheckoutSlot } from "@shared/checkoutSlot";
 import { formatOfferQuantities } from "@shared/offerPricing";
 import MapPreview, { type MapStatus } from './MapPreview';
@@ -152,7 +153,7 @@ export default function CheckoutDialog({
     .join(", ");
 
   const [couponCode, setCouponCode] = useState("");
-  const [referralCode, setReferralCode] = useState(() => localStorage.getItem("pendingReferralCode") || "");
+  const [referralCode, setReferralCode] = useState("");
   const [showReferralPanel, setShowReferralPanel] = useState(false);
   const [isValidatingReferral, setIsValidatingReferral] = useState(false);
   const [referralOpen, setReferralOpen] = useState<string | undefined>(undefined);
@@ -637,7 +638,7 @@ export default function CheckoutDialog({
         minRequired: result.minOrderAmount // Map minOrderAmount to minRequired for display
       });
       if (result.valid) {
-        localStorage.setItem("pendingReferralCode", codeToValidate);
+        saveInvite(user?.id,codeToValidate);
       }
     } catch (error: any) {
       validationCompleted = true;
@@ -771,11 +772,25 @@ export default function CheckoutDialog({
     refetchInterval: 60000,
   });
 
-  const { data: referralEligibility } = useQuery<{ eligible: boolean }>({
+  const { data: referralEligibility } = useQuery<{ eligible: boolean;pendingCode?:string }>({
     queryKey: ["/api/user/referral-eligibility", user?.id],
     queryFn: async () => (await api.get("/api/user/referral-eligibility")).data,
     enabled: isAuthenticated && isOpen,
   });
+  useEffect(()=>{
+    validationRunRef.current++;
+    setReferralValidation(null);
+    setIsValidatingReferral(false);
+    setReferralCode("");
+    if(!isOpen || isUserLoading || (userToken && !user) || (user && !referralEligibility?.eligible)) return;
+    const code=referralEligibility?.pendingCode || pendingInvite(user?.id) || pendingInvite();
+    if(code) setReferralCode(code);
+  },[user?.id,userToken,isOpen,isUserLoading,referralEligibility?.eligible,referralEligibility?.pendingCode]);
+  useEffect(()=>{
+    if(!isOpen || !referralCode || !subtotal || referralCode!==(referralEligibility?.pendingCode || pendingInvite(user?.id))) return;
+    void handleVerifyReferralCode();
+    return ()=>{validationRunRef.current++;};
+  },[isOpen,user?.id,subtotal,referralCode,referralEligibility?.pendingCode]);
   const showReferralInput = !isAuthenticated || referralEligibility?.eligible || Boolean(referralCode);
 
   // GPS Fallback: Get Current Location
@@ -1149,6 +1164,9 @@ export default function CheckoutDialog({
     if((userToken&&isUserLoading)||!cart?.items?.length||customerLatitude==null||customerLongitude==null||!addressPincode)return;
     const timer=setTimeout(()=>{api.post('/api/checkout/quote',JSON.parse(quoteInput)).then(r=>{if(active)acceptQuote(r.data);}).catch(e=>{if(active && e.response?.data?.code==='GST_CONFIGURATION_REQUIRED' && e.response.data.estimate)
       setEstimated({...e.response.data.estimate,key:quoteInput});
+    if(active && appliedCoupon && ["COUPON_CHANGED","COUPON_INELIGIBLE"].includes(e.response?.data?.code)){
+      setAppliedCoupon(null);setCouponCode("");setCouponError(e.response.data.message);return;
+    }
     if(active)setBillingError(e.response?.data?.message || e.message || 'Could not load your bill. Please retry.');});},250);
     return()=>{active=false;clearTimeout(timer);};
   },[quoteInput,user?.id,userToken,isUserLoading,estimateAttempt]);
@@ -1609,15 +1627,23 @@ export default function CheckoutDialog({
 
   // (old/duplicate ensureUserAuthenticated removed)
 
-  const handleApplyCoupon = async () => {
-    if (!couponCode.trim()) return;
+  const [browseCoupons,setBrowseCoupons]=useState(false);
+  const offers=useQuery<Array<{code:string;minOrderAmount:number;validUntil:string;restrictions:string;savingsPaise:number;reason?:string}>>({
+    queryKey:["checkout-coupons",user?.id,quoteInput],enabled:browseCoupons && isOpen && !!billingQuote && !appliedCoupon,
+    queryFn:async()=>(await api.post("/api/checkout/coupons",JSON.parse(quoteInput))).data,
+    staleTime:0,retry:false
+  });
+  const handleApplyCoupon = async (value=couponCode) => {
+    if (!value.trim()) return;
 
     setIsVerifyingCoupon(true);
     setCouponError("");
 
     try {
-      const code = couponCode.trim().toUpperCase();
+      const code = value.trim().toUpperCase();
       const response = await api.post("/api/checkout/quote", { ...JSON.parse(quoteInput), couponCode: code });
+      if(!(response.data?.bill?.discountPaise>0))throw Error("No eligible savings.");
+      setCouponCode(code); setBrowseCoupons(false);
       setAppliedCoupon({ code, discountAmount: response.data.bill.discountPaise / 100 });
     } catch (error: any) {
       const errorMessage = error.response?.data?.message || "Invalid coupon code";
@@ -2238,6 +2264,7 @@ export default function CheckoutDialog({
           sessionStorage.setItem('rotihai.billing.attempt', JSON.stringify({input:attemptInput,key:requestKey,paymentProofs}));
           orderResponse = await api.post("/api/orders", {...orderData,quoteId:freshQuote.quoteId,useWallet:useWalletBalance}, {headers:{'Idempotency-Key':requestKey}});
           orderId = orderResponse.data.id;
+          if(orderId && referralCode_to_use) saveInvite(user?.id,"");
           if (orderId) rememberGatewayProof(orderId, paymentProofs[orderResponse.data.billingQuoteId]);
           const savedOrder = orderResponse.data;
           if (!savedCheckoutMatchesQuote(savedOrder, freshQuote)) {
@@ -3126,8 +3153,7 @@ export default function CheckoutDialog({
                                     onChange={(e) => {
                                       const newCode = e.target.value.toUpperCase();
                                       setReferralCode(newCode);
-                                      if (newCode) localStorage.setItem("pendingReferralCode", newCode);
-                                      else localStorage.removeItem("pendingReferralCode");
+                                      if (!newCode) saveInvite(user?.id,"");
 
                                       if (!referralOpen) {
                                         setReferralOpen("referral");
@@ -3282,19 +3308,29 @@ export default function CheckoutDialog({
                             <Button
                               type="button"
                               variant="outline"
-                              onClick={handleApplyCoupon}
+                              onClick={()=>void handleApplyCoupon()}
                               disabled={isVerifyingCoupon || !couponCode.trim()}
                             >
                               {isVerifyingCoupon ? "Verifying..." : "Apply"}
                             </Button>
                           )}
                         </div>
+                        {!appliedCoupon && <>
+                          <Button type="button" variant="ghost" onClick={()=>setBrowseCoupons(v=>!v)}>{browseCoupons?"Hide coupons":"View available coupons"}</Button>
+                          {browseCoupons && (!billingQuote ? <p>Confirm your delivery details to see offers.</p> : offers.isLoading ? <p>Checking savings…</p> : offers.error ?
+                            <Button type="button" variant="outline" onClick={()=>void offers.refetch()}>Retry loading coupons</Button> :
+                            offers.data?.length ? offers.data.map(o=><div key={o.code} className="flex items-center justify-between gap-2 border-b py-3 text-sm">
+                              <div><strong>{o.code}</strong><p>{o.reason||"Save ₹"+(o.savingsPaise/100).toFixed(2)}</p>
+                              <p className="text-xs text-muted-foreground">Min ₹{o.minOrderAmount} · Ends {new Date(o.validUntil).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})} IST · {o.restrictions}</p></div>
+                              <Button size="sm" type="button" disabled={isVerifyingCoupon||!o.savingsPaise} onClick={()=>void handleApplyCoupon(o.code)}>Apply</Button>
+                            </div>) : <p>No public offers for this basket. You can still enter a code.</p>)}
+                        </>}
                         {couponError && (
                           <p className="text-xs text-destructive mt-1">
                             {couponError}
                           </p>
                         )}
-                        {appliedCoupon && (
+                        {appliedCoupon && billingQuote && discount>0 && (
                           <p className="text-xs text-green-600 mt-1">
                             ✓ Coupon "{appliedCoupon.code}" applied - You save ₹
                             {discount}
@@ -3639,6 +3675,7 @@ export default function CheckoutDialog({
               variant="default"
               onClick={() => {
                 // Clear the unverified code, mark bypass, then re-submit
+                      saveInvite(user?.id,"");
                       setReferralCode("");
                 setReferralValidation(null);
                 setShowReferralConfirmModal(false);

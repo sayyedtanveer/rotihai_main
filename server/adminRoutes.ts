@@ -840,10 +840,13 @@ export function registerAdminRoutes(app: Express) {
           walletUpdateResult = await storage.confirmPaymentAndDeductWallet(
             orderId,
             walletToDeduct,
-            order?.userId
+            order?.userId, undefined, req.admin!.adminId
           );
 
           updatedOrder = walletUpdateResult.order;
+          if (updatedOrder.status === "delivered") {
+            await storage.completeReferralOnFirstOrder(updatedOrder.userId,orderId).catch(()=>console.warn("Referral reconciliation pending"));
+          }
 
           if (walletUpdateResult.walletDeducted) {
             console.log(`✅ [WALLET] Wallet deducted: ₹${walletToDeduct}, New balance: ₹${walletUpdateResult.newWalletBalance}`);
@@ -873,7 +876,7 @@ export function registerAdminRoutes(app: Express) {
         console.log(`✅ Updated order payment status: ${updatedOrder?.paymentStatus}`);
       }
 
-      if (paymentStatus === "confirmed") {
+      if (paymentStatus === "confirmed" && updatedOrder?.status !== 'delivered') {
         updatedOrder=await storage.updateOrderPaymentStatus(orderId,'confirmed');
         // Also update order status to confirmed
         const confirmedOrder = await storage.updateOrderStatus(orderId, "confirmed");
@@ -5119,13 +5122,13 @@ export function registerAdminRoutes(app: Express) {
       // Prepare data with defaults
       const couponData = {
         ...req.body,
-        code: req.body.code?.toUpperCase(),
+        code: req.body.code?.trim().toUpperCase(),
         validFrom: req.body.validFrom || new Date().toISOString(),
-        validUntil: req.body.validUntil || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        validUntil: req.body.validUntil,
         perUserLimit: req.body.perUserLimit || 1,
       };
 
-      const validation = insertCouponSchema.safeParse(couponData);
+      const validation = insertCouponSchema.refine(c=>c.validFrom<=c.validUntil,"Invalid date range").safeParse(couponData);
       if (!validation.success) {
         res.status(400).json({ message: fromZodError(validation.error).toString() });
         return;
@@ -5148,7 +5151,10 @@ export function registerAdminRoutes(app: Express) {
         res.status(400).json({ message: fromZodError(validation.error).toString() });
         return;
       }
-      await storage.updateCoupon(id, validation.data);
+      const current=await db.query.coupons.findFirst({where:(t,{eq})=>eq(t.id,id)});
+      if(!current)return res.sendStatus(404);
+      if((validation.data.validFrom??current.validFrom)>(validation.data.validUntil??current.validUntil))return res.status(400).json({message:"Invalid date range."});
+      await storage.updateCoupon(id, {...validation.data,code:validation.data.code?.trim().toUpperCase()??current.code});
       res.json({ message: "Coupon updated successfully" });
     } catch (error) {
       console.error("Error updating coupon:", error);

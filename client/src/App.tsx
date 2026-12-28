@@ -337,6 +337,12 @@ function ReferralBonusToastListener() {
 }
 
 // 🔔 Wrapper component for notifications (must be inside QueryClientProvider)
+import {useInviteCapture} from "@/hooks/useApplyReferral";
+function CustomerInvitation() {
+  const inviteSession=useAuth();
+  useInviteCapture(inviteSession.user?.id,inviteSession.isLoading || (!!inviteSession.userToken && !inviteSession.user));
+  return null;
+}
 function AppContent() {
   const [showLoadingSpinner, setShowLoadingSpinner] = useState(false);
    // ✅ Check for new app versions and prompt refresh
@@ -421,6 +427,7 @@ function AppContent() {
       <GlobalLoadingSpinner isVisible={showLoadingSpinner} />
       <Toaster />
       <NotificationsWrapper />
+      {!/^\/(admin|partner|delivery)(\/|$)/.test(window.location.pathname) && <CustomerInvitation />}
       <ReferralBonusToastListener />
       <Router />
     </TooltipProvider>

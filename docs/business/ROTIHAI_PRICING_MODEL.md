@@ -2,6 +2,10 @@
 
 **Last verified 2026-12-07 (IST). Overall status: Partially Verified.** Source baseline is the local Web/API working tree based on `8a9cdc5e156d45e2cf038a3b5bbfefe0b745846a` and Partner Mobile working tree based on `029e38aa13ccfca017d5ca85b348a1cee75aa23b`. Both working trees contain existing changes, including pricing dependencies. These hashes identify HEAD and do not pin those changes. Customer Mobile source was inspected in the sibling `rotihai-user` checkout with HEAD `c9bf88d392145e91f7272eb3bd3136b536c97cea`. Git status for that checkout could not establish working-tree provenance. **Verified** means directly traced in the inspected source or explicitly reported as a passing test. **Unverified** applies to deployed flags, PostgreSQL schema/data, live contracts, bank transfers and statutory applicability.
 
+## Local referral and coupon revision RH-189
+
+This section applies after the rewards migration and aligned API rollout. For an eligible basket a percentage discount rounds once to paise before the configured cap. Promotional units remain excluded. Existing delivery, platform, GST and wallet sequencing stays in force. Quote validation never consumes a coupon. A saved order holds capacity until verification or release. The customer and inviter earn separately in the wallet after verified paid deliveries, with no referral deduction from the order total. See [rules and exceptions](REWARDS_REMEDIATION.md).
+
 ## CURRENT IMPLEMENTED BEHAVIOR
 
 ### Menu prices, ownership and precedence

@@ -275,9 +275,18 @@ async function calculateQuoteFromCatalog(body:any,owner:string,connection:Pick<t
  const platform=platformFeePaise(subtotal,payment);const deliveryFee=paise(delivery.freeDeliveryEligible?0:delivery.deliveryFee);
  const hasPromotion = items.some(item => (item.promotion?.promotionalQuantity ?? 0) > 0);
  const couponSubtotal = subtotal - promotionalSubtotal;
- const coupon = input.couponCode && (!hasPromotion || couponSubtotal > 0)
-  ? await storage.verifyCoupon(input.couponCode,couponSubtotal/100,owner==='guest'?undefined:owner) : null;
- const discount = Math.min(paise(coupon?.discountAmount || 0), hasPromotion ? couponSubtotal : subtotal + deliveryFee);
+ let discount=0;
+ if(input.couponCode){
+  if(couponSubtotal<=0)throw new BillingError(400,"COUPON_INELIGIBLE","Coupons require at least one regular-priced item. Promotional units are excluded.");
+  try{
+   const coupon=await storage.verifyCoupon(input.couponCode,couponSubtotal/100,owner==="guest"?undefined:owner,connection);
+   discount=Math.min(paise(coupon?.discountAmount??0),hasPromotion?couponSubtotal:subtotal+deliveryFee);
+   if(discount<=0)throw new Error("This coupon offers no savings.");
+  }catch(error:any){
+   if(error.code||error.cause)throw error;
+   throw new BillingError(400,"COUPON_INELIGIBLE",error.message);
+  }
+ }
  const promotionPolicy = hasPromotion ? {
   couponMessage: input.couponCode ? 'Coupons apply only to regular-priced items.' : null,
   bonusMessage: null,
@@ -472,7 +481,7 @@ export async function prepareBilling(req:any, allowGuestReferral = false){
  }
  const b=quote.bill;
  const {paymentAccessToken: _paymentAccessToken,...snapshot} = quote;
- return {quote,idempotencyKey,inputHash,referralCode,guestReferral,values:{items:quote.items,couponCode:quote.bill.discountPaise>0?quote.input.couponCode:null,subtotal:b.subtotalPaise/100,deliveryFee:b.deliveryFeePaise/100,platformFee:b.platformFeePaise/100,discount:b.discountPaise/100,walletAmountUsed:b.walletCreditPaise/100,total:b.payablePaise/100,billingSnapshot:{...snapshot,referralIdentityVerified,referralSignupVerified:referralSession?.referralSignup === true,referralPolicy:"delivered-wallet"},billingQuoteId:quote.quoteId,billingIdempotencyKey:idempotencyKey,billingRequestHash:inputHash,distance:String(quote.distance.billingDistanceKm)}};
+ return {quote,idempotencyKey,inputHash,referralCode,guestReferral,values:{items:quote.items,couponCode:quote.bill.discountPaise>0?quote.input.couponCode:null,subtotal:b.subtotalPaise/100,deliveryFee:b.deliveryFeePaise/100,platformFee:b.platformFeePaise/100,discount:b.discountPaise/100,walletAmountUsed:b.walletCreditPaise/100,total:b.payablePaise/100,billingSnapshot:{...snapshot,referralIdentityVerified,referralSignupVerified:referralIdentityVerified,referralPolicy:"delivered-wallet"},billingQuoteId:quote.quoteId,billingIdempotencyKey:idempotencyKey,billingRequestHash:inputHash,distance:String(quote.distance.billingDistanceKm)}};
 }
 export async function insertBilledOrder(payload:any,connection?:any, guestReferral = false, validateNewOrder?: () => Promise<void>){
  const run=async(tx:any)=>{
@@ -517,6 +526,8 @@ export async function insertBilledOrder(payload:any,connection?:any, guestReferr
       deliveryPartnerPayout: null };
     }
    }
+   // Match settlement lock order before locking the buyer's wallet row.
+   if(payload.referralCode) await tx.execute(sql`SELECT pg_advisory_xact_lock(21701, 1)`);
    if(payload.walletAmountUsed>0){
     const [user]=await tx.select().from(users).where(eq(users.id,payload.userId)).for('update');
     if(!user||paise(user.walletBalance)<paise(payload.walletAmountUsed)+await reservedWallet(payload.userId,tx))throw new BillingError(409,'WALLET_CHANGED','Wallet credit changed. Refresh and review your bill.');
@@ -551,14 +562,20 @@ export async function insertBilledOrder(payload:any,connection?:any, guestReferr
   if(payload.couponCode&&payload.billingSnapshot){
    const couponUserId = payload.billingSnapshot.owner === "guest" ? null : payload.userId;
    const [coupon]=await tx.select().from(coupons).where(eq(coupons.code,String(payload.couponCode).toUpperCase())).for('update');
-   if(!coupon||!coupon.isActive||Date.now()<new Date(coupon.validFrom).getTime()||Date.now()>new Date(coupon.validUntil).getTime()||(coupon.usageLimit&&coupon.usedCount>=coupon.usageLimit))throw new BillingError(409,'COUPON_CHANGED','Coupon eligibility changed. Refresh your bill.');
-   if(coupon.perUserLimit&&!couponUserId)throw new BillingError(409,'COUPON_CHANGED','Verify your mobile number to use this coupon.');
-   if(coupon.perUserLimit&&couponUserId){const used=await tx.select().from(couponUsages).where(and(eq(couponUsages.couponId,coupon.id),eq(couponUsages.userId,couponUserId)));if(used.length>=coupon.perUserLimit)throw new BillingError(409,'COUPON_CHANGED','Coupon usage limit reached.');}
+   if(!coupon)throw new BillingError(409,"COUPON_CHANGED","Coupon no longer available.");
+   const snapshot=payload.billingSnapshot;
+   try{
+    const checked=await storage.evaluateCoupon(coupon,snapshot.couponEligibleSubtotalPaise/100,couponUserId??undefined,tx);
+    const cap=snapshot.promotionPolicy ? snapshot.couponEligibleSubtotalPaise : snapshot.bill.subtotalPaise+snapshot.bill.deliveryFeePaise;
+    if(Math.min(cap,paise(checked.discountAmount))!==snapshot.bill.discountPaise)throw new Error("Coupon savings changed. Refresh your bill.");
+   }catch(e:any){
+    if(e.code||e.cause)throw e;
+    throw new BillingError(409,"COUPON_CHANGED",e.message);
+   }
    // Create the order before recording its coupon usage, in this same transaction.
    const order=await createOrder();
    await recordOfferUsage(tx, order.id, payload.billingSnapshot.items);
-   await tx.update(coupons).set({usedCount:coupon.usedCount+1}).where(eq(coupons.id,coupon.id));
-   if(couponUserId)await tx.insert(couponUsages).values({id:randomUUID(),couponId:coupon.id,userId:couponUserId,orderId:order.id});
+   await tx.insert(couponUsages).values({id:randomUUID(),couponId:coupon.id,userId:couponUserId,orderId:order.id,state:"reserved",changedAt:new Date()});
    return order;
   }
   const order=await createOrder();
@@ -590,6 +607,31 @@ export async function billingFailure(res: any, error: any, request?: any) {
 }
 
 export function registerBillingQuoteRoute(app:any){
+ app.post("/api/checkout/coupons",async(req:any,res:any)=>{
+  try{
+   res.setHeader("Cache-Control","no-store");
+   const owner=billingOwner(req);
+   const basket=await calculateQuote({...req.body,couponCode:""},owner);
+   const offers=await db.query.coupons.findMany({where:and(eq(coupons.isPublic,true),eq(coupons.isActive,true))});
+   const results=[];
+   for(const offer of offers){
+    const details={code:offer.code,minOrderAmount:offer.minOrderAmount,validUntil:offer.validUntil,
+     restrictions:"Promotional units are excluded."};
+    try{
+     const result=await storage.evaluateCoupon(offer,basket.couponEligibleSubtotalPaise/100,owner==="guest"?undefined:owner);
+     const cap=basket.promotionPolicy?basket.couponEligibleSubtotalPaise:basket.bill.subtotalPaise+basket.bill.deliveryFeePaise;
+     const savingsPaise=Math.min(cap,paise(result.discountAmount));
+     if(savingsPaise<=0)throw new Error("No eligible items.");
+     if(basket.promotionPolicy && basket.tax)throw new Error("Coupon and promotion cannot be combined on this bill.");
+     results.push({...details,savingsPaise});
+    }catch(e:any){
+     if(e.code||e.cause)throw e;
+     results.push({...details,savingsPaise:0,reason:e.message});
+    }
+   }
+   res.json(results);
+  }catch(e){await billingFailure(res,e);}
+ });
  app.post('/api/checkout/quote',async(req:any,res:any)=>{
   try{res.setHeader('Cache-Control','no-store');res.json(await issueQuote(req.body,billingOwner(req)));}
   catch(e){

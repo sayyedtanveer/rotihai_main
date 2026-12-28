@@ -611,7 +611,7 @@ export default function Profile() {
                               <div className="bg-green-50 dark:bg-green-950 p-3 rounded-lg">
                                 <p className="text-xs text-muted-foreground">Completed</p>
                                 <p className="text-2xl font-bold text-green-600 dark:text-green-400">
-                                  {referrals.filter(r => r.status === "completed").length}
+                                  {referrals.filter(r => ["completed","approved"].includes(r.status)).length}
                                 </p>
                               </div>
                             </div>
@@ -624,8 +624,8 @@ export default function Profile() {
                         <h4 className="font-semibold mb-2 text-sm">How Referrals Work</h4>
                         <ul className="text-xs space-y-1 text-muted-foreground">
                           <li>• Share your referral code with friends</li>
-                          <li>• They sign up using your code</li>
-                          <li>• You both earn wallet rewards after their qualifying first order is delivered</li>
+                          <li>• They enter your code at checkout</li>
+                          <li>• They earn after their first qualifying paid delivery. You also need your own qualifying paid delivery before expiry.</li>
                           <li>• Bonus amount is set by admin</li>
                         </ul>
                       </div>

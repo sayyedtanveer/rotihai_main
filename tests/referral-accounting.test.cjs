@@ -8,7 +8,7 @@ const read = file => readFileSync(path.join(__dirname, '..', file), 'utf8');
 const source = ts.createSourceFile('storage.ts', read('server/storage.ts'), ts.ScriptTarget.Latest, true);
 const methods = [];
 const wanted = new Set([
-  'applyReferralBonus', 'lockReferralAccounting', 'hasVerifiedReferralPayment',
+  'recheckInvalidatedRewards','reverseReferralCredits','settleReferral','findReferrerOrder','applyReferralBonus', 'lockReferralAccounting', 'hasVerifiedReferralPayment',
   'isAuthenticatedReferralOrder', 'completeReferralOnFirstOrder', 'adminApproveReferral',
   'closeReferral', 'adminCancelReferral', 'setReferralFraudFlag',
 ]);
@@ -70,6 +70,7 @@ function setup() {
         return { rows: receipts.filter(entry => entry.orderId === params[0] &&
           entry.amountPaise === params[1] && entry.outcome === 'confirmed') };
       }
+      if(text.includes('SELECT DISTINCT r.id'))return {rows:tables.referrals};
       throw Error('Unexpected synthetic query');
     },
   };
@@ -80,9 +81,10 @@ function setup() {
     return result;
   } };
   const inArray = (field, values) => row => values.includes(row[field]);
-  const bindings = { db, ...schemas, eq, gte, and, inArray, sql };
+  const bindings = { asc:key=>key,db, ...schemas, eq, gte, and, inArray, sql };
   const Storage = new Function(...Object.keys(bindings), compiled + '\nreturn ReferralStorage')(...Object.values(bindings));
   const storage = Object.assign(new Storage(), {
+    notifyReferralWallets:async()=>{},
     getActiveReferralReward: async () => settings,
     getReferralById: async id => tables.referrals.find(row => row.id === id),
     createWalletTransaction: async credit => {
@@ -101,6 +103,8 @@ function setup() {
 
 async function qualifyingFixture() {
   const f = setup();
+  Object.assign(f.tables.orders[0],{paymentStatus:'confirmed',billingSnapshot:{owner:'friend'},subtotal:150,total:150});
+  f.receipts.push({orderId:'friend-delivery',amountPaise:15000,outcome:'confirmed'});
   f.tables.referrals.push({id:'attribution', referrerId:'friend', referredId:'buyer', status:'pending',
     referrerBonus:50, referredBonus:20, createdAt:new Date(), expiresAt:new Date(Date.now()+86400000)});
   const order = {
@@ -148,37 +152,66 @@ for (const [scenario, change] of [
   });
 }
 
-test('authenticated delivery with confirmed payment earns reward without an OTP flag or receipt', async () => {
+test('authenticated delivery with confirmed payment does not earn without evidence', async () => {
   const { storage, tables, order } = await qualifyingFixture();
   Object.assign(order, { status: 'delivered', paymentStatus: 'confirmed', billingSnapshot: { owner: 'buyer' } });
   await storage.completeReferralOnFirstOrder('buyer', order.id);
-  assert.equal(tables.walletTransactions.length, 1);
-  assert.equal(tables.walletTransactions[0].amount, 50);
+  assert.equal(tables.walletTransactions.length, 0);
 });
 
-test('a new-policy delivery rewards both wallets without payment or prior referrer orders', async () => {
-  const { storage, tables, order } = await qualifyingFixture();
-  tables.orders.splice(0,1);
-  tables.users[1].createdAt = new Date();
-  tables.referrals[0].firstOrderId = order.id;
-  order.billingSnapshot.referralPolicy = 'delivered-wallet';
-  order.billingSnapshot.referralSignupVerified = true;
-  order.paymentStatus = 'pending';
-  assert.equal(await storage.completeReferralOnFirstOrder('buyer',order.id),null);
-  order.status = 'delivered';
-  const result = await Promise.all([storage.completeReferralOnFirstOrder(null,order.id),storage.completeReferralOnFirstOrder('buyer',order.id)]);
-  assert.equal(result.filter(Boolean).length, 1);
-  assert.deepEqual(tables.walletTransactions.map(row=>[row.userId,row.amount]).sort(),[['buyer',20],['friend',50]]);
-  assert.equal(tables.users[0].walletBalance,20);
-  assert.equal(tables.users[1].walletBalance,280);
-  await storage.adminCancelReferral('attribution','Synthetic reversal for both wallets');
-  assert.equal(tables.users[0].walletBalance,0);
-  assert.equal(tables.users[1].walletBalance,230);
+async function modernFixture(){
+  const f=await qualifyingFixture();
+  f.tables.referrals[0].firstOrderId=f.order.id;
+  Object.assign(f.order.billingSnapshot,{referralPolicy:'delivered-wallet',referralSignupVerified:true});
+  Object.assign(f.order,{status:'delivered',paymentStatus:'paid'});
+  f.receipts.push({orderId:f.order.id,amountPaise:16500,outcome:'confirmed'});
+  return f;
+}
+for(const state of ['pending','pending_verification','failed','refunded','no receipt','cancelled','expired','fraud','below minimum']){
+ test('independent rewards reject '+state,async()=>{
+   const {tables,order,storage,receipts}=await modernFixture();
+   if(state==='no receipt')receipts.pop();
+   else if(state==='cancelled')order.status=state;
+   else if(state==='expired')tables.referrals[0].expiresAt=new Date(0);
+   else if(state==='fraud')tables.referrals[0].fraudFlag=true;
+   else if(state==='below minimum')order.subtotal=99;
+   else order.paymentStatus=state;
+   await storage.completeReferralOnFirstOrder(null,order.id);
+   assert.equal(tables.walletTransactions.length,0);
+ });
+}
+for(const state of ['no order','cancelled','failed','pending','monthly cap','earnings cap']){
+ test('B earns independently, A retries once after '+state,async()=>{
+   const {storage,tables,order,settings}=await modernFixture();
+   const a=tables.orders.shift();
+   if(state==='monthly cap')settings.maxReferralsPerMonth=0;
+   if(state==='earnings cap')settings.maxEarningsPerMonth=49;
+   if(state!=='no order')tables.orders.push(state.includes('cap')?a:{...a,paymentStatus:state});
+   await Promise.all([1,2].map(()=>storage.completeReferralOnFirstOrder(null,order.id)));
+   assert.deepEqual(tables.walletTransactions.map(t=>t.userId),['buyer']);
+   assert.equal(tables.referrals[0].status,'pending');
+   tables.orders.splice(1,1,a);
+   settings.maxReferralsPerMonth=10;settings.maxEarningsPerMonth=500;
+   await Promise.all([1,2].map(()=>storage.completeReferralOnFirstOrder(null,a.id)));
+   assert.deepEqual(tables.walletTransactions.map(t=>t.userId),['buyer','friend']);
+   assert.equal(tables.referrals[0].status,'completed');
+   await storage.adminCancelReferral('attribution','Synthetic reversal for both wallets');
+   assert.equal(tables.users[0].walletBalance,0);
+   assert.equal(tables.users[1].walletBalance,230);
+ });
+}
+test('settled wallet debit must match exactly',async()=>{
+ const {tables,order,storage}=await modernFixture();
+ order.total=0;order.walletAmountUsed=165;
+ await storage.completeReferralOnFirstOrder(null,order.id);
+ assert.equal(tables.walletTransactions.length,0);
+ tables.walletTransactions.push({type:'debit',userId:'buyer',referenceId:order.id,referenceType:'order',amount:165,balanceBefore:165,balanceAfter:0});
+ await storage.completeReferralOnFirstOrder(null,order.id);
+ assert.equal(tables.walletTransactions.length,3);
 });
-
 test('guest delivery requires the server-bound account and exact order before issuing credits', async () => {
-  const { storage, tables, order } = await qualifyingFixture();
-  tables.orders.splice(0, 1);
+  const { storage, tables, order } = await modernFixture();
+
   tables.referrals[0].firstOrderId = order.id;
   order.billingSnapshot = {
     owner: 'guest', referralPolicy: 'delivered-wallet', guestReferralAccountId: 'friend',
@@ -253,4 +286,39 @@ test('duplicate verified receipt callbacks reconcile an already delivered order 
   assert.ok(replies.every(reply => reply.success));
   assert.equal(tables.walletTransactions.filter(entry => entry.type === 'referral_bonus').length, 1);
   assert.equal(tables.users[1].walletBalance, 280);
+});
+
+test('deferred credits are oldest first even when inserted out of order',async()=>{
+ const {tables,receipts,order,storage,settings}=await modernFixture();
+ settings.maxReferralsPerMonth=1;
+ tables.users.push({id:'second',walletBalance:0});
+ tables.referrals.unshift({...tables.referrals[0],id:'later',referredId:'second',firstOrderId:'second-order',createdAt:new Date(order.createdAt.getTime()+10)});
+ tables.orders.push({...order,id:'second-order',userId:'second',billingSnapshot:{...order.billingSnapshot,owner:'second'},createdAt:new Date(order.createdAt.getTime()+11)});
+ receipts.push({orderId:'second-order',amountPaise:16500,outcome:'confirmed'});
+ await storage.completeReferralOnFirstOrder('friend','friend-delivery');
+ assert.equal(tables.walletTransactions.length,3);
+ assert.equal(tables.walletTransactions.find(c=>c.userId==='friend').referenceId,'attribution');
+ assert.equal(tables.referrals[0].status,'pending');
+ for(const c of tables.walletTransactions)c.createdAt=new Date(0);
+ await storage.completeReferralOnFirstOrder('friend','friend-delivery');
+ assert.equal(tables.walletTransactions.length,4);
+ assert.equal(tables.referrals[0].status,'completed');
+});
+test('A cancellation reverses only A, subsequent B cancellation reverses B once',async()=>{
+ const {tables,storage,order}=await modernFixture();
+ await storage.completeReferralOnFirstOrder('buyer',order.id);
+ tables.orders[0].status='cancelled';
+ await storage.recheckInvalidatedRewards();
+ assert.deepEqual(tables.users.map(u=>u.walletBalance),[20,230]);
+ order.status='cancelled';
+ await storage.recheckInvalidatedRewards();
+ await storage.recheckInvalidatedRewards();
+ assert.deepEqual(tables.users.map(u=>u.walletBalance),[0,230]);
+});
+test('frozen minimum and amounts survive settings changes',async()=>{
+ const {tables,storage,order,settings}=await modernFixture();
+ tables.referrals[0].qualifyingMinimum=100;
+ Object.assign(settings,{minOrderAmount:500,referredBonus:99,referrerBonus:99});
+ await storage.completeReferralOnFirstOrder('buyer',order.id);
+ assert.deepEqual(tables.users.map(u=>u.walletBalance),[20,280]);
 });

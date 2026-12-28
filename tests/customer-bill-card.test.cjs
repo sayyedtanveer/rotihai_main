@@ -82,7 +82,14 @@ test('Android and Web present the same supplied snapshot amounts', { skip: !exis
   const { customerTaxDisclosure: android } = load(nativeAdapter);
   for (const { name, lines, includedPaise, additionalPaise, gstPaise } of cases) {
     const tax = { version: 1, supplyDay: '2026-12-07', lines, includedPaise, additionalPaise, gstPaise };
-    assert.deepEqual(android(tax), web(tax), name);
+    // The web accounting helper also holds included tax. Both customer views must hide it.
+    const ledger=web(tax);
+    assert.equal(ledger?.includedPaise??0,includedPaise,name);
+    assert.equal(ledger?.totalPaise??0,gstPaise,name);
+    assert.equal(ledger?.additionalPaise??0,additionalPaise,name);
+    const visible=additionalPaise ? {additionalPaise,additional:ledger.additional} : undefined;
+    assert.deepEqual(android(tax),visible,name);
+    assert.equal((visible?.additional??[]).reduce((n,line)=>n+line.paise,0),additionalPaise,name);
   }
 });
 

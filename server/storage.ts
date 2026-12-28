@@ -930,6 +930,8 @@ export class MemStorage implements IStorage {
     }).where(guard ? and(eq(orders.id,id),inArray(orders.status,guard.expectedStatuses),
         guard.assignedTo === undefined ? undefined : eq(orders.assignedTo,guard.assignedTo),
         status === "accepted_by_delivery" && guard.assignedTo !== undefined ? isNull(orders.deliveryAcceptedAt) : undefined) : eq(orders.id,id)).returning();
+    if(order && ["cancelled","rejected","expired"].includes(status))
+      await this.recheckInvalidatedRewards(id).catch(()=>console.warn("Reward reversal queued for reconciliation"));
     return order || undefined;
   }
 
@@ -1541,24 +1543,24 @@ export class MemStorage implements IStorage {
   }
 
   // Coupons
-  async verifyCoupon(code: string, orderAmount: number, userId?: string): Promise<{
+  async verifyCoupon(code: string, orderAmount: number, userId?: string, connection:Pick<typeof db,"query">=db): Promise<{
     code: string;
     discountAmount: number;
     discountType: string;
   } | null> {
-    const coupon = await db.query.coupons.findFirst({
+    const coupon = await connection.query.coupons.findFirst({
       where: (coupons, { eq, and }) =>
         and(eq(coupons.code, code.toUpperCase()), eq(coupons.isActive, true)),
     });
 
     if (!coupon) throw new Error("Invalid coupon code");
 
-    console.log("🧾 Coupon validity check:", {
-      now: new Date().toISOString(),
-      validFrom: coupon.validFrom,
-      validUntil: coupon.validUntil,
-    });
+    return this.evaluateCoupon(coupon,orderAmount,userId,connection);
+  }
 
+  async evaluateCoupon(coupon:Coupon,orderAmount:number,userId?:string,connection:Pick<typeof db,"query">=db){
+    if(!coupon.isActive)throw new Error("Coupon inactive.");
+    if(!Number.isFinite(orderAmount)||orderAmount<=0)throw new Error("No eligible regular-priced products.");
     const now = Date.now();
     const validFrom = new Date(coupon.validFrom).getTime();
     const validUntil = new Date(coupon.validUntil).getTime();
@@ -1574,34 +1576,23 @@ export class MemStorage implements IStorage {
       throw new Error(`Minimum order amount of ₹${coupon.minOrderAmount} required`);
     }
 
-    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
-      throw new Error("Coupon usage limit reached");
+    if (coupon.usageLimit) {
+      const held=await connection.query.couponUsages.findMany({where:and(eq(couponUsages.couponId,coupon.id),eq(couponUsages.state,"reserved")),columns:{id:true}});
+      if(coupon.usedCount+held.length>=coupon.usageLimit)throw new Error("Coupon usage limit reached.");
     }
-
     if (!userId && coupon.perUserLimit) throw new Error("Verify your mobile number to use this coupon.");
-
-    // Check per-user usage limit
-    if (userId && coupon.perUserLimit) {
-      const userUsageCount = await db.query.couponUsages.findMany({
-        where: (usages, { eq, and }) =>
-          and(eq(usages.couponId, coupon.id), eq(usages.userId, userId)),
-      });
-
-      if (userUsageCount.length >= coupon.perUserLimit) {
-        throw new Error(`You have already used this coupon ${coupon.perUserLimit} time(s)`);
-      }
+    if(userId && coupon.perUserLimit){
+      const usages=await connection.query.couponUsages.findMany({where:and(eq(couponUsages.couponId,coupon.id),eq(couponUsages.userId,userId),
+        inArray(couponUsages.state,["reserved","consumed","legacy"])),columns:{id:true}});
+      if(usages.length>=coupon.perUserLimit)throw new Error("Your coupon usage limit is reached.");
     }
-
-    let discountAmount = 0;
-    if (coupon.discountType === "percentage") {
-      discountAmount = Math.floor((orderAmount * coupon.discountValue) / 100);
-      if (coupon.maxDiscount && discountAmount > coupon.maxDiscount) {
-        discountAmount = coupon.maxDiscount;
-      }
-    } else {
-      discountAmount = coupon.discountValue;
-    }
-
+    const subtotal=paise(orderAmount);
+    const raw=coupon.discountType==="percentage" ? subtotal*coupon.discountValue : coupon.discountValue*100;
+    if(!Number.isSafeInteger(raw) || raw<0)throw new Error("Invalid coupon value.");
+    let saving=coupon.discountType==="percentage" ? Math.round(raw/100) : raw;
+    if(coupon.discountType==="percentage" && coupon.maxDiscount!=null)saving=Math.min(saving,paise(coupon.maxDiscount));
+    if(saving<=0)throw new Error("This coupon offers no savings on this basket.");
+    const discountAmount=saving/100;
     return {
       code: coupon.code,
       discountAmount,
@@ -1626,7 +1617,7 @@ export class MemStorage implements IStorage {
 
       // Also increment total usage count
       await db.update(coupons)
-        .set({ usedCount: coupon.usedCount + 1 })
+        .set({ usedCount: sql`${coupons.usedCount} + 1` })
         .where(eq(coupons.code, code.toUpperCase()));
     }
   }
@@ -1638,7 +1629,7 @@ export class MemStorage implements IStorage {
 
     if (coupon) {
       await db.update(coupons)
-        .set({ usedCount: coupon.usedCount + 1 })
+        .set({ usedCount: sql`${coupons.usedCount} + 1` })
         .where(eq(coupons.code, code.toUpperCase()));
     }
   }
@@ -1646,7 +1637,7 @@ export class MemStorage implements IStorage {
   async getCouponUserUsage(couponId: string, userId: string): Promise<number> {
     const usages = await db.query.couponUsages.findMany({
       where: (usages, { eq, and }) =>
-        and(eq(usages.couponId, couponId), eq(usages.userId, userId)),
+        and(eq(usages.couponId, couponId), eq(usages.userId, userId), inArray(usages.state,["legacy","reserved","consumed"])),
     });
     return usages.length;
   }
@@ -3092,11 +3083,10 @@ export class MemStorage implements IStorage {
     const referrerBonusAmount = settings?.referrerBonus || 0;
     const referredBonusAmount = settings?.referredBonus || 0;
 
-    // Calculate expiry date if not provided (default 30 days)
+    if (!settings || settings.expiryDays == null) throw new Error("Referral validity unavailable.");
     let expiresAt = options?.expiresAt;
     if (!expiresAt) {
-      expiresAt = new Date();
-      expiresAt.setDate(expiresAt.getDate() + (settings?.expiryDays || 30));
+      expiresAt = new Date(Date.now() + settings.expiryDays * 86400000);
     }
 
     const referral = {
@@ -3118,11 +3108,15 @@ export class MemStorage implements IStorage {
   async validateCheckoutReferral(code: string, userId: string, signupVerified: boolean, orderAmount?: number, connection: ReferralTransaction | typeof db = db) {
     const eligibility = await this.checkReferralEligibility(userId, signupVerified, connection);
     if (!eligibility.eligible) throw new Error(eligibility.reason);
-    return this.getCheckoutReferralReward(code, orderAmount, connection, userId);
+    if (eligibility.pendingCode && eligibility.pendingCode !== code.trim().toUpperCase()) throw new Error("Use your original referral code.");
+    const pending = eligibility.pendingCode ? await connection.query.referrals.findFirst({where:eq(referrals.referredId,userId)}) : null;
+    const reward = await this.getCheckoutReferralReward(code, pending ? undefined : orderAmount, connection, userId);
+    if (pending && orderAmount !== undefined && (!Number.isFinite(orderAmount) || orderAmount < (pending.qualifyingMinimum ?? reward.minOrderAmount))) throw new Error("Your order is below the referral minimum.");
+    return pending ? {...reward,bonus:pending.referredBonus,minOrderAmount:pending.qualifyingMinimum ?? reward.minOrderAmount} : reward;
   }
 
   async getCheckoutReferralReward(code: string, orderAmount?: number, connection: ReferralTransaction | typeof db = db, userId?: string) {
-    const settings = await this.getActiveReferralReward();
+    const settings = await this.getActiveReferralReward(connection);
     if (!settings?.isActive) throw new Error("Referral system is currently disabled.");
     const referrer = await connection.query.users.findFirst({ where: eq(users.referralCode, code.trim().toUpperCase()) });
     if (!referrer) throw new Error("Invalid referral code.");
@@ -3136,17 +3130,6 @@ export class MemStorage implements IStorage {
     if (orderAmount !== undefined && (!Number.isFinite(orderAmount) || orderAmount < settings.minOrderAmount)) {
       throw new Error(`Minimum order amount ₹${settings.minOrderAmount} is required to use a referral code.`);
     }
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-    const monthly = await connection.query.referrals.findMany({
-      where: and(eq(referrals.referrerId, referrer.id), gte(referrals.createdAt, startOfMonth)),
-    });
-    if (monthly.length >= (settings.maxReferralsPerMonth ?? 0)) throw new Error("The referrer has reached the monthly referral limit.");
-    const earned = monthly.filter(r => ["approved", "completed"].includes(r.status)).reduce((sum, r) => sum + r.referrerBonus, 0);
-    if (Math.round((earned + settings.referrerBonus) * 100) > Math.round((settings.maxEarningsPerMonth ?? 0) * 100)) {
-      throw new Error("The referrer has reached the monthly earnings limit.");
-    }
     return { bonus: settings.referredBonus, minOrderAmount: settings.minOrderAmount, referrerName: referrer.name,
       referrerId: referrer.id, referrerBonus: settings.referrerBonus, expiryDays: settings.expiryDays };
   }
@@ -3156,7 +3139,16 @@ export class MemStorage implements IStorage {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(21702, hashtext(${newUserId}))`);
     await this.lockReferralAccounting(tx);
     const reward = await this.validateCheckoutReferral(referralCode, newUserId, options.signupVerified, orderAmount, tx);
+    const existing = await tx.query.referrals.findFirst({where:eq(referrals.referredId,newUserId)});
+    if (existing) {
+      if(existing.referrerId !== reward.referrerId || existing.status !== 'pending' || existing.referredOrderCompleted)
+        throw new Error("Your previous invitation cannot be changed.");
+      await tx.update(referrals).set({ firstOrderId:options.orderId }).where(eq(referrals.id,existing.id));
+      return;
+    }
+    if(reward.expiryDays==null) throw new Error("Referral validity unavailable.");
     await tx.insert(referrals).values({
+      qualifyingMinimum: reward.minOrderAmount,
       referrerId: reward.referrerId,
       referredId: newUserId,
       referralCode: referralCode.trim().toUpperCase(),
@@ -3165,7 +3157,7 @@ export class MemStorage implements IStorage {
       referrerBonus: reward.referrerBonus,
       referredBonus: reward.bonus,
       referredOrderCompleted: false,
-      expiresAt: new Date(Date.now() + (reward.expiryDays ?? 30) * 86400000),
+      expiresAt: new Date(Date.now() + reward.expiryDays * 86400000),
     });
   }
 
@@ -3176,12 +3168,25 @@ export class MemStorage implements IStorage {
 
   private async hasVerifiedReferralPayment(tx: ReferralTransaction | typeof db, order: Order) {
     if (!["paid", "confirmed"].includes(order.paymentStatus ?? "")) return false;
-    const amountPaise = Math.round(Number(order.total) * 100);
-    const { rows } = await tx.execute(sql`
-      SELECT 1 FROM payment_receipts WHERE order_id = ${order.id}
-        AND outcome = 'confirmed' AND currency = 'INR' AND amount_paise = ${amountPaise}
-      LIMIT 1`);
-    return rows.length > 0;
+    const amountPaise = Math.round(Number(order.total)*100);
+    const wallet = Math.round(Number(order.walletAmountUsed ?? 0)*100);
+    if (!Number.isSafeInteger(amountPaise) || !Number.isSafeInteger(wallet) || wallet<0 || amountPaise<0 || amountPaise+wallet<=0) return false;
+    if (wallet) {
+      const debit = await tx.query.walletTransactions.findFirst({where:and(
+        eq(walletTransactions.referenceType,"order"),eq(walletTransactions.referenceId,order.id),
+        eq(walletTransactions.userId,order.userId!),eq(walletTransactions.type,"debit"))});
+      if (!debit || Math.round(debit.amount*100)!==wallet || Math.round((debit.balanceBefore-debit.balanceAfter)*100)!==wallet) return false;
+    }
+    if (!amountPaise) return wallet>0;
+    const {rows} = await tx.execute(sql`
+      SELECT 1 WHERE (EXISTS (SELECT 1 FROM payment_receipts WHERE order_id = ${order.id}
+        AND outcome='confirmed' AND currency='INR' AND amount_paise=${amountPaise})
+        OR EXISTS (SELECT 1 FROM payment_verification_log WHERE order_id=${order.id}
+          AND verification_status='admin_verified' AND actual_reference IS NOT NULL
+          AND amount_match AND actual_amount*100=${amountPaise}))
+        AND NOT EXISTS (SELECT 1 FROM order_gateway_refunds WHERE order_id=${order.id}
+          AND state='success' HAVING SUM(amount_paise)>=${amountPaise})`);
+    return rows.length>0;
   }
 
   private isAuthenticatedReferralOrder(order: Order, userId: string) {
@@ -3189,104 +3194,133 @@ export class MemStorage implements IStorage {
     return order.userId === userId && billing?.owner === userId;
   }
 
-  async completeReferralOnFirstOrder(userId: string | null, orderId: string, approval?: { id: string; note?: string }) {
-    return db.transaction(async tx => {
-      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
-      const buyer = userId ?? order?.userId;
-      const snapshot = order?.billingSnapshot as { owner?: string; referralPolicy?: string; referralIdentityVerified?: boolean; referralSignupVerified?: boolean; guestReferralAccountId?: string } | null;
-      const deliveredWallet = snapshot?.referralPolicy === "delivered-wallet";
-      if (!order || !buyer || order.status !== "delivered" || String(order.paymentStatus) === "refunded") return null;
-      const guestAttribution = deliveredWallet && snapshot?.owner === "guest" &&
-        snapshot.guestReferralAccountId === buyer && order.userId === buyer;
-      if (!guestAttribution && (!this.isAuthenticatedReferralOrder(order, buyer) ||
-          (deliveredWallet ? snapshot?.referralIdentityVerified !== true || snapshot.referralSignupVerified !== true :
-            !["paid", "confirmed"].includes(order.paymentStatus ?? "")))) return null;
+  async completeReferralOnFirstOrder(userId: string | null, orderId: string, approval?: {id:string;note?:string}) {
+    const event = await db.query.orders.findFirst({where:eq(orders.id,orderId)});
+    if (!event?.userId || (userId && event.userId!==userId) || event.status!=="delivered") return null;
+    const incoming = await db.query.referrals.findFirst({where:eq(referrals.referredId,event.userId)});
+    if (approval && incoming?.id!==approval.id) return null;
+    const outgoing = await db.query.referrals.findMany({where:and(eq(referrals.referrerId,event.userId),eq(referrals.status,"pending"))});
+    const inviters = new Set([...(incoming ? [incoming.referrerId] : []),...(outgoing.length ? [event.userId] : [])]);
+    let result = null;
+    for (const inviter of inviters) {
+      const pending = await db.query.referrals.findMany({where:and(eq(referrals.referrerId,inviter),eq(referrals.status,"pending"))});
+      pending.sort((a,b)=>a.createdAt.getTime()-b.createdAt.getTime() || a.id.localeCompare(b.id));
+      for (const item of pending) {
+        const target = item.firstOrderId || (item.referredId===event.userId ? orderId : null);
+        if (!target || (item.referredId===event.userId && orderId!==target) || (approval && item.id!==approval.id)) continue;
+        const issued = await this.settleReferral(item.referredId,target,approval);
+        if (issued) {
+          if (item.id===incoming?.id) result=issued;
+          await this.notifyReferralWallets(issued);
+        }
+      }
+    }
+    return result;
+  }
 
+  private async notifyReferralWallets(result:{referredUserId:string;referrerUserId:string;referredUserBonus:number;referrerUserBonus:number}) {
+    try {
+      const {broadcastWalletUpdate}=await import("./websocket");
+      for(const [id,value] of [[result.referredUserId,result.referredUserBonus],[result.referrerUserId,result.referrerUserBonus]] as const)
+        if(value>0) broadcastWalletUpdate(id,await this.getUserWalletBalance(id));
+    } catch { console.warn("Reward committed. Wallet refresh pending."); }
+  }
+
+  private async settleReferral(buyer:string,orderId:string,approval?:{id:string;note?:string}) {
+    return db.transaction(async tx=>{
       await this.lockReferralAccounting(tx);
-      const matches = await tx.select().from(referrals).where(eq(referrals.referredId, buyer));
-      // Duplicate legacy attributions require reconciliation before money moves.
-      if (matches.length !== 1) return null;
-      const [referral] = matches;
-      if (referral.status !== "pending" || referral.fraudFlag ||
-          referral.referrerId === buyer || (approval && referral.id !== approval.id) ||
-          (deliveredWallet ? referral.firstOrderId !== order.id : referral.firstOrderId && referral.firstOrderId !== order.id) ||
-          !order.createdAt || order.createdAt < referral.createdAt) return null;
-
-      const settings = await this.getActiveReferralReward();
-      if (!settings?.isActive) return null;
-      const expiry = referral.expiresAt ?? new Date(referral.createdAt.getTime() + (settings.expiryDays ?? 30) * 86400000);
-      const qualifyingTime = deliveredWallet && order.deliveredAt ? order.deliveredAt.getTime() : Date.now();
-      if (qualifyingTime > expiry.getTime() || Number(order.subtotal) < settings.minOrderAmount) return null;
-
-      const referrer = await tx.query.users.findFirst({ where: eq(users.id, referral.referrerId) });
-      if (!referrer) return null;
-      if (!deliveredWallet) {
-        const referrerDelivery = await tx.query.orders.findFirst({
-          where: and(eq(orders.userId, referral.referrerId), eq(orders.status, "delivered")),
-        });
-        if (!referrer.createdAt || referral.createdAt.getTime() - referrer.createdAt.getTime() < 7 * 86400000 ||
-            !referrerDelivery) return null;
+      const matches=await tx.select().from(referrals).where(eq(referrals.referredId,buyer));
+      if(matches.length!==1) return null;
+      const [referral]=matches;
+      if(referral.status!=="pending" || referral.fraudFlag || referral.referrerId===buyer ||
+        (approval && approval.id!==referral.id) || (referral.firstOrderId && referral.firstOrderId!==orderId)) return null;
+      const order=await tx.query.orders.findFirst({where:eq(orders.id,orderId)});
+      if(!order || order.userId!==buyer || order.status!=="delivered" || !order.createdAt || order.createdAt<referral.createdAt) return null;
+      const snapshot=order.billingSnapshot as any;
+      const modern=snapshot?.referralPolicy==="delivered-wallet";
+      const guest=modern && snapshot?.owner==="guest" && snapshot.guestReferralAccountId===buyer;
+      if(!guest && (!this.isAuthenticatedReferralOrder(order,buyer) || (modern && snapshot.referralIdentityVerified!==true))) return null;
+      if(modern && referral.firstOrderId!==order.id) return null;
+      const settings=await this.getActiveReferralReward(tx);
+      if(!settings?.isActive) return null;
+      const minimum=referral.qualifyingMinimum ?? settings.minOrderAmount;
+      if(Number(order.subtotal)<minimum || !(await this.hasVerifiedReferralPayment(tx,order))) return null;
+      const expiry=referral.expiresAt ?? (settings.expiryDays!=null ? new Date(referral.createdAt.getTime()+settings.expiryDays*86400000) : null);
+      if(!expiry || Date.now()>expiry.getTime()) return null;
+      const referrer=await tx.query.users.findFirst({where:eq(users.id,referral.referrerId)});
+      if(!referrer || (!modern && (!referrer.createdAt || referral.createdAt.getTime()-referrer.createdAt.getTime()<7*86400000))) return null;
+      const credits=await tx.query.walletTransactions.findMany({where:and(eq(walletTransactions.referenceType,"referral"),eq(walletTransactions.referenceId,referral.id))});
+      if(credits.some(c=>c.type==="referral_reversal")) return null;
+      const paid=(id:string)=>credits.some(c=>c.userId===id && c.type==="referral_bonus");
+      const referredAmount=modern && !paid(buyer) ? referral.referredBonus : 0;
+      let basis:string|undefined;
+      if(!paid(referrer.id) && referral.referrerBonus>0){
+        const start=new Date(Date.now()+19800000);
+        start.setUTCDate(1); start.setUTCHours(0,0,0,0);
+        const month=new Date(start.getTime()-19800000);
+        const ids=(await tx.query.referrals.findMany({where:eq(referrals.referrerId,referrer.id),columns:{id:true}})).map(r=>r.id);
+        const earned=await tx.query.walletTransactions.findMany({where:and(eq(walletTransactions.userId,referrer.id),
+          eq(walletTransactions.type,"referral_bonus"),eq(walletTransactions.referenceType,"referral"),
+          gte(walletTransactions.createdAt,month),inArray(walletTransactions.referenceId,ids))});
+        if(earned.length<(settings.maxReferralsPerMonth??0) &&
+          earned.reduce((sum,c)=>sum+Math.round(c.amount*100),0)+referral.referrerBonus*100<=(settings.maxEarningsPerMonth??0)*100){
+          basis=await this.findReferrerOrder(tx,referrer.id,minimum);
+        }
       }
-
-      // Use the ledger to handle historical credits and cap attribution across workers.
-      const startOfMonth = new Date();
-      startOfMonth.setDate(1);
-      startOfMonth.setHours(0, 0, 0, 0);
-      const sharerReferralIds = (await tx.query.referrals.findMany({
-        where: eq(referrals.referrerId, referral.referrerId), columns: { id: true },
-      })).map(entry => entry.id);
-      const earnings = await tx.select().from(walletTransactions).where(and(
-        eq(walletTransactions.userId, referral.referrerId),
-        eq(walletTransactions.type, "referral_bonus"),
-        eq(walletTransactions.referenceType, "referral"),
-        gte(walletTransactions.createdAt, startOfMonth),
-        inArray(walletTransactions.referenceId, sharerReferralIds),
-      ));
-      const alreadyIssued = await tx.query.walletTransactions.findFirst({
-        where: and(
-          deliveredWallet ? inArray(walletTransactions.userId, [referral.referrerId, buyer]) : eq(walletTransactions.userId, referral.referrerId),
-          eq(walletTransactions.type, "referral_bonus"), eq(walletTransactions.referenceType, "referral"),
-          eq(walletTransactions.referenceId, referral.id)),
-      });
-      const amount = referral.referrerBonus;
-      const referredAmount = deliveredWallet ? referral.referredBonus : 0;
-      if (alreadyIssued || (amount <= 0 && referredAmount <= 0) ||
-          Math.round(earnings.reduce((sum, entry) => sum + Number(entry.amount), 0) * 100) + amount * 100 >
-            (settings.maxEarningsPerMonth ?? 0) * 100) return null;
-
-      for (const credit of [{ userId: referral.referrerId, amount }, { userId: buyer, amount: referredAmount }]
-        .sort((left, right) => left.userId.localeCompare(right.userId))) {
-        if (credit.amount <= 0) continue;
-        await this.createWalletTransaction({
-          ...credit, type: "referral_bonus", description: "Referral reward for a qualifying delivered order",
-          referenceId: referral.id, referenceType: "referral",
-        }, tx);
+      const amount=basis ? referral.referrerBonus : 0;
+      const complete=!!basis || paid(referrer.id) || referral.referrerBonus===0;
+      if(!amount && !referredAmount && referral.referredOrderCompleted && !complete) return null;
+      for(const credit of [{userId:buyer,amount:referredAmount},{userId:referrer.id,amount}].sort((a,b)=>a.userId.localeCompare(b.userId))){
+        if(credit.amount>0) await this.createWalletTransaction({...credit,type:"referral_bonus",description:"Verified paid delivery reward",referenceId:referral.id,referenceType:"referral"},tx);
       }
-      await tx.update(referrals).set({
-        status: approval ? "approved" : "completed", referredOrderCompleted: true,
-        firstOrderId: order.id, completedAt: new Date(),
-        ...(approval ? { adminNote: approval.note ?? null } : {}),
-      }).where(eq(referrals.id, referral.id));
-      return { referredUserBonus: referredAmount, referredUserId: buyer,
-        referrerUserBonus: amount, referrerUserId: referral.referrerId };
+      await tx.update(referrals).set({status:complete ? (approval?"approved":"completed") : "pending",
+        referredOrderCompleted:true,firstOrderId:order.id,qualifyingReferrerOrderId:basis,completedAt:complete?new Date():null,
+        ...(approval && complete?{adminNote:approval.note??null}:{})}).where(eq(referrals.id,referral.id));
+      if(!amount && !referredAmount) return null;
+      return {referredUserBonus:referredAmount,referredUserId:buyer,referrerUserBonus:amount,referrerUserId:referrer.id};
     });
   }
 
+  private async findReferrerOrder(tx:ReferralTransaction,id:string,minimum:number) {
+    const candidates=await tx.query.orders.findMany({where:and(eq(orders.userId,id),eq(orders.status,"delivered")),
+      orderBy:[asc(orders.createdAt),asc(orders.id)]});
+    for(const candidate of candidates){
+      if(!this.isAuthenticatedReferralOrder(candidate,id) || !(Number(candidate.subtotal)>=minimum)) continue;
+      if(await this.hasVerifiedReferralPayment(tx,candidate)) return candidate.id;
+    }
+    return undefined;
+  }
+
   async reconcileDeliveredReferrals() {
-    const candidates = await db.select({ id: orders.id }).from(referrals)
+    await this.recheckInvalidatedRewards();
+    const candidates = await db.select({ id: orders.id, buyer: referrals.referredId }).from(referrals)
       .innerJoin(orders, eq(orders.id, referrals.firstOrderId))
       .where(and(eq(referrals.status, "pending"), eq(referrals.fraudFlag, false), eq(orders.status, "delivered"),
         sql`${orders.billingSnapshot}->>'referralPolicy' = 'delivered-wallet'`,
-        sql`(${referrals.expiresAt} IS NULL OR COALESCE(${orders.deliveredAt}, now()) <= ${referrals.expiresAt})`));
+        sql`(${referrals.expiresAt} IS NULL OR now() <= ${referrals.expiresAt})`))
+      .orderBy(asc(referrals.createdAt),asc(referrals.id));
     for (const order of candidates) {
-      try { await this.completeReferralOnFirstOrder(null, order.id); }
+      try {
+        const issued=await this.settleReferral(order.buyer,order.id);
+        if(issued)await this.notifyReferralWallets(issued);
+      }
       catch (error) { console.error("Could not settle a delivered referral", error); }
     }
   }
 
-  async getReferralsByUser(userId: string): Promise<any[]> {
-    return db.query.referrals.findMany({
-      where: (r, { eq }) => eq(r.referrerId, userId),
+  async getReferralsByUser(userId: string) {
+    const rows=await db.select({id:referrals.id,name:users.name,createdAt:referrals.createdAt,status:referrals.status,
+      completedAt:referrals.completedAt,referrerBonus:referrals.referrerBonus,referredOrderCompleted:referrals.referredOrderCompleted,
+      reversed:referrals.referrerReversedAt,delivery:orders.status,payment:orders.paymentStatus})
+      .from(referrals).leftJoin(users,eq(users.id,referrals.referredId)).leftJoin(orders,eq(orders.id,referrals.firstOrderId))
+      .where(eq(referrals.referrerId,userId)).orderBy(desc(referrals.createdAt));
+    return rows.map(({name,reversed,delivery,payment,...r})=>{
+      const first=name?.trim().split(/\s+/)[0];
+      const status=reversed ? "reversed" : r.status;
+      const reason=status==="pending" ? r.referredOrderCompleted ? "Waiting for your qualifying paid delivery or monthly allowance"
+        : delivery==="delivered" || payment==="pending_verification" ? "Waiting for payment verification" : "Waiting for your friend’s qualifying delivery"
+        : ["completed","approved"].includes(status) ? "Reward credited" : status==="expired" ? "Referral expired" : status==="reversed" ? "Reward reversed" : "No longer eligible";
+      return {...r,status,reason,referredName:first && /^[\p{L}\p{M}'-]{1,32}$/u.test(first) ? first : "Invited customer"};
     });
   }
 
@@ -3316,19 +3350,14 @@ export class MemStorage implements IStorage {
   async expireOldPendingReferrals(): Promise<number> {
     try {
       const settings = await this.getActiveReferralReward();
-      const expiryDays = settings?.expiryDays || 30;
+      const expiryDays = settings?.expiryDays;
+      if(expiryDays==null) return 0;
 
       return await db.transaction(async tx => {
         await this.lockReferralAccounting(tx);
         const updated = await tx.update(referrals).set({ status: "expired" })
           .where(and(eq(referrals.status, "pending"),
-            sql`COALESCE(${referrals.expiresAt}, ${referrals.createdAt} + ${expiryDays} * interval '1 day') < ${new Date().toISOString()}::timestamp`,
-            sql`NOT EXISTS (
-              SELECT 1 FROM ${orders} WHERE ${orders.id} = ${referrals.firstOrderId}
-                AND ${orders.status} = 'delivered'
-                AND ${orders.billingSnapshot}->>'referralPolicy' = 'delivered-wallet'
-                AND ${orders.deliveredAt} <= COALESCE(${referrals.expiresAt}, ${referrals.createdAt} + ${expiryDays} * interval '1 day')
-            )`))
+            sql`COALESCE(${referrals.expiresAt}, ${referrals.createdAt} + ${expiryDays} * interval '1 day') < ${new Date().toISOString()}::timestamp`))
           .returning({ id: referrals.id });
         return updated.length;
       });
@@ -3687,7 +3716,8 @@ export class MemStorage implements IStorage {
     orderId: string,
     walletAmountUsed?: number,
     userId?: string,
-    transaction?: Parameters<Parameters<typeof db.transaction>[0]>[0]
+    transaction?: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    verifiedAdminId?: string
   ): Promise<{
     order: Order;
     walletDeducted: boolean;
@@ -3707,6 +3737,12 @@ export class MemStorage implements IStorage {
         throw new Error(`Order ${orderId} not found`);
       }
 
+      if (verifiedAdminId && !["rejected","cancelled","expired"].includes(existingOrder.status)) {
+        await tx.execute(sql`INSERT INTO payment_verification_log
+          (id,order_id,check_attempt_number,expected_amount,actual_amount,amount_match,verification_status,actual_reference)
+          VALUES (${"admin:"+orderId},${orderId},1,${existingOrder.total},${existingOrder.total},true,'admin_verified',${verifiedAdminId})
+          ON CONFLICT (id) DO NOTHING`);
+      }
       // ✅ If already paid, this is a duplicate confirmation → return early
       if (["paid","confirmed"].includes(existingOrder.paymentStatus)) {
         console.log(`✅ [ATOMIC] Idempotency: Order already paid - returning early (no duplicate deduction)`);
@@ -3852,9 +3888,10 @@ export class MemStorage implements IStorage {
       db.query.walletTransactions.findMany({ where: and(eq(walletTransactions.userId, userId),
         eq(walletTransactions.referenceType, "referral")) }),
     ]);
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
+    const startOfMonth = new Date(Date.now()+19800000);
+    startOfMonth.setUTCDate(1);
+    startOfMonth.setUTCHours(0,0,0,0);
+    startOfMonth.setTime(startOfMonth.getTime()-19800000);
     const ids = new Set(history.map(referral => referral.id));
     const sum = (since?: Date) => ledger.reduce((total, entry) => {
       if (!entry.referenceId || !ids.has(entry.referenceId) || (since && entry.createdAt < since)) return total;
@@ -3865,7 +3902,7 @@ export class MemStorage implements IStorage {
     return {
       totalReferrals: history.length,
       pendingReferrals: history.filter(referral => referral.status === "pending").length,
-      completedReferrals: history.filter(referral => ["completed", "approved"].includes(referral.status)).length,
+      completedReferrals: history.filter(referral => ["completed", "approved"].includes(referral.status) && !referral.referrerReversedAt).length,
       expiredReferrals: history.filter(referral => referral.status === "expired").length,
       totalEarnings, totalEarned: totalEarnings, monthlyEarned: sum(startOfMonth),
       monthlyLimit: settings?.maxEarningsPerMonth ?? 0, referralCode: user?.referralCode ?? "",
@@ -3884,22 +3921,26 @@ export class MemStorage implements IStorage {
   }
 
   async checkReferralEligibility(userId: string, signupVerified: boolean, connection: ReferralTransaction | typeof db = db) {
-    if (!signupVerified) {
-      return { eligible: false, reason: "Referral codes are available only to new customers." };
-    }
-    if (await connection.query.referrals.findFirst({ where: eq(referrals.referredId, userId) })) {
-      return { eligible: false, reason: "You have already used a referral code." };
-    }
+    if (!signupVerified) return { eligible:false, verificationRequired:true, reason:"Verify your mobile number first." };
+    const existing = await connection.query.referrals.findFirst({where:eq(referrals.referredId,userId)});
+    if (existing && (existing.status !== "pending" || existing.fraudFlag || existing.referredOrderCompleted ||
+        !existing.expiresAt || existing.expiresAt.getTime() < Date.now()))
+      return { eligible:false, reason:"Your referral is already used or expired." };
     const buyer = await connection.query.users.findFirst({ where: eq(users.id, userId) });
     if (!buyer) return { eligible: false, reason: "Customer account not found." };
     const phone = buyer.phone.replace(/[\s()-]/g, "").replace(/^(?:\+91|91)(?=\d{10}$)/, "");
     const guestPhone = sql`regexp_replace(${orders.phone}, '[[:space:]()-]', '', 'g')`;
     const prior = await connection.query.orders.findFirst({
-      where: or(eq(orders.userId, userId), and(isNull(orders.userId),
-        sql`${guestPhone} IN (${phone}, ${"+91" + phone}, ${"91" + phone})`,
-        or(eq(orders.status, "delivered"), inArray(orders.paymentStatus, ["paid", "confirmed"])))),
+      where: and(or(eq(orders.userId,userId),and(isNull(orders.userId),
+        sql`${guestPhone} IN (${phone}, ${"+91"+phone}, ${"91"+phone})`,
+        or(eq(orders.status,"delivered"),inArray(orders.paymentStatus,["paid","confirmed"])))),
+        sql`${orders.status} NOT IN ('cancelled','expired','rejected','failed')
+          AND COALESCE(${orders.paymentStatus}::text,'pending') NOT IN ('failed','abandoned')
+          AND NOT (COALESCE(${orders.paymentStatus}::text,'pending')='pending' AND EXISTS (
+            SELECT 1 FROM coupon_usages u WHERE u.order_id=${orders.id} AND u.state='released'))`),
     });
-    return prior ? { eligible: false, reason: "Referral codes are available only before your first order." } : { eligible: true };
+    return prior ? { eligible:false,reason:"An existing order must be resolved before using a referral." }
+      : { eligible:true, pendingCode:existing?.referralCode };
   }
 
 
@@ -4081,30 +4122,11 @@ export class MemStorage implements IStorage {
     });
   }
 
-  async getActiveReferralReward(): Promise<ReferralReward | undefined> {
-    let settings = await db.query.referralRewards.findFirst({
+  async getActiveReferralReward(connection:Pick<typeof db,"query">=db): Promise<ReferralReward | undefined> {
+    const settings = await connection.query.referralRewards.findFirst({
       where: (rr, { eq }) => eq(rr.isActive, true),
       orderBy: (rr, { desc }) => [desc(rr.createdAt)]
     });
-
-    // Bootstrap an empty configuration only. Disabled configurations stay disabled.
-    if (!settings) {
-      if (await db.query.referralRewards.findFirst()) return undefined;
-      console.log("📝 No active referral settings found, creating defaults...");
-      const defaultReward = {
-        name: "Default Referral Program",
-        referrerBonus: 50,
-        referredBonus: 50,
-        minOrderAmount: 0,
-        maxReferralsPerMonth: 10,
-        maxEarningsPerMonth: 500,
-        expiryDays: 30,
-        maxBonusUsagePerOrder: 10, // ✅ FIX: Per-order limit (e.g., max ₹10 per order even if total bonus is ₹50)
-        isActive: true,
-      };
-      settings = await this.createReferralReward(defaultReward);
-      console.log(`✅ Default referral settings created: ${JSON.stringify(defaultReward)}`);
-    }
 
     return settings;
   }
@@ -4156,8 +4178,14 @@ export class MemStorage implements IStorage {
 
   // Delete coupon
   async deleteCoupon(id: string): Promise<boolean> {
-    const result = await db.delete(coupons).where(eq(coupons.id, id));
-    return (result.rowCount ?? 0) > 0;
+    return db.transaction(async tx=>{
+      const [coupon]=await tx.select({id:coupons.id}).from(coupons).where(eq(coupons.id,id)).for('update');
+      if(!coupon)return false;
+      const usage=await tx.query.couponUsages.findFirst({where:eq(couponUsages.couponId,id)});
+      if(usage)throw new Error("This coupon has history. Disable it instead.");
+      await tx.delete(coupons).where(eq(coupons.id,id));
+      return true;
+    });
   }
 
   // Update coupon
@@ -4177,7 +4205,7 @@ export class MemStorage implements IStorage {
     for (const coupon of allCoupons) {
       // Get all usages for this coupon
       const usages = await db.query.couponUsages.findMany({
-        where: (cu, { eq }) => eq(cu.couponId, coupon.id),
+        where: (cu, { eq }) => and(eq(cu.couponId,coupon.id),inArray(cu.state,["legacy","consumed"])),
       });
 
       // Count unique users
@@ -4344,13 +4372,9 @@ export class MemStorage implements IStorage {
     throw new Error("No eligible delivered order was found.");
   }
 
-  private async closeReferral(id: string, status: "cancelled" | "fraud", reason: string) {
-    await db.transaction(async tx => {
-      await this.lockReferralAccounting(tx);
-      const referral = await tx.query.referrals.findFirst({ where: eq(referrals.id, id) });
-      if (!referral) throw new Error("Referral not found");
-      if (["cancelled", "fraud"].includes(referral.status)) return;
-      for (const userId of [referral.referredId, referral.referrerId].sort()) {
+  // The original recovery rule never debits later top-ups to recoup spent rewards.
+  private async reverseReferralCredits(tx:ReferralTransaction,id:string,userIds:string[],reason:string) {
+      for (const userId of userIds.sort()) {
         const [user] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
         if (!user) throw new Error("Wallet account not found.");
         const credit = await tx.query.walletTransactions.findFirst({
@@ -4381,6 +4405,52 @@ export class MemStorage implements IStorage {
           }, tx);
         }
       }
+  }
+
+  async recheckInvalidatedRewards(orderId?:string) {
+    const affected = await db.execute(sql`
+      SELECT DISTINCT r.id FROM referrals r JOIN orders o
+        ON o.id IN (r.first_order_id,r.qualifying_referrer_order_id)
+      WHERE r.referred_order_completed AND r.status NOT IN ('fraud','cancelled')
+        AND (${orderId??null}::varchar IS NULL OR o.id=${orderId??null})
+        AND (o.status IN ('cancelled','rejected','expired') OR o.payment_status::text IN ('failed','refunded')
+        OR (o.total>0 AND (SELECT sum(amount_paise) FROM order_gateway_refunds
+            WHERE order_id=o.id AND state='success')>=o.total*100))`);
+    for (const row of affected.rows) {
+      const reversed=await db.transaction(async tx=>{
+        await this.lockReferralAccounting(tx);
+        const r=await tx.query.referrals.findFirst({where:eq(referrals.id,String(row.id))});
+        if(!r || !r.firstOrderId || ['cancelled','fraud'].includes(r.status)) return;
+        const buyerOrder=await tx.query.orders.findFirst({where:eq(orders.id,r.firstOrderId)});
+        const reason="Qualifying order cancelled or refunded";
+        if(!buyerOrder || buyerOrder.status!=="delivered" || !await this.hasVerifiedReferralPayment(tx,buyerOrder)){
+          await this.reverseReferralCredits(tx,r.id,[r.referredId,r.referrerId],reason);
+          await tx.update(referrals).set({status:"cancelled",adminNote:reason}).where(eq(referrals.id,r.id));
+          return r;
+        }
+        if(!r.qualifyingReferrerOrderId || r.referrerReversedAt) return;
+        const minimum=r.qualifyingMinimum ?? (await this.getActiveReferralReward(tx))?.minOrderAmount;
+        if(minimum==null) return;
+        const alternative=await this.findReferrerOrder(tx,r.referrerId,minimum);
+        if(alternative){
+          await tx.update(referrals).set({qualifyingReferrerOrderId:alternative}).where(eq(referrals.id,r.id));
+          return;
+        }
+        await this.reverseReferralCredits(tx,r.id,[r.referrerId],reason);
+        await tx.update(referrals).set({referrerReversedAt:new Date(),qualifyingReferrerOrderId:null,adminNote:reason}).where(eq(referrals.id,r.id));
+        return r;
+      });
+      if(reversed) await this.notifyReferralWallets({referredUserId:reversed.referredId,referrerUserId:reversed.referrerId,referredUserBonus:reversed.referredBonus,referrerUserBonus:reversed.referrerBonus});
+    }
+  }
+
+  private async closeReferral(id: string, status: "cancelled" | "fraud", reason: string) {
+    await db.transaction(async tx => {
+      await this.lockReferralAccounting(tx);
+      const referral = await tx.query.referrals.findFirst({ where: eq(referrals.id, id) });
+      if (!referral) throw new Error("Referral not found");
+      if (["cancelled", "fraud"].includes(referral.status)) return;
+      await this.reverseReferralCredits(tx,id,[referral.referredId,referral.referrerId],reason);
       await tx.update(referrals).set({
         status, adminNote: reason, ...(status === "fraud" ? { fraudFlag: true } : {}),
       }).where(eq(referrals.id, id));

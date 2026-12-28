@@ -1,49 +1,42 @@
-import { useMutation } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
+import {useEffect} from "react";
+import {useMutation} from "@tanstack/react-query";
 import api from "@/lib/apiClient";
 
-interface ApplyReferralParams {
-  referralCode: string;
-  userToken: string;
+const invitationKey=(owner?:string)=>"pendingReferralCode:"+(owner||"guest");
+export function pendingInvite(owner?:string) {
+  try { return localStorage.getItem(invitationKey(owner)) || ""; } catch { return ""; }
 }
-
-export function useApplyReferral() {
-  const { toast } = useToast();
-
-  return useMutation({
-    mutationFn: async ({ referralCode, userToken }: ApplyReferralParams) => {
-      try {
-        const response = await api.post("/api/user/apply-referral", { referralCode }, {
-          headers: {
-            Authorization: `Bearer ${userToken}`,
-          },
-        });
-
-        return response.data;
-      } catch (error: any) {
-        const errorMessage = error.response?.data?.message || "Failed to apply referral code";
-        throw new Error(errorMessage);
-      }
-    },
-    onSuccess: (data) => {
-      // Invalidate all related queries
-      queryClient.invalidateQueries({ queryKey: ["/api/user"] }); // ✅ NEW: Refresh user data for pendingBonus update
-      queryClient.invalidateQueries({ queryKey: ["/api/user/wallet"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/user/referrals"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/user/referral-eligibility"] });
-      
-      toast({
-        title: "✓ Referral Applied!",
-        description: `You'll get ₹${data.bonus || 50} bonus after your first order is delivered 🎉`,
-      });
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Failed to apply referral",
-        description: error.message,
-        variant: "destructive",
-      });
-    },
-  });
+export function saveInvite(owner:string|undefined,value:string) {
+  const code=value.trim().toUpperCase();
+  try {
+    if(code) localStorage.setItem(invitationKey(owner),code);
+    else localStorage.removeItem(invitationKey(owner));
+    return true;
+  } catch { return false; }
+}
+export function useInviteCapture(id?:string,loading=false) {
+  useEffect(()=>{
+    if(loading) return;
+    const url=new URL(window.location.href);
+    const code=url.searchParams.get("ref")?.trim().toUpperCase();
+    if(id && pendingInvite()){
+      if(!pendingInvite(id) && !saveInvite(id,pendingInvite())) return;
+      saveInvite(undefined,"");
+    }
+    if(code && /^[A-Z0-9_-]{1,20}$/.test(code) && !pendingInvite(id)) saveInvite(id,code);
+    if(url.searchParams.has("ref")){
+      url.searchParams.delete("ref");
+      history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+    }
+  },[id,loading]);
+}
+export function useApplyReferral(owner?:string) {
+  return useMutation({mutationFn:async(value:string)=>{
+    if(!owner) throw Error("Please sign in first.");
+    const referralCode=value.trim().toUpperCase();
+    const {data}=await api.post("/api/referral/validate",{referralCode});
+    if(!data.valid) throw Error(data.message);
+    if(!saveInvite(owner,referralCode)) throw Error("Storage unavailable. Enter the code at checkout.");
+    return data.message;
+  }});
 }

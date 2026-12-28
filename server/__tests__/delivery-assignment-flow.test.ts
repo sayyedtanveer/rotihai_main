@@ -1,5 +1,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import {db,pool} from '@shared/db';
+import {sql} from 'drizzle-orm';
 import { storage } from '../storage';
 import { hashPassword } from '../deliveryAuth';
 import { generateAccessToken } from '../userAuth';
@@ -14,6 +16,8 @@ describe('Delivery Assignment Flow - End to End', () => {
   let userToken: string;
 
   beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL || '');
+    if (url.hostname!=='127.0.0.1'||url.port!=='55491'||url.pathname!=='/rotihai_offer_test'||url.username!=='rotihai_offer_test') throw Error('Disposable assignment database required');
     // Create test category
     testCategory = await storage.createCategory({
       name: 'Test Category',
@@ -82,21 +86,16 @@ describe('Delivery Assignment Flow - End to End', () => {
 
     // Create test delivery person
     const deliveryPasswordHash = await hashPassword('delivery123');
-    testDeliveryPerson = await storage.createDeliveryPersonnel({
-      name: 'Test Delivery Person',
-      phone: '+919876543211',
-      email: 'delivery@example.com',
-      passwordHash: deliveryPasswordHash,
-      password: 'delivery123',
-      status: 'available',
-      currentLocation: null,
-      rating: 4.8,
-      isActive: true,
-      totalDeliveries: 0,
-    });
+    // Assignment starts with an already active rider. New registrations start offline.
+    const {rows:[rider]}=await db.execute(sql`INSERT INTO delivery_personnel
+      (name,phone,email,password_hash,status,is_active,total_deliveries,onboarding_required)
+      VALUES ('Test Delivery Person','+919876543211','delivery@example.com',${deliveryPasswordHash},'available',true,0,false)
+      RETURNING id`);
+    testDeliveryPerson=await storage.getDeliveryPersonnelById(String(rider.id));
   });
 
   afterAll(async () => {
+    try {
     // Cleanup
     if (testOrder) await storage.deleteOrder(testOrder.id);
     if (testProduct) await storage.deleteProduct(testProduct.id);
@@ -104,6 +103,7 @@ describe('Delivery Assignment Flow - End to End', () => {
     if (testCategory) await storage.deleteCategory(testCategory.id);
     if (testUser) await storage.deleteUser(testUser.id);
     if (testDeliveryPerson) await storage.deleteDeliveryPersonnel(testDeliveryPerson.id);
+    } finally {await pool.end();}
   });
 
   it('should complete full delivery flow from order placement to delivery', async () => {
@@ -196,7 +196,7 @@ describe('Delivery Assignment Flow - End to End', () => {
 
     // Step 7: Delivery person picks up the order
     console.log('📝 Step 7: Delivery person picks up the order');
-    const pickedUpOrder = await storage.updateOrderPickup(testOrder.id);
+    const pickedUpOrder = await storage.updateOrderPickup(testOrder.id, testDeliveryPerson.id);
     
     expect(pickedUpOrder).toBeDefined();
     expect(pickedUpOrder!.status).toBe('out_for_delivery');
@@ -205,7 +205,7 @@ describe('Delivery Assignment Flow - End to End', () => {
 
     // Step 8: Delivery person delivers the order
     console.log('📝 Step 8: Delivery person delivers the order');
-    const deliveredOrder = await storage.updateOrderDelivery(testOrder.id);
+    const deliveredOrder = await storage.updateOrderDelivery(testOrder.id, testDeliveryPerson.id);
     
     expect(deliveredOrder).toBeDefined();
     expect(deliveredOrder!.status).toBe('delivered');
