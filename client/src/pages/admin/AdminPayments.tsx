@@ -15,6 +15,8 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { Chef, Order } from "@shared/schema";
+import type { InstantOrderApproval } from "@shared/instantOrderApproval";
+import { InstantOrderPolicySettings } from "@/components/admin/InstantOrderPolicySettings";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { format } from "date-fns";
@@ -98,7 +100,7 @@ export default function AdminPayments() {
     };
   }, []);
 
-  const { data: orders, isLoading } = useQuery<Order[]>({
+  const { data: orders, isLoading } = useQuery<(Order & { instantApproval?: InstantOrderApproval })[]>({
     queryKey: ["/api/admin", "orders", "payments"],
     queryFn: async () => {
       const response = await api.get("/api/admin/orders");
@@ -293,7 +295,8 @@ export default function AdminPayments() {
       order.id.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesPaymentStatus =
-      paymentStatusFilter === "all" || order.paymentStatus === paymentStatusFilter;
+      paymentStatusFilter === "all" || order.paymentStatus === paymentStatusFilter ||
+      (paymentStatusFilter === "pending" && order.instantApproval && !order.instantApproval.released && order.status === "pending");
 
     return matchesSearch && matchesPaymentStatus;
   }) || [];
@@ -307,6 +310,7 @@ export default function AdminPayments() {
   return (
     <AdminLayout>
       <div className="space-y-6">
+        <InstantOrderPolicySettings />
         <div>
           <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <CreditCard className="w-8 h-8" />
@@ -461,7 +465,21 @@ export default function AdminPayments() {
                         </div></>}
                       actions={<>
                           <div className="flex flex-col gap-2">
-                            {order.status === "cancelled" ? (
+                            {order.instantApproval ? (
+                              <div className="space-y-2 text-xs">
+                                <p>Payment: {order.instantApproval.paymentVerified ? "Verified" : "Reported, not verified"}</p>
+                                <p>Partner availability: {order.instantApproval.partner}</p>
+                                <p>Admin approval: {!order.instantApproval.adminRequired ? "Not required" : order.instantApproval.adminApproved ? "Approved" : "Waiting"}</p>
+                                <p>Fulfilment: {order.instantApproval.released ? "Released" : "Not released"}</p>
+                                {order.instantApproval.reconciliationRequired && <p role="status">Payment reconciliation required</p>}
+                                {!order.instantApproval.paymentVerified && order.status === "pending" && (
+                                  <Button size="sm" disabled={confirmPaymentMutation.isPending}
+                                    onClick={() => confirmPaymentMutation.mutate({ orderId: order.id, userId: order.userId ?? undefined })}>
+                                    Verify payment
+                                  </Button>
+                                )}
+                              </div>
+                            ) : order.status === "cancelled" ? (
                               <span className="text-xs font-medium text-red-700 dark:text-red-300">
                                 ⛔ Order Cancelled
                               </span>

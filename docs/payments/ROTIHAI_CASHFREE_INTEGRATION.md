@@ -46,6 +46,18 @@ Refunds require a verified sandbox receipt, positive paise amount and stable UUI
 
 ## Testing and merchant requirements
 
+The default-off instant-order pilot accepts the canonical checkout's manual UPI
+marker only. Configured (including unavailable) gateways retain their existing
+payment path. The report queues an assigned-chef pre-alert without verifying
+payment or releasing the order. Offline report and release regressions passed;
+no hosted payment, alert delivery, or schema change was performed.
+
+Customer Android manual orders: opening UPI is not a payment report. After explicit
+confirmation, refresh ownership, amount and status, then POST an empty object to
+`/api/orders/:id/payment-initiated` using the matching canonical order ID.
+Only success acknowledges submission; it never proves settlement. Local synthetic
+coverage lives in Customer tests/journey-payment.test.cjs. Signed QA device verification pending.
+
 Four non-database tests from `tests/order-gateway.test.ts` passed: environment gating, REST amount/idempotency, raw webhook authentication, and provider failure handling. The opt-in database HTTP fixture was skipped. No provider requests, payments, refunds, migrations or database writes were performed. Runbook mock and browser evidence remains historical.
 
 Cashfree supports sandbox tests before production activation using authorized test credentials. Use an isolated fixture target to test success, failure, abandonment, retry, webhook delivery and refund sync. Current sandbox credential availability was not established; prior runbook records them absent. For production, complete merchant KYC, business/bank verification, site/app review and domain allowlisting, then arrange production credentials and HTTPS return and webhook configuration. Merchant approval alone cannot enable the runtime. No credential values are included. [Cashfree hosted checkout](https://www.cashfree.com/docs/payments/online/web/redirect) · [Signature verification](https://www.cashfree.com/docs/payments/online/webhooks/signature-verification) · [Merchant activation](https://www.cashfree.com/contact-us/)

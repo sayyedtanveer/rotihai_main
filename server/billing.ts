@@ -474,7 +474,7 @@ export async function prepareBilling(req:any, allowGuestReferral = false){
  const {paymentAccessToken: _paymentAccessToken,...snapshot} = quote;
  return {quote,idempotencyKey,inputHash,referralCode,guestReferral,values:{items:quote.items,couponCode:quote.bill.discountPaise>0?quote.input.couponCode:null,subtotal:b.subtotalPaise/100,deliveryFee:b.deliveryFeePaise/100,platformFee:b.platformFeePaise/100,discount:b.discountPaise/100,walletAmountUsed:b.walletCreditPaise/100,total:b.payablePaise/100,billingSnapshot:{...snapshot,referralIdentityVerified,referralSignupVerified:referralSession?.referralSignup === true,referralPolicy:"delivered-wallet"},billingQuoteId:quote.quoteId,billingIdempotencyKey:idempotencyKey,billingRequestHash:inputHash,distance:String(quote.distance.billingDistanceKm)}};
 }
-export async function insertBilledOrder(payload:any,connection?:any, guestReferral = false, validateNewOrder?: () => Promise<void>){
+export async function insertBilledOrder(payload:any,connection?:any, guestReferral = false, validateNewOrder?: () => Promise<void>, instantBuyer?: string){
  const run=async(tx:any)=>{
   let hybridSnapshot: HybridExecutionSnapshot | undefined;
   if(payload.billingIdempotencyKey){
@@ -545,6 +545,9 @@ export async function insertBilledOrder(payload:any,connection?:any, guestReferr
    if (hybridSnapshot) {
     const { enrollHybridDelivery } = await import('./hybridDeliveryEngine');
     await enrollHybridDelivery(tx, order.id, hybridSnapshot);
+   } else if (instantBuyer && !guestReferral) {
+    const { enrolInstantOrder } = await import('./services/instantOrderEnrollment');
+    await enrolInstantOrder(tx, order, instantBuyer);
    }
    return order;
   };

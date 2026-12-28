@@ -29,7 +29,12 @@ import { usePushNotifications } from "@/hooks/usePushNotifications";
 import PartnerHybridOrderControls from "@/components/PartnerHybridOrderControls";
 import { createHybridIntentStore } from "@/lib/hybridDeliveryIntent";
 
-type PartnerDashboardOrder = Order & { hybridDeliveryVersion?: 1; partnerTotal?: number | null };
+import type { InstantOrderApproval } from "@shared/instantOrderApproval";
+type PartnerDashboardOrder = Order & {
+  hybridDeliveryVersion?: 1;
+  partnerTotal?: number | null;
+  instantApproval?: InstantOrderApproval;
+};
 
 const hasImage = (url: string | null | undefined): url is string =>
   typeof url === "string" && url.trim().length > 0;
@@ -1217,6 +1222,20 @@ export default function PartnerDashboard() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-3 md:space-y-4">
+                  {orders.filter(order => order.status === "pending" && order.instantApproval).map(order => (
+                    <div key={order.id} className="space-y-2 rounded-md border p-3 text-sm">
+                      <p className="font-medium">Availability for order #{order.id}</p>
+                      <p>{order.instantApproval?.paymentVerified ? "Payment verified" : "Payment verification pending"}</p>
+                      {order.instantApproval?.partner === "waiting" ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" disabled={acceptOrderMutation.isPending || rejectOrderMutation.isPending}
+                            onClick={() => acceptOrderMutation.mutate(order.id)}>Accept availability</Button>
+                          <Button size="sm" variant="outline" disabled={acceptOrderMutation.isPending || rejectOrderMutation.isPending}
+                            onClick={() => rejectOrderMutation.mutate({ orderId: order.id, reason: "Kitchen unavailable" })}>Reject order</Button>
+                        </div>
+                      ) : order.instantApproval?.partner === "accepted" ? <p>Availability confirmed. Do not prepare until released.</p> : null}
+                    </div>
+                  ))}
                   {regularOrders && regularOrders.length > 0 ? (
                     regularOrders.map((order: any) => (
                       <div
