@@ -1,3 +1,4 @@
+import {couponTimestamp} from "./couponDates";
 import type { CatalogMetadata } from './catalogMetadata';
 import type { HybridPolicy, HybridPolicyReferences } from './hybridDeliveryPolicy';
 import { sql } from "drizzle-orm";
@@ -355,6 +356,7 @@ export const cartSettings = pgTable("cart_settings", {
 export const discountTypeEnum = pgEnum("discount_type", ["percentage", "fixed"]);
 
 export const coupons = pgTable("coupons", {
+  isPublic: boolean("is_public").notNull().default(false),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   code: varchar("code", { length: 50 }).notNull().unique(),
   description: text("description").notNull(),
@@ -374,7 +376,9 @@ export const coupons = pgTable("coupons", {
 export const couponUsages = pgTable("coupon_usages", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   couponId: varchar("coupon_id").notNull(),
-  userId: varchar("user_id").notNull(),
+  userId: varchar("user_id"),
+  state: text("state").notNull().default("legacy"),
+  changedAt: timestamp("changed_at", {withTimezone:true}),
   orderId: varchar("order_id"), // Reference to the order where coupon was used
   usedAt: timestamp("used_at").notNull().defaultNow(),
 }, (table) => [
@@ -387,6 +391,9 @@ export const referrals = pgTable("referrals", {
   referredId: varchar("referred_id").notNull(), // User who was referred
   referralCode: varchar("referral_code", { length: 20 }).notNull(),
   status: varchar("status", { length: 20 }).notNull().default("pending"), // pending, completed, expired, approved, cancelled
+  qualifyingMinimum: integer("qualifying_minimum"),
+  qualifyingReferrerOrderId: varchar("qualifying_referrer_order_id"),
+  referrerReversedAt: timestamp("referrer_reversed_at"),
   referrerBonus: integer("referrer_bonus").notNull().default(0), // Bonus amount for referrer
   referredBonus: integer("referred_bonus").notNull().default(0), // Bonus amount for referred user
   referredOrderCompleted: boolean("referred_order_completed").notNull().default(false),
@@ -955,8 +962,8 @@ export const insertCouponSchema = createInsertSchema(coupons, {
   minOrderAmount: z.number().int().default(0),
   maxDiscount: z.number().int().optional(),
   usageLimit: z.number().int().optional(),
-  validFrom: z.preprocess((arg) => new Date(arg as string), z.date()),
-  validUntil: z.preprocess((arg) => new Date(arg as string), z.date()),
+  validFrom: z.preprocess(arg=>couponTimestamp(arg,false), z.date()),
+  validUntil: z.preprocess(arg=>couponTimestamp(arg,true), z.date()),
   isActive: z.boolean().default(true),
 }).omit({
   id: true,

@@ -83,6 +83,10 @@ export async function startGatewaySession(order: SavedOrder, local?:Runtime) {
   const amountPaise = savedAmount(order);
   if (order.paymentStatus === "paid" || order.paymentStatus === "confirmed") return { provider: config.mode, state: "confirmed" };
   payable(order);
+  if(order.couponCode){
+    const released=await db.execute(sql`SELECT 1 FROM coupon_usages WHERE order_id=${order.id} AND state='released'`);
+    if(released.rows.length) throw new GatewayError(409,"This coupon reservation ended. Start a new checkout.");
+  }
   if (amountPaise === 0) {
     const result = await recordVerifiedReceipt({provider:"zero_payable", transactionId:order.id, orderId:order.id,
       amountPaise, currency:"INR", settledAt:new Date()});
@@ -107,6 +111,9 @@ export async function startGatewaySession(order: SavedOrder, local?:Runtime) {
     if (!latest) throw new GatewayError(404, "Order not found.");
     if (["paid", "confirmed"].includes(latest.paymentStatus)) return { provider: config.mode, state: "confirmed" };
     payable(latest);
+    // Reconciliation can release a failed attempt between the preflight and this row lock.
+    if(latest.couponCode && (await tx.execute(sql`SELECT 1 FROM coupon_usages WHERE order_id=${latest.id} AND state='released'`)).rows.length)
+      throw new GatewayError(409,"This coupon reservation ended. Start a new checkout.");
     const { rows } = await tx.execute(sql`SELECT * FROM order_gateway_attempts WHERE order_id=${order.id} FOR UPDATE`);
     const attempt = rows[0] as unknown as Attempt;
     // Concurrent inserts can conflict on either unique key. Reuse only the locked attempt for this bill.
@@ -186,6 +193,10 @@ export async function reconcileGatewayOrder(order: SavedOrder, local?:Runtime) {
       state = payments.some(entry => entry.payment_status === "USER_DROPPED") ? "abandoned" : "failed";
     }
   }
+  if(order.couponCode && ["failed","abandoned","expired","cancelled"].includes(state)){
+    await db.execute(sql`UPDATE order_gateway_attempts SET last_payment_state=${state==="failed"?"failed":"abandoned"}
+      WHERE order_id=${order.id} AND last_payment_state IS DISTINCT FROM ${state==="failed"?"failed":"abandoned"}`);
+  }
   const verified = await orderPaymentReply(order.id);
   const refund = await refundSummary(order.id, Number(attempt.amount_paise));
   const outcome = verified?.outcome;
@@ -235,6 +246,8 @@ async function updateGatewayRefund(mode: Attempt["provider"], value: any) {
   await db.execute(sql`UPDATE order_gateway_refunds SET state=${state}, provider_refund_id=COALESCE(provider_refund_id,${externalId})
     WHERE refund_id=${refundId} AND (provider_refund_id IS NULL OR ${externalId}::text IS NULL OR provider_refund_id=${externalId})
       AND state NOT IN ('success','failed')`);
+  if(state==="success") await import("../storage").then(({storage})=>storage.recheckInvalidatedRewards(refund.order_id))
+    .catch(()=>console.warn("Refund reward reconciliation pending"));
 }
 
 export async function requestGatewayRefund(orderId: string, refundId: string, amountPaise: number, local?:Runtime) {

@@ -253,8 +253,7 @@ test('promotional units are excluded from coupon and checkout bonus, but wallet 
  assert.equal(q.bill.bonusCreditPaise,0);
  assert.equal(q.bill.walletCreditPaise,5000);
  assert.equal(q.bill.payablePaise,(2+5*price)*100);
- const allDiscounted=await h.api.calculateQuote({...h.input,items:[{id:'p',quantity:5}],couponCode:'SAVE'},'u1');
- assert.equal(allDiscounted.bill.discountPaise,0);
+ await assert.rejects(h.api.calculateQuote({...h.input,items:[{id:'p',quantity:5}],couponCode:'SAVE'},'u1'),e=>e.code==='COUPON_INELIGIBLE');
  }
 });
 

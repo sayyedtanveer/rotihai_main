@@ -989,10 +989,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (authorization && !customer) return res.status(401).json({ valid: false, message: "Sign in again to check your referral eligibility." });
       // Guest preview checks the code. Buyer eligibility is checked transactionally during order creation.
       const reward = customer
-        ? await storage.validateCheckoutReferral(referralCode, customer.userId, customer.referralSignup === true, orderAmount)
+        ? await storage.validateCheckoutReferral(referralCode, customer.userId, customer.phoneVerified === true, orderAmount)
         : await storage.getCheckoutReferralReward(referralCode, orderAmount);
       return res.json({
-        valid: true, message: "Both customers receive wallet rewards after the qualifying order is delivered.",
+        valid: true, message: "Your wallet reward follows verified payment and delivery. Your friend also needs a qualifying paid delivery.",
         bonus: reward.bonus, minOrderAmount: reward.minOrderAmount, ...(customer ? { referrerName: reward.referrerName } : {}),
       });
     } catch (error) {
@@ -1039,7 +1039,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.authenticatedUser!.userId;
 
-      res.json(await storage.checkReferralEligibility(userId, req.authenticatedUser!.referralSignup === true));
+      res.json(await storage.checkReferralEligibility(userId, req.authenticatedUser!.phoneVerified === true));
     } catch (error: any) {
       console.error("Error checking referral eligibility:", error);
       res.status(500).json({ message: error.message || "Failed to check eligibility" });

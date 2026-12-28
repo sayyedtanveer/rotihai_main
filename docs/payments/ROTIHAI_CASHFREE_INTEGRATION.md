@@ -1,5 +1,9 @@
 # RotiHai Cashfree integration
 
+## RH-189 local candidate
+
+Coupon orders retain their saved amount. Failed and abandoned attempts release the reservation. A late capture after release must enter payment review. Do not start another payment against that order. The existing receipt transaction rolls back changes on a reservation conflict. A full successful gateway refund on a cancelled or rejected external-only order restores capacity once. Partial refunds, mixed tender and delivered orders do not automatically restore capacity. See [accounting and rollout notes](../business/REWARDS_REMEDIATION.md).
+
 Initial read-only audit and follow-up sandbox/readiness work, 2026-12-07 IST. Existing [sandbox runbook](../CASHFREE_SANDBOX.md) and [pricing architecture](../business/ROTIHAI_PRICING_MODEL.md).
 
 | Surface | Status | Evidence |

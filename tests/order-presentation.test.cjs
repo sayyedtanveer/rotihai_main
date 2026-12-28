@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),ts=require('typescript');
-function load(file){const m={exports:{}};const out=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},reportDiagnostics:true});assert.equal(out.diagnostics?.length||0,0);new Function('exports','module','require',out.outputText)(m.exports,m,specifier=>specifier==='@shared/offerPricing'?load('shared/offerPricing.ts'):require(specifier));return m.exports;}
+function load(file){const m={exports:{}};const out=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},reportDiagnostics:true});assert.equal(out.diagnostics?.length||0,0);new Function('exports','module','require',out.outputText)(m.exports,m,specifier=>specifier==='@shared/checkoutTaxSchema'?load('shared/checkoutTaxSchema.ts'):specifier==='@shared/offerPricing'?load('shared/offerPricing.ts'):require(specifier));return m.exports;}
 const h=load('client/src/lib/orderPresentation.ts');
 test('tracking uses the verified receipt while retaining pending and terminal payment states', () => {
  for (const status of ['pending', 'paid', 'confirmed']) assert.equal(h.trackedPaymentStatus(status, 'confirmed'), 'confirmed');

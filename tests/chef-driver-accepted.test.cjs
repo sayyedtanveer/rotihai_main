@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),ts=require('typescript');
-function load(file,mocks={}){const m={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(n=>Object.hasOwn(mocks,n)?mocks[n]:require(n),m,m.exports);return m.exports;}
+function load(file,mocks={}){const m={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(n=>n==='./businessSwitchState'?load('server/businessSwitchState.ts'):Object.hasOwn(mocks,n)?mocks[n]:require(n),m,m.exports);return m.exports;}
 const rules=load('server/chefPushRules.ts'),mobileRules=load('server/mobilePushRules.ts');
 function fixture(change={},orderChange={},active=true){
  const key=Buffer.alloc(32,7),now=new Date().toISOString(),row={event_id:'e1',device_id:'device-1',source_id:'order-1',chef_id:'chef-1',kind:'driver_accepted',revision:2,driver_id:'driver-1',driver_accepted_at:now,created_at:now,state:'queued',attempts:0,next:0,...change};

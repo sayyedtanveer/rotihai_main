@@ -1,4 +1,5 @@
-import { useState } from "react";
+import {useApplyReferral,pendingInvite} from "@/hooks/useApplyReferral";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -26,7 +27,7 @@ interface ReferralStats {
 interface Referral {
   id: string;
   referredName: string;
-  referredPhone: string;
+  reason?:string;
   status: string;
   referrerBonus: number;
   createdAt: string;
@@ -46,14 +47,18 @@ export default function InviteEarn() {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
   const { user, userToken } = useAuth();
+  const apply=useApplyReferral(user?.id);
+  const [invite,setInvite]=useState<string>();
+  useEffect(()=>{setInvite(undefined);apply.reset();},[user?.id]);
   const [challengeId, setChallengeId] = useState("");
   const otpSent = !!challengeId;
   const [otp, setOtp] = useState("");
-  const { data: eligibility } = useQuery<{ verificationRequired?: boolean }>({
-    queryKey: ["/api/user/referral-eligibility", userToken],
+  const { data: eligibility } = useQuery<{ verificationRequired?: boolean;eligible:boolean;pendingCode?:string }>({
+    queryKey: ["/api/user/referral-eligibility", user?.id],
     queryFn: async () => (await api.get("/api/user/referral-eligibility")).data,
     enabled: !!userToken,
   });
+  const candidate=eligibility?.pendingCode ?? invite ?? pendingInvite(user?.id);
   const verifyPhone = useMutation({
     mutationFn: async () => {
       if (!otpSent) {
@@ -76,11 +81,11 @@ export default function InviteEarn() {
   });
 
   const { data: stats, isLoading: statsLoading } = useQuery<ReferralStats>({
-    queryKey: ["/api/user/referral-stats"],
+    queryKey: ["/api/user/referral-stats",user?.id],queryFn:async()=>(await api.get("/api/user/referral-stats")).data,
   });
 
   const { data: referrals = [], isLoading: referralsLoading } = useQuery<Referral[]>({
-    queryKey: ["/api/user/referrals"],
+    queryKey: ["/api/user/referrals",user?.id],queryFn:async()=>(await api.get("/api/user/referrals")).data,
   });
 
   const { data: settings } = useQuery<ReferralSettings>({
@@ -111,7 +116,7 @@ export default function InviteEarn() {
 
   const shareViaWhatsApp = () => {
     if (stats?.referralCode) {
-      const message = `Join RotiHai! Use my code on your first qualifying order. We both earn wallet rewards after delivery. Referral code ${stats.referralCode}`;
+      const message = `Join RotiHai! Use my code on your first qualifying order. Earn after your first qualifying paid delivery. I also need a qualifying paid delivery. Referral code ${stats.referralCode} · ${window.location.origin}/?ref=${encodeURIComponent(stats.referralCode)}`;
       const url = `https://wa.me/?text=${encodeURIComponent(message)}`;
       window.open(url, "_blank");
     }
@@ -119,7 +124,7 @@ export default function InviteEarn() {
 
   const shareViaSMS = () => {
     if (stats?.referralCode) {
-      const message = `Join RotiHai! Referral code ${stats.referralCode}`;
+      const message = `Join RotiHai! Referral code ${stats.referralCode} · ${window.location.origin}/?ref=${encodeURIComponent(stats.referralCode)}`;
       const url = `sms:?body=${encodeURIComponent(message)}`;
       window.location.href = url;
     }
@@ -172,6 +177,14 @@ export default function InviteEarn() {
         </CardContent>
       </Card>}
 
+      {eligibility?.eligible && <Card><CardHeader><CardTitle>Have an invitation?</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          <Input aria-label="Referral code" placeholder="Enter referral code" value={candidate} disabled={!!eligibility.pendingCode || apply.isPending}
+            onChange={e=>{setInvite(e.target.value.toUpperCase());apply.reset();}}/>
+          <Button disabled={!candidate.trim() || apply.isPending} onClick={()=>apply.mutate(candidate)}>Apply referral</Button>
+          {apply.isSuccess && <p role="status">Saved for checkout. Rewards follow verified payment and delivery.</p>}
+          {apply.error && <p role="alert">{(apply.error as any).response?.data?.message || apply.error.message}</p>}
+        </CardContent></Card>}
       <Card className="bg-gradient-to-br from-primary/10 to-primary/5 border-primary/20">
         <CardHeader className="text-center">
           <CardTitle className="flex items-center justify-center gap-2">
@@ -274,7 +287,7 @@ export default function InviteEarn() {
               </div>
               <div>
                 <h4 className="font-medium">Friend Signs Up</h4>
-                <p className="text-sm text-muted-foreground">Your friend registers using your code and gets ₹{settings?.referredBonus || 50} wallet bonus</p>
+                <p className="text-sm text-muted-foreground">Your friend earns ₹{settings?.referredBonus ?? 0} in their wallet after their first qualifying paid delivery. Registration alone earns nothing.</p>
               </div>
             </div>
             <div className="flex gap-4 items-start">
@@ -283,7 +296,7 @@ export default function InviteEarn() {
               </div>
               <div>
                 <h4 className="font-medium">First Order Completed</h4>
-                <p className="text-sm text-muted-foreground">When they complete their first order (min ₹{settings?.minOrderAmount ?? 0}), you earn ₹{settings?.referrerBonus ?? 0}</p>
+                <p className="text-sm text-muted-foreground">You earn ₹{settings?.referrerBonus ?? 0} once both of you have a qualifying paid delivery (minimum ₹{settings?.minOrderAmount ?? 0}). Your reward waits for your order and monthly allowance until expiry.</p>
               </div>
             </div>
           </div>
@@ -325,8 +338,8 @@ export default function InviteEarn() {
                     </div>
                   </div>
                   <div className="text-right">
-                    {getStatusBadge(referral.status)}
-                    {referral.status === "completed" && (
+                    {referral.reason || getStatusBadge(referral.status)}
+                    {referral.status==="pending" && <p>Pending ₹{referral.referrerBonus}</p>}{["completed","approved"].includes(referral.status) && (
                       <div className="text-sm text-green-600 font-medium mt-1">
                         +₹{referral.referrerBonus}
                       </div>
@@ -344,11 +357,11 @@ export default function InviteEarn() {
           <CardTitle>Terms & Conditions</CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground space-y-2">
-          <p>1. Both customers earn wallet rewards after the qualifying first order is delivered.</p>
+          <p>1. Rewards require verified payment and delivery. Your friend can earn before you do.</p>
           <p>2. Minimum order value of ₹{settings?.minOrderAmount ?? 0} required for bonus eligibility.</p>
-          <p>3. Maximum {settings?.maxReferralsPerMonth || 10} referrals per month allowed.</p>
-          <p>4. Maximum earnings of ₹{settings?.maxEarningsPerMonth || 500} per month from referrals.</p>
-          <p>5. Referral expires if the qualifying order is not delivered within {settings?.expiryDays || 30} days.</p>
+          <p>3. Maximum {settings?.maxReferralsPerMonth ?? 0} referrals per month allowed.</p>
+          <p>4. Maximum earnings of ₹{settings?.maxEarningsPerMonth ?? 0} per month from referrals.</p>
+          <p>5. Referral expires if the qualifying order is not delivered within {settings?.expiryDays ?? 0} days.</p>
           <p>6. RotiHai reserves the right to modify or cancel the referral program at any time.</p>
         </CardContent>
       </Card>

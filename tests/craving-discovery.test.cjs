@@ -4,7 +4,7 @@ const code=ts.transpileModule(source.slice(source.indexOf('  function customerPr
 function harness({invalidate=false,cached}={}){
  const products=[{id:'available',name:'Roti',price:20,stockQuantity:2,isAvailable:true,chefId:'c',categoryId:'food',catalogMetadata:null},{id:'unavailable',name:'Falooda',price:100,stockQuantity:0,isAvailable:false,chefId:'c',categoryId:'food',catalogMetadata:null}];
  let handler,generation=0,reads=0,writes=0,lookups=0;const cache={value:cached};
- const storage={getAllProducts:async()=>{reads++;if(invalidate)generation++;return products;},getProductsByCategoryId:async()=>products,getAllCategories:async()=>[],getChefs:async()=>[{id:'c'}],getVariantsByProductId:async()=>[]};
+ const storage={getAllProducts:async()=>{reads++;if(invalidate)generation++;return products;},getProductsByCategoryId:async()=>products,getAllCategories:async()=>[],getChefs:async()=>[{id:'c'}],getPublicMenuVariants:async()=>new Map(),getVariantsByProductId:async()=>[]};
  new Function('app','storage','getCache','setCache','getCacheGeneration','publicCatalogMetadata','offerService','console',code)({get:(path,h)=>{if(path==='/api/products')handler=h;}},storage,()=>{lookups++;return cache.value;},(_,data)=>{writes++;cache.value=data;},()=>generation,()=>null,{attachCatalogOffers:async rows=>rows.map(row=>({...row,offer:null}))},{log(){},error(){}});
  return {products,cache,counts:()=>({reads,writes,lookups}),run:async(query={})=>{const res={statusCode:200,headers:{},data:null,setHeader(k,v){this.headers[k]=v;return this;},status(n){this.statusCode=n;return this;},json(v){this.data=v;return this;}};await handler({query},res);assert.equal(res.statusCode,invalidate ? 503 : 200);return res;}};
 }

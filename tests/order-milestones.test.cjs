@@ -173,6 +173,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
   const { Pool } = require('pg');
   const orm = require('drizzle-orm');
   const schema = moduleOf('shared/schema.ts', {
+    './couponDates':moduleOf('shared/couponDates.ts'),
     crypto: require('node:crypto'), 'drizzle-orm': orm, 'drizzle-orm/pg-core': require('drizzle-orm/pg-core'),
     'drizzle-zod': require('drizzle-zod'), zod: require('zod'),
   });
@@ -198,7 +199,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
   const deps = {...orm,db,...schema,randomUUID,console:quiet};
   let referrals = 0;
   const storage = {
-    mapOrder: row => row,
+    recheckInvalidatedRewards:async()=>{}, mapOrder: row => row,
     getChefById: async () => ({isActive:true}),
     getProductById: async () => undefined, getAllDeliveryPersonnel: async () => [],
     getAllAdmins: async () => [], getUser: async () => null,
@@ -219,7 +220,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
     normalizeCustomerPhone:moduleOf('server/services/customerOtp.ts',{'../direct/provider':{},'./customerOtpPolicy':{},'../businessSwitchState':require('tsx/cjs/api').require('../server/businessSwitchState.ts',__filename),'./sharedDevOtp':moduleOf('server/services/sharedDevOtp.ts'),"../hostedQaPolicy":require("tsx/cjs/api").require("../server/hostedQaPolicy.ts", __filename),axios:{},'node:crypto':require('node:crypto'),'../userAuth':{}}).normalizeCustomerPhone,
     verifyUserToken:()=>({userId:'customer'}),buildRestaurantConfig:()=>({}),calculateRestaurantStatus:()=>({isCurrentlyOpen:true}),
     require:name=>name==='crypto'?require('node:crypto'):{calculateDistance:()=>0},
-    insertBilledOrder: payload=>storage.createOrder(payload),publicGatewayMode:()=>false,broadcastNewOrder(){},getPrimaryAdminPhoneNumber:async()=>null,
+    insertBilledOrder: payload=>storage.createOrder(payload),publicGatewayMode:()=>false,broadcastNewOrder(){},sendOrderPlacedAdminNotification:async()=>{},getPrimaryAdminPhoneNumber:async()=>null,
     process:{env:{}},
   });
   const checkout={customerName:'Fixture',phone:'9000000000',address:'Fixture address',
@@ -346,7 +347,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
   }
 
   await t.test('verified referral lifecycle reconciles persisted rewards and reversals under concurrency', async referralTest => {
-    for (const table of [schema.users, schema.referrals, schema.walletTransactions]) {
+    for (const table of [schema.users, schema.referrals, schema.walletTransactions, schema.paymentVerificationLog, schema.couponUsages]) {
       const columns = Object.values(orm.getTableColumns(table)).map(column => {
         const type = column.enumValues ? 'text' : column.getSQLType();
         const primary = column.primary ? ' PRIMARY KEY DEFAULT gen_random_uuid()::text' : '';
@@ -356,7 +357,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
       });
       await pool.query('CREATE TABLE ' + orm.getTableName(table) + ' (' + columns.join(',') + ')');
     }
-    await pool.query(`CREATE TABLE payment_receipts (
+    await pool.query(`CREATE TABLE order_gateway_refunds(order_id varchar,state text,amount_paise bigint); CREATE TABLE payment_receipts (
       provider text, transaction_id text, order_id varchar, amount_paise bigint,
       currency text, settled_at timestamptz, verified_by varchar, resolved_at timestamptz,
       outcome text DEFAULT 'received', reason text, PRIMARY KEY (provider, transaction_id)
@@ -388,12 +389,13 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
     const settings = { isActive: true, minOrderAmount: 100, referrerBonus: 50, referredBonus: 20,
       maxBonusUsagePerOrder: 10, maxReferralsPerMonth: 10, maxEarningsPerMonth: 500, expiryDays: 30 };
     const accounting = {
+      notifyReferralWallets:async()=>{},
       getActiveReferralReward: async () => settings,
       getUser: id => db.query.users.findFirst({ where: orm.eq(schema.users.id, id) }),
       confirmPaymentAndDeductWallet: (id, _amount, _user, tx) =>
         tx.update(schema.orders).set({ paymentStatus: 'paid' }).where(orm.eq(schema.orders.id, id)),
     };
-    for (const name of ['applyReferralBonus', 'validateCheckoutReferral', 'getCheckoutReferralReward', 'checkReferralEligibility', 'reconcileDeliveredReferrals', 'completeReferralOnFirstOrder', 'isAuthenticatedReferralOrder',
+    for (const name of ['settleReferral','recheckInvalidatedRewards','reverseReferralCredits','findReferrerOrder','applyReferralBonus', 'validateCheckoutReferral', 'getCheckoutReferralReward', 'checkReferralEligibility', 'reconcileDeliveredReferrals', 'completeReferralOnFirstOrder', 'isAuthenticatedReferralOrder',
       'hasVerifiedReferralPayment', 'lockReferralAccounting', 'getReferralById', 'adminApproveReferral',
       'adminCancelReferral', 'closeReferral', 'createWalletTransaction', 'getAdminReferralStats', 'getReferralStats']) {
       accounting[name] = method(name, deps);
@@ -411,8 +413,9 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
         createdAt: new Date(0), walletBalance: 0 },
     ]);
     await db.insert(schema.orders).values({
-      id: 'referrer-order', userId: 'referrer', status: 'delivered', total: 150,
+      id: 'referrer-order', userId: 'referrer', status: 'delivered', subtotal:150,total: 150,paymentStatus:'paid',billingSnapshot:{owner:'referrer'},
     });
+    await db.insert(schema.paymentVerificationLog).values({id:'admin:referrer-order',orderId:'referrer-order',actualReference:'fixture-admin',actualAmount:150,amountMatch:true,verificationStatus:'admin_verified'});
     await db.insert(schema.users).values({id:'guest-returning', name:'Returning customer', phone:'9000000593'});
     await db.insert(schema.orders).values({id:'paid-guest',phone:'9000000593',status:'delivered',paymentStatus:'paid',total:150});
     const [pending] = await db.insert(schema.referrals).values({
@@ -463,7 +466,7 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
     assert.equal((await accounting.getUser('referrer')).walletBalance, 20);
     assert.equal((await accounting.getReferralStats('referrer')).totalEarnings, 0);
     assert.equal((await accounting.getAdminReferralStats()).totalBonusPaid, 0);
-    await referralTest.test('OTP signup, zero-order sharing and Delivered issue two credits atomically across retries',async()=>{
+    await referralTest.test('OTP signup, zero-order sharing and verified paid deliveries issue two credits atomically across retries',async()=>{
       const identity = {
         resolveVerifiedCustomer: method('resolveVerifiedCustomer', deps),
         findCustomersForPhone: method('findCustomersForPhone', deps),
@@ -499,6 +502,12 @@ test('persisted delivery lifecycle across concurrent role connections and cold r
       assert.equal(delivered.status,'delivered');
       assert.equal(delivered.paymentStatus,'pending');
 
+      assert.equal(await accounting.completeReferralOnFirstOrder(buyer.id,orderId),null);
+      await db.update(schema.orders).set({paymentStatus:'paid'}).where(orm.eq(schema.orders.id,orderId));
+      assert.equal(await accounting.completeReferralOnFirstOrder(buyer.id,orderId),null);
+      await db.insert(schema.paymentVerificationLog).values({id:'admin:'+orderId,orderId,actualReference:'fixture-admin',actualAmount:165,amountMatch:true,verificationStatus:'admin_verified'});
+      await db.insert(schema.orders).values({id:'friend-qualifying',userId:friend.id,status:'delivered',subtotal:150,total:150,paymentStatus:'paid',billingSnapshot:{owner:friend.id}});
+      await db.insert(schema.paymentVerificationLog).values({id:'admin:friend-qualifying',orderId:'friend-qualifying',actualReference:'fixture-admin',actualAmount:150,amountMatch:true,verificationStatus:'admin_verified'});
       const walletWriter=accounting.createWalletTransaction;
       let writes=0;
       accounting.createWalletTransaction=async function(credit,tx){

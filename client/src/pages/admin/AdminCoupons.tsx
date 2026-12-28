@@ -1,3 +1,4 @@
+import {couponDay} from "@shared/couponDates";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -27,6 +28,7 @@ interface Coupon {
   perUserLimit: number;
   validFrom: string;
   validUntil: string;
+  isPublic?:boolean;
   isActive: boolean;
   createdAt: string;
 }
@@ -57,9 +59,9 @@ export default function AdminCoupons() {
     maxDiscount: undefined as number | undefined,
     usageLimit: undefined as number | undefined,
     perUserLimit: 1,
-    validFrom: new Date().toISOString().split("T")[0],
-    validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-    isActive: true,
+    validFrom: couponDay(new Date()),
+    validUntil: "",
+    isPublic:false, isActive: true,
   });
 
   // Fetch all coupons
@@ -162,9 +164,9 @@ export default function AdminCoupons() {
       maxDiscount: undefined,
       usageLimit: undefined,
       perUserLimit: 1,
-      validFrom: new Date().toISOString().split("T")[0],
-      validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-      isActive: true,
+      validFrom: couponDay(new Date()),
+      validUntil: "",
+      isPublic:false, isActive: true,
     });
     setEditingCoupon(null);
   };
@@ -186,14 +188,17 @@ export default function AdminCoupons() {
       maxDiscount: coupon.maxDiscount,
       usageLimit: coupon.usageLimit,
       perUserLimit: coupon.perUserLimit,
-      validFrom: new Date(coupon.validFrom).toISOString().split("T")[0],
-      validUntil: new Date(coupon.validUntil).toISOString().split("T")[0],
-      isActive: coupon.isActive,
+      validFrom: couponDay(coupon.validFrom),
+      validUntil: couponDay(coupon.validUntil),
+      isPublic:coupon.isPublic===true,isActive: coupon.isActive,
     });
     setIsDialogOpen(true);
   };
 
   const handleSave = async () => {
+    if(!formData.validFrom || !formData.validUntil || formData.validUntil<formData.validFrom){
+      toast({title:"Select a valid start and end date (IST)",variant:"destructive"});return;
+    }
     if (!formData.code || !formData.description) {
       toast({
         title: "⚠️ Missing Fields",
@@ -205,6 +210,8 @@ export default function AdminCoupons() {
 
     const submitData = {
       ...formData,
+      validFrom:editingCoupon && couponDay(editingCoupon.validFrom)===formData.validFrom ? editingCoupon.validFrom : formData.validFrom,
+      validUntil:editingCoupon && couponDay(editingCoupon.validUntil)===formData.validUntil ? editingCoupon.validUntil : formData.validUntil,
       discountValue: parseInt(formData.discountValue.toString()),
       minOrderAmount: parseInt(formData.minOrderAmount.toString()),
       maxDiscount: formData.maxDiscount ? parseInt(formData.maxDiscount.toString()) : undefined,
@@ -491,6 +498,11 @@ export default function AdminCoupons() {
                 </div>
               </div>
 
+              <p className="text-sm text-muted-foreground">Dates use India time. A newly selected end date includes the entire day. Existing timestamps stay unchanged until edited.</p>
+              <Label className="flex items-center gap-2">
+                <input type="checkbox" checked={formData.isPublic} onChange={e=>setFormData({...formData,isPublic:e.target.checked})}/>
+                Show this code to everyone at checkout
+              </Label>
               <div>
                 <Label className="flex items-center gap-2">
                   <input
@@ -619,7 +631,7 @@ function CouponTable({
                   </td>
                   <td className="p-3 text-center">{coupon.perUserLimit}</td>
                   <td className="p-3 text-center text-sm">
-                    {new Date(coupon.validUntil).toLocaleDateString()}
+                    {couponDay(coupon.validUntil)+" IST"}
                   </td>
                   <td className="p-3 text-center">
                     <span
@@ -742,7 +754,7 @@ function StatsDialog({
               <div>Discount: {coupon.discountType === "percentage" ? `${coupon.discountValue}%` : `₹${coupon.discountValue}`}</div>
               <div>Min Order: ₹{coupon.minOrderAmount}</div>
               <div>Per-User Limit: {coupon.perUserLimit}</div>
-              <div>Valid Until: {new Date(coupon.validUntil).toLocaleDateString()}</div>
+              <div>Valid Until: {couponDay(coupon.validUntil)+" IST"}</div>
             </div>
           </div>
         </div>

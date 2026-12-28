@@ -1,3 +1,4 @@
+import {saveInvite} from "@/hooks/useApplyReferral";
 import { ProductOfferRibbon } from "@/components/ProductOfferRibbon";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { currentCatalogOffer, type CatalogOffer } from "@shared/offerPricing";
@@ -73,51 +74,8 @@ const filterOptions = [
 
 // Sub-component for Refer & Earn (logged-in users) — needs its own useQuery for order count
 function ReferEarnBanner({ user }: { user: any }) {
-  const { data: orders = [] } = useQuery<any[]>({
-    queryKey: ["/api/orders", "refer-check"],
-    queryFn: async () => {
-      const token = localStorage.getItem("userToken");
-      if (!token) return [];
-      const res = await fetch(getApiUrl("/api/orders"), { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) return [];
-      return res.json();
-    },
-    staleTime: 1000 * 60 * 10, // Cache for 10 minutes
-    enabled: !!user,
-  });
-
-  const hasOrders = orders.length > 0;
-
-  if (!hasOrders) {
-    // Case 2: Logged in, 0 orders
-    return (
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 py-2">
-        <div
-          className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border border-amber-200 dark:border-amber-800 rounded-xl p-3 sm:p-4 flex items-center gap-3 cursor-pointer hover:shadow-md transition-shadow"
-          onClick={() => {
-            toast({
-              title: "🎁 Almost there!",
-              description: "Complete your first order to unlock referral rewards and start earning ₹50 per friend!",
-            });
-          }}
-        >
-          <div className="text-2xl sm:text-3xl flex-shrink-0">🎁</div>
-          <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-sm text-amber-900 dark:text-amber-100">
-              Refer & Earn ₹50!
-            </h3>
-            <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-              Complete your first order to unlock referral rewards
-            </p>
-          </div>
-          <div className="flex-shrink-0 text-amber-600 dark:text-amber-400">
-            <Gift className="h-5 w-5" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  const {data:program}=useQuery<{referrerBonus:number}>({queryKey:["/api/referral-settings"]});
+  if(!program?.referrerBonus)return null;
   // Case 3: Logged in, has orders — full referral
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 py-2">
@@ -128,7 +86,7 @@ function ReferEarnBanner({ user }: { user: any }) {
         <div className="text-2xl sm:text-3xl flex-shrink-0">🎁</div>
         <div className="flex-1 min-w-0">
           <h3 className="font-bold text-sm text-amber-900 dark:text-amber-100">
-            Refer & Earn ₹50!
+            Refer & Earn ₹{program.referrerBonus}!
           </h3>
           <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
             Get your referral code & share with friends
@@ -714,7 +672,7 @@ export default function Home({directChef}: {directChef?:string} = {}) {
     // Clean up checkout storage so next order starts fresh
     // 🛡️ FIX: Intentionally NOT clearing checkoutFormData so that 
     // the user's name, phone number, and address are pre-filled next time!
-    localStorage.removeItem("pendingReferralCode");
+    saveInvite(user?.id,"");
 
     if (selectedCart) {
       clearCart(selectedCart.categoryId, selectedCart.chefId);
@@ -1460,17 +1418,17 @@ export default function Home({directChef}: {directChef?:string} = {}) {
                   onClick={() => {
                     toast({
                       title: "🎁 Refer & Earn",
-                      description: "Place your first order to unlock referral rewards! You'll earn ₹50 for every friend you invite.",
+                      description: "Sign in to invite friends. Both customers need qualifying paid deliveries for your reward.",
                     });
                   }}
                 >
                   <div className="text-2xl sm:text-3xl flex-shrink-0">🎁</div>
                   <div className="flex-1 min-w-0">
                     <h3 className="font-bold text-sm text-amber-900 dark:text-amber-100">
-                      Refer & Earn ₹50!
+                      Invite & earn
                     </h3>
                     <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                      Start sharing and earning rewards after your first order
+                      Sign in to share an invitation
                     </p>
                   </div>
                   <div className="flex-shrink-0 text-amber-600 dark:text-amber-400">

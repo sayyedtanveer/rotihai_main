@@ -1,5 +1,9 @@
 # RotiHai pricing changelog
 
+## RH-189 local candidate
+
+Replaces whole-rupee coupon rounding, rejects zero savings and reserves limited coupons transactionally. Separates verified buyer and inviter credits and freezes reward terms at attribution. Existing usage stays legacy and visibility defaults to private. Requires [manual SQL](../../database/manual-migrations/rewards/01_rewards.sql) before new writers. See [local acceptance notes](REWARDS_REMEDIATION.md).
+
 Record every future change to pricing, checkout totals, GST, commissions, payout or settlement here in the same task as the implementation. Record the date, module, previous behavior, new behavior, reason, affected APIs/fields/UI, regression tests, migration and backfill requirements, and verification evidence. Include the source revision and environment when known. Record deployment or migration execution only when verified.
 
 This initial record consolidates identifiable milestones and the source baseline. Earlier commit history and uncommitted work do not provide a complete release or migration ledger. Dates for historical entries are Git commit dates or evidence dates, as indicated.
