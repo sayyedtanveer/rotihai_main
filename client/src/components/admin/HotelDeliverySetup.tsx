@@ -53,8 +53,9 @@ function DeliveryEstimate({ chefId }: { chefId: string }) {
   </section>;
 }
 
-export function HotelDeliverySetup({ settings, hotel, onHotel }: {
+export function HotelDeliverySetup({ settings, hotel, onHotel, onDirtyChange }: {
   settings: HybridDeliverySettings; hotel: string; onHotel: (id: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const hotels = useQuery({ queryKey: ["/api/admin/chefs"], retry: false,
     queryFn: async () => (await api.get<{ id: string; name: string; chefType: string; maxDeliveryDistanceKm: number; isActive: boolean }[]>("/api/admin/chefs")).data });
@@ -82,7 +83,7 @@ export function HotelDeliverySetup({ settings, hotel, onHotel }: {
         key={`${hotel}:${current?.version ?? 0}:${business?.version ?? 0}`} chefId={hotel} maxDistance={selected.maxDeliveryDistanceKm}
         allowedModes={business?.config.allowedModes ?? ["platform_only"]} platformRiderEligible={business?.config.platformRiderEligible ?? false}
         payoutPolicies={settings.policies.filter(policy => policy.kind === "hotelPayout")}
-        current={current?.kind === "vendor" ? current : undefined} canWrite={settings.canWrite} canApprove={settings.canApprove} profileChanged={false} />
+        current={current?.kind === "vendor" ? current : undefined} canWrite={settings.canWrite} canApprove={settings.canApprove} profileChanged={false} onDirtyChange={onDirtyChange} />
 
       <DeliveryEstimate key={hotel} chefId={hotel} />
     </>}

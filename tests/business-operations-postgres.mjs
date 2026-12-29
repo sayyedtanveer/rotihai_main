@@ -323,7 +323,7 @@ try {
   }
   console.log("PASS ordered SQL, including read-only preflight, inventory, seeds and postflight");
 
-  if (!agreementLifecycle && !gstBilling && !assistedIntake) {
+  if (!agreementLifecycle && !gstBilling && !assistedIntake && !process.argv.includes("--global-pricing")) {
   const verification = (await main.query("SELECT is_active,onboarding_required FROM public.chefs WHERE id='legacy-chef'")).rows[0];
   assert.deepEqual(verification, { is_active: true, onboarding_required: false });
   await main.query("BEGIN");
