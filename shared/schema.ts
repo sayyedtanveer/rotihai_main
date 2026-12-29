@@ -1043,12 +1043,12 @@ export const deliveryTimeSlots = pgTable("delivery_time_slots", {
 });
 
 export const insertDeliveryTimeSlotsSchema = createInsertSchema(deliveryTimeSlots, {
-  startTime: z.string().regex(/^\d{2}:\d{2}$/, "Invalid time format"),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/, "Invalid time format"),
-  label: z.string().min(1, "Label is required"),
+  startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Enter a valid start time"),
+  endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Enter a valid end time"),
+  label: z.string().trim().min(1, "Label is required").max(100),
   capacity: z.number().int().min(1, "Capacity must be at least 1"),
   isActive: z.boolean().default(true),
-  cutoffHoursBefore: z.number().int().min(0, "Cutoff hours must be a whole number (0, 1, 2, etc.)").optional(),
+  cutoffHoursBefore: z.number().int().min(0, "Cutoff hours must be a whole number (0, 1, 2, etc.)").nullable().optional(),
 }).omit({
   id: true,
   currentOrders: true,

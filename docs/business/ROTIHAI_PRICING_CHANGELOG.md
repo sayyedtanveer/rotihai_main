@@ -166,3 +166,7 @@ Added opt-in automatic resolution and preview readiness, enrollment gating, char
 ### RH-159 · Finance defaults
 
 Added read-only default proposals, reusable eligibility suggestions, same-level automatic scope conflict checks and dated commission classification lookup. No commercial prices, menu data, approved rules or fee switches changed. Existing explicit invoice keys remain supported. Zero-rate and unsupported exemption documents require review before payment.
+
+### Admin Delivery Setup
+
+Grouped area coverage, customer rates, optional delivery policies and scheduled slots into a guided setup using the existing records. Saved coverage and fees drive setup progress. Made area edits atomic and validated six-digit pincodes on save. Updated the existing slot editor and server validation for same-day time windows. The existing checkout calculator, fee precedence and payout formulas continue to serve web and mobile orders.

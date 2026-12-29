@@ -1,326 +1,124 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { DeliveryTimeSlot } from "@shared/schema";
 import { DeliveryManagementNav } from "@/components/admin/DeliveryManagementNav";
-import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import api from "@/lib/apiClient";
 import { AdminLayout } from "@/components/admin/AdminLayout";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, Plus, Trash2 } from "lucide-react";
-import { queryClient } from "@/lib/queryClient";
+import api from "@/lib/apiClient";
+import { hybridPolicyError } from "@/lib/adminHybridDelivery";
 
-interface DeliveryTimeSlot {
-  id: string;
-  startTime: string;
-  endTime: string;
-  label: string;
-  capacity: number;
-  isActive: boolean;
-  cutoffHoursBefore?: number;
+const endpoint = "/api/admin/delivery-slots";
+const initial = { startTime: "09:00", endTime: "10:00", label: "", capacity: "50", cutoff: "" };
+const fields = [
+  { key: "startTime", label: "Start time", type: "time", test: "start-time" },
+  { key: "endTime", label: "End time", type: "time", test: "end-time" },
+  { key: "label", label: "Display label", type: "text", test: "label" },
+  { key: "capacity", label: "Order capacity", type: "number", test: "capacity", min: 1 },
+  { key: "cutoff", label: "Cutoff hours (optional)", type: "number", test: "cutoff", min: 0 },
+] as const;
+
+export function DeliverySlotEditor({ onDirtyChange, onSavedAndNext }: {
+  onDirtyChange?: (dirty: boolean) => void;
+  onSavedAndNext?: () => void;
+}) {
+  const { toast } = useToast();
+  const client = useQueryClient();
+  const slots = useQuery({ queryKey: [endpoint], queryFn: async () => (await api.get<DeliveryTimeSlot[]>(endpoint)).data });
+  const [editing, setEditing] = useState<string>();
+  const [form, setForm] = useState(initial);
+  const [baseline, setBaseline] = useState(initial);
+  const save = useMutation({
+    mutationFn: async (request: { id?: string; data?: object; remove?: boolean; form?: boolean; next?: boolean }) => {
+      if (request.remove) await api.delete(endpoint + "/" + request.id);
+      else if (request.id) await api.patch(endpoint + "/" + request.id, request.data);
+      else await api.post(endpoint, request.data);
+    },
+    onSuccess: async (_, request) => {
+      await client.invalidateQueries({ queryKey: [endpoint] });
+      if (request.form) reset();
+      toast({ title: request.remove ? "Delivery slot deleted" : "Delivery slot saved" });
+      if (request.next) onSavedAndNext?.();
+    },
+  });
+  const dirty = JSON.stringify(form) !== JSON.stringify(baseline) || save.isPending;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  function reset() {
+    setEditing(undefined);
+    setForm(initial);
+    setBaseline(initial);
+    save.reset();
+  }
+
+  function edit(slot: DeliveryTimeSlot) {
+    if (dirty && !window.confirm("Discard the unsaved slot changes?")) return;
+    const details = { startTime: slot.startTime, endTime: slot.endTime, label: slot.label,
+      capacity: String(slot.capacity), cutoff: String(slot.cutoffHoursBefore ?? "") };
+    setEditing(slot.id);
+    setForm(details);
+    setBaseline(details);
+    save.reset();
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (save.isPending) return;
+    const next = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "next";
+    save.mutate({ id: editing, form: true, next, data: {
+      startTime: form.startTime, endTime: form.endTime, label: form.label.trim(), capacity: Number(form.capacity),
+      cutoffHoursBefore: form.cutoff === "" ? null : Number(form.cutoff),
+    } });
+  }
+
+  return <section className="space-y-5 rounded-2xl border bg-card p-5 sm:p-7">
+    <div><h2 className="text-xl font-semibold" data-testid="text-slots-title">Delivery time slots</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Set time windows for orders and subscriptions that use scheduled delivery.</p></div>
+    <form onSubmit={submit} className="space-y-4 rounded-xl border p-4">
+      <h3 className="font-semibold">{editing ? "Edit time slot" : "Add time slot"}</h3>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {fields.map(field => <label key={field.key} className="grid gap-1 text-sm">{field.label}
+          <Input type={field.type} required={field.key !== "cutoff"} maxLength={field.key === "label" ? 100 : undefined}
+            min={"min" in field ? field.min : undefined} step={field.type === "number" ? 1 : undefined}
+            value={form[field.key]} data-testid={"input-" + field.test}
+            onChange={event => setForm({ ...form, [field.key]: event.target.value })} />
+        </label>)}
+      </div>
+      <p className="text-sm text-muted-foreground">Leave cutoff blank to use the existing default. Enter 1 to stop accepting orders one hour before the slot.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={save.isPending} data-testid="button-add-slot">{save.isPending ? "Saving…" : editing ? "Save time slot" : "Add slot"}</Button>
+        {onSavedAndNext && <Button type="submit" value="next" variant="outline" disabled={save.isPending}>Save and next</Button>}
+        {editing && <Button type="button" variant="outline" onClick={reset} disabled={save.isPending}>Cancel edit</Button>}
+      </div>
+    </form>
+    {save.isError && <p role="alert" className="text-sm text-destructive">{hybridPolicyError(save.error, "Could not save the slot.")}</p>}
+    {slots.isPending ? <p role="status">Loading time slots…</p> : slots.isError ? <div role="alert">
+      {hybridPolicyError(slots.error, "Time slots could not be loaded.")} <Button variant="outline" onClick={() => void slots.refetch()}>Retry</Button>
+    </div> : slots.data.length ? <ul className="divide-y" aria-label="Saved time slots">
+      {slots.data.map(slot => <li key={slot.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <div><h3 className="font-medium">{slot.label}</h3>
+          <p className="text-sm text-muted-foreground">{slot.startTime}–{slot.endTime} · Capacity {slot.capacity} · {slot.cutoffHoursBefore == null ? "Default cutoff" : slot.cutoffHoursBefore + "h cutoff"}</p></div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm">Active
+            <Switch checked={slot.isActive} disabled={save.isPending}
+              data-testid={"switch-active-" + slot.id} onCheckedChange={isActive => save.mutate({ id: slot.id, data: { isActive } })} /></label>
+          <Button variant="outline" onClick={() => edit(slot)} disabled={save.isPending}>Edit slot</Button>
+          <Button variant="outline" disabled={save.isPending} data-testid={"button-delete-" + slot.id}
+            onClick={() => { if (window.confirm("Delete this time slot? Deactivate it instead if existing orders use it.")) save.mutate({ id: slot.id, remove: true }); }}>Delete</Button>
+        </div>
+      </li>)}
+    </ul> : <p className="text-sm text-muted-foreground">No time slots are configured.</p>}
+  </section>;
 }
 
 export default function AdminDeliveryTimeSlots() {
-  const { toast } = useToast();
-  const [newSlot, setNewSlot] = useState<{ startTime: string; endTime: string; label: string; capacity: number; isActive: boolean; cutoffHoursBefore?: number | undefined }>({
-    startTime: "09:00",
-    endTime: "10:00",
-    label: "9:00 AM - 10:00 AM",
-    capacity: 50,
-    isActive: true,
-    cutoffHoursBefore: undefined,
-  });
-
-  const buildHeaders = (includeContentType = false): Record<string, string> => {
-    const headers: Record<string, string> = {};
-    if (includeContentType) {
-      headers["Content-Type"] = "application/json";
-    }
-    const token = localStorage.getItem("adminToken");
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-    return headers;
-  };
-
-  // Fetch slots
-  const { data: slots = [], isLoading } = useQuery({
-    queryKey: ["/api/admin/delivery-slots"],
-    queryFn: async () => {
-      const response = await api.get("/api/admin/delivery-slots");
-      return response.data;
-    },
-  });
-
-  // Create slot mutation
-  const createMutation = useMutation({
-    mutationFn: async (data: any) => {
-      const response = await api.post("/api/admin/delivery-slots", data);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["/api/admin/delivery-slots"],
-      });
-      setNewSlot({
-        startTime: "09:00",
-        endTime: "10:00",
-        label: "9:00 AM - 10:00 AM",
-        capacity: 50,
-        isActive: true,
-        cutoffHoursBefore: undefined,
-      });
-      toast({ title: "Success", description: "Delivery slot added" });
-    },
-    onError: () => {
-      toast({
-        title: "Error",
-        description: "Failed to add delivery slot",
-        variant: "destructive",
-      });
-    },
-  });
-
-  // Update slot mutation
-  const updateMutation = useMutation({
-    mutationFn: async ({ id, data }: any) => {
-      const response = await api.patch(`/api/admin/delivery-slots/${id}`, data);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["/api/admin/delivery-slots"],
-      });
-      toast({ title: "Success", description: "Delivery slot updated" });
-    },
-    onError: () => {
-      toast({
-        title: "Error",
-        description: "Failed to update delivery slot",
-        variant: "destructive",
-      });
-    },
-  });
-
-  // Delete slot mutation
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const response = await api.delete(`/api/admin/delivery-slots/${id}`);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["/api/admin/delivery-slots"],
-      });
-      toast({ title: "Success", description: "Delivery slot deleted" });
-    },
-    onError: () => {
-      toast({
-        title: "Error",
-        description: "Failed to delete delivery slot",
-        variant: "destructive",
-      });
-    },
-  });
-
-  return (
-    <AdminLayout>
-      <div className="space-y-6">
-        <DeliveryManagementNav active="slots" />
-        <div>
-          <h1
-            className="text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"
-            data-testid="text-slots-title"
-          >
-            <Clock className="w-8 h-8" />
-            Delivery Time Slots
-          </h1>
-          <p className="text-slate-600 dark:text-slate-400 mt-1">
-            Create and manage delivery time slots that customers can select from
-          </p>
-          <div className="mt-3 p-3 bg-blue-50 dark:bg-blue-950 rounded-lg border border-blue-200 dark:border-blue-800">
-            <p className="text-sm font-semibold text-blue-900 dark:text-blue-100 mb-2">📋 Slot Configuration Guide:</p>
-            <ul className="text-xs text-blue-800 dark:text-blue-200 space-y-1 list-disc list-inside">
-              <li><strong>Format:</strong> Use 1-hour ranges (e.g., "9:00 AM - 10:00 AM")</li>
-              <li><strong>Default cutoff:</strong> 15 minutes (0.25 hours) before slot time</li>
-              <li><strong>Example:</strong> "9:00 AM - 10:00 AM" with default = Order until 8:45 AM</li>
-              <li><strong>Custom cutoff:</strong> Set hours before (e.g., 2 for 2 hours, 0.5 for 30 min)</li>
-            </ul>
-          </div>
-        </div>
-
-        {/* Add New Slot */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Plus className="w-5 h-5" />
-              Add New Time Slot
-            </CardTitle>
-            <CardDescription>Create a new delivery time slot</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="startTime">Start Time</Label>
-                <Input
-                  id="startTime"
-                  type="time"
-                  value={newSlot.startTime}
-                  onChange={(e) =>
-                    setNewSlot({ ...newSlot, startTime: e.target.value })
-                  }
-                  data-testid="input-start-time"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="endTime">End Time</Label>
-                <Input
-                  id="endTime"
-                  type="time"
-                  value={newSlot.endTime}
-                  onChange={(e) =>
-                    setNewSlot({ ...newSlot, endTime: e.target.value })
-                  }
-                  data-testid="input-end-time"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="label">Display Label</Label>
-                <Input
-                  id="label"
-                  placeholder="e.g., 9:00 AM - 10:00 AM"
-                  value={newSlot.label}
-                  onChange={(e) =>
-                    setNewSlot({ ...newSlot, label: e.target.value })
-                  }
-                  data-testid="input-label"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="capacity">Capacity</Label>
-                <Input
-                  id="capacity"
-                  type="number"
-                  min={1}
-                  value={newSlot.capacity}
-                  onChange={(e) =>
-                    setNewSlot({ ...newSlot, capacity: parseInt(e.target.value) || 50 })
-                  }
-                  data-testid="input-capacity"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="cutoff">Cutoff (hours before - must be whole number)</Label>
-                <Input
-                  id="cutoff"
-                  type="number"
-                  min={0}
-                  step="1"
-                  placeholder="Leave blank for default"
-                  value={newSlot.cutoffHoursBefore ?? ""}
-                  onChange={(e) => setNewSlot({ ...newSlot, cutoffHoursBefore: e.target.value === "" ? undefined : parseInt(e.target.value) })}
-                  data-testid="input-cutoff"
-                />
-                <div className="space-y-1">
-                  <p className="text-xs text-blue-600 dark:text-blue-400">
-                    💡 Use 0 for same day, 1 for 1 hour, 2 for 2 hours before slot
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Example: 9 AM slot with 0 = Order until 9:00 AM, with 1 = Order until 8:00 AM
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-end gap-2">
-                <Button
-                  onClick={() => createMutation.mutate(newSlot)}
-                  disabled={createMutation.isPending}
-                  data-testid="button-add-slot"
-                  className="w-full"
-                >
-                  {createMutation.isPending ? "Adding..." : "Add Slot"}
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* List of Slots */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Active Time Slots</CardTitle>
-            <CardDescription>Manage your delivery time slots</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <p className="text-slate-600 dark:text-slate-400">
-                Loading slots...
-              </p>
-            ) : slots.length === 0 ? (
-              <p className="text-slate-600 dark:text-slate-400">
-                No delivery slots created yet. Add one to get started.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {slots.map((slot: DeliveryTimeSlot) => (
-                  <div
-                    key={slot.id}
-                    className="flex items-center justify-between p-4 border border-slate-200 dark:border-slate-700 rounded-lg"
-                  >
-                    <div className="flex-1">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">
-                        {slot.label}
-                      </p>
-                      <p className="text-sm text-slate-600 dark:text-slate-400">
-                        Start: {slot.startTime}
-                        {typeof slot.cutoffHoursBefore === 'number' && (
-                          <span className="ml-2 text-xs text-muted-foreground">(cutoff: {slot.cutoffHoursBefore}h)</span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm text-slate-600 dark:text-slate-400">
-                          Active
-                        </span>
-                        <Switch
-                          checked={slot.isActive}
-                          onCheckedChange={(checked) =>
-                            updateMutation.mutate({
-                              id: slot.id,
-                              data: { isActive: checked },
-                            })
-                          }
-                          data-testid={`switch-active-${slot.id}`}
-                        />
-                      </div>
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => deleteMutation.mutate(slot.id)}
-                        disabled={deleteMutation.isPending}
-                        data-testid={`button-delete-${slot.id}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </AdminLayout>
-  );
+  return <AdminLayout><div className="space-y-6">
+    <DeliveryManagementNav active="slots" />
+    <DeliverySlotEditor />
+  </div></AdminLayout>;
 }

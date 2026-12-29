@@ -88,6 +88,11 @@ async function main() {
     const token = await page.evaluate(() => localStorage.getItem("adminToken"));
     assert.ok(token);
     const admin = { Authorization: "Bearer " + token };
+    const manager = await run("POST", "/api/admin/auth/login", 200, {
+      username: "ops-manager", password: process.env.ROTIHAI_OPS_HTTP_TEST_PASSWORD,
+    });
+    await require("./delivery-management-live.cjs")({ db, page, origin, run, admin,
+      manager: { Authorization: "Bearer " + (manager.accessToken ?? manager.token) } });
     await page.goto(origin + screen + "?view=pricing");
     await page.getByRole("link", { name: "Manage Delivery Areas" }).click();
     await page.waitForURL("**/admin/delivery-areas");
@@ -115,7 +120,7 @@ async function main() {
     assert.ok([400, 409].includes(overlap.status()), await overlap.text());
     await page.getByRole("button", { name: "View legacy pincode overrides" }).click();
     await page.getByTestId("card-setting-" + old.id).waitFor();
-    await page.getByRole("link", { name: "Hotel / Rider Payouts" }).click();
+    await page.getByRole("link", { name: /Payouts and funding/ }).click();
     await run("POST", "/api/admin/delivery-partner-payouts", 201, {
       name: "Independent fixture Rider rate", minDistance: 0, maxDistance: 10, payoutAmount: 47, isActive: true,
     }, admin);
@@ -170,7 +175,7 @@ async function main() {
       assert.equal(result.riderPayoutPaise, 4700);
     }
     assert.equal((await preview("pricing-empty", west)).serviceable, false);
-    await page.getByRole("link", { name: "Coverage Preview" }).click();
+    await page.getByRole("link", { name: "Configuration Review", exact: true }).click();
     await page.getByLabel("Active delivery area").selectOption("pricing-empty");
     await page.getByText("This area needs a valid pincode in Delivery Areas.").waitFor();
     assert.ok(await page.getByRole("button", { name: "Calculate preview" }).isDisabled());
@@ -356,7 +361,9 @@ async function main() {
     ]) {
       const savedPolicies = (await run("GET", settings + "?view=hybrid", 200, undefined, admin)).policies;
       const expectedVersion = savedPolicies.find(existing => existing.kind === kind && existing.key === key)?.version ?? 0;
-      await run("POST", settings, 201, { hybridPolicy: { ...approval, expectedVersion, kind, key, config } }, admin);
+      await run("POST", settings, 201, { hybridPolicy: { ...approval, expectedVersion, kind, key, config,
+        ...(kind === "businessType" ? {} : { agreementVerified: true }),
+      } }, admin);
     }
     await run("PATCH", "/api/admin/chefs/" + hotel, 200, { hybridPolicy: { ...approval, expectedVersion: 0, config: {
       mode: "hybrid", selfDeliveryEnabled: true, minimumOrderPaise: 20000, allowPaidBelowMinimum: true,

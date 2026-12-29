@@ -41,11 +41,12 @@ import {
   generateAccessToken as generateUserAccessToken,
   generateRefreshToken as generateUserRefreshToken,
 } from "./userAuth";
-import { pool, db, walletSettings, referralRewards, orders, paymentSettings } from "@shared/db";
-import { adminLoginSchema, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertDeliveryPersonnelSchema, insertDeliveryTimeSlotsSchema, insertReferralRewardSchema, insertCouponSchema, chefUnavailability, chefPreorderSettings } from "@shared/schema";
+import { pool, db, walletSettings, referralRewards, orders, paymentSettings, deliveryAreas, deliveryTimeSlots } from "@shared/db";
+import { adminLoginSchema, insertCategorySchema, insertProductSchema, insertProductVariantSchema, insertDeliveryTimeSlotsSchema, insertReferralRewardSchema, insertCouponSchema, chefUnavailability, chefPreorderSettings } from "@shared/schema";
 import { fromZodError } from "zod-validation-error";
 import { disconnectAdminClient, disconnectDeliveryClient, broadcastOrderUpdate, broadcastNewOrder, notifyDeliveryAssignment, cancelPreparedOrderTimeout, broadcastProductAvailabilityUpdate, broadcastChefStatusUpdate, broadcastSubscriptionAssignmentToPartner, broadcastSubscriptionUpdate, broadcastWalletUpdate, broadcastPreparedOrderToAvailableDelivery } from "./websocket";
-import { hashPassword as hashDeliveryPassword } from "./deliveryAuth";
+import { editRiderRecord, listRiderRecords, removeUnusedRider, RiderRecordError, updateRiderRecord } from "./adminRiderRecords";
+import { OtpError } from "./services/customerOtp";
 import { eq, sql } from "drizzle-orm";
 import { subscriptions } from "@shared/schema";
 import { sendMissedDeliveryEmail, sendAdminOrderNotification, type AdminOrderNotificationParams } from "./emailService";
@@ -72,6 +73,7 @@ import { ordinaryDeliveryPricingVersion } from "@shared/deliveryUtils";
 import { BillingError } from "./billing";
 import { registerBusinessOnboardingRoutes } from "./businessOnboardingRoutes";
 
+class DeliveryAreaConflict extends Error {}
 
 export function registerAdminRoutes(app: Express) {
   app.get("/api/admin/environment", requireSuperAdmin(), (req: AuthenticatedAdminRequest, res) => {
@@ -184,6 +186,9 @@ export function registerAdminRoutes(app: Express) {
         res.status(400).json({ message: fromZodError(validation.error).toString() });
         return;
       }
+      if (validation.data.endTime <= validation.data.startTime) {
+        return res.status(400).json({ message: "End time must be after start time on the same day." });
+      }
       const slot = await storage.createDeliveryTimeSlot(validation.data);
       res.status(201).json(slot);
     } catch (error) {
@@ -199,7 +204,18 @@ export function registerAdminRoutes(app: Express) {
         res.status(400).json({ message: fromZodError(validation.error).toString() });
         return;
       }
-      const slot = await storage.updateDeliveryTimeSlot(req.params.id, validation.data);
+      const update = validation.data;
+      const slot = await db.transaction(async tx => {
+        const [current] = await tx.select().from(deliveryTimeSlots)
+          .where(eq(deliveryTimeSlots.id, req.params.id)).for("update");
+        if (!current) return undefined;
+        if ((update.startTime !== undefined || update.endTime !== undefined) &&
+            (update.endTime ?? current.endTime) <= (update.startTime ?? current.startTime)) return null;
+        const [saved] = await tx.update(deliveryTimeSlots).set({ ...update, updatedAt: new Date() })
+          .where(eq(deliveryTimeSlots.id, req.params.id)).returning();
+        return saved;
+      });
+      if (slot === null) return res.status(400).json({ message: "End time must be after start time on the same day." });
       if (!slot) {
         res.status(404).json({ message: "Delivery slot not found" });
         return;
@@ -1144,9 +1160,7 @@ export function registerAdminRoutes(app: Express) {
 
   app.get("/api/admin/delivery-personnel", requireAdmin(), async (req, res) => {
     try {
-      const personnel = await storage.getAllDeliveryPersonnel();
-      const sanitized = personnel.map(({ passwordHash, ...rest }) => rest);
-      res.json(sanitized);
+      res.json(await listRiderRecords());
     } catch (error) {
       console.error("Get delivery personnel error:", error);
       res.status(500).json({ message: "Failed to fetch delivery personnel" });
@@ -1164,50 +1178,27 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/delivery-personnel", requireAdminOrManager(), async (req, res) => {
-    try {
-      const validation = insertDeliveryPersonnelSchema.safeParse(req.body);
-      if (!validation.success) {
-        res.status(400).json({ message: fromZodError(validation.error).toString() });
-        return;
-      }
-
-      const { password, ...dataWithoutPassword } = validation.data;
-      const passwordHash = await hashDeliveryPassword(password);
-
-      const deliveryPerson = await storage.createDeliveryPersonnel({
-        ...dataWithoutPassword,
-        passwordHash,
-      } as any);
-
-      const { passwordHash: _, ...sanitized } = deliveryPerson;
-      res.status(201).json(sanitized);
-    } catch (error: any) {
-      console.error("Create delivery personnel error:", error);
-      if (error.message?.includes("unique")) {
-        res.status(409).json({ message: "Phone number already exists" });
-        return;
-      }
-      res.status(500).json({ message: "Failed to create delivery personnel" });
-    }
+  app.post("/api/admin/delivery-personnel", requireAdminOrManager(), (_req, res) => {
+    res.status(409).json({ message: "Open Rider Applications to add a rider.",
+      applicationPath: "/admin/onboarding-drafts?view=riders&start=add" });
   });
 
   app.patch("/api/admin/delivery-personnel/:id", requireAdminOrManager(), async (req, res) => {
     try {
       const { id } = req.params;
-      const updates = req.body;
-
-      const deliveryPerson = await storage.updateDeliveryPersonnel(id, updates);
-      if (!deliveryPerson) {
-        res.status(404).json({ message: "Delivery person not found" });
-        return;
-      }
-
-      if (!deliveryPerson.isActive) disconnectDeliveryClient(id);
-      const { passwordHash, ...sanitized } = deliveryPerson;
-      res.json(sanitized);
+      const update = editRiderRecord.safeParse(req.body);
+      if (!update.success) return res.status(400).json({ message: fromZodError(update.error).toString() });
+      const rider = await updateRiderRecord(id, update.data);
+      if (update.data.isActive === false || update.data.phone !== undefined) disconnectDeliveryClient(id);
+      res.json(rider);
     } catch (error) {
-      console.error("Update delivery personnel error:", error);
+      if (error instanceof RiderRecordError || error instanceof OtpError) {
+        return res.status(error.status).json({ message: error.message });
+      }
+      const databaseError = error as { code?: string; cause?: { code?: string } };
+      if ((databaseError?.cause?.code ?? databaseError?.code) === "23505") {
+        return res.status(409).json({ message: "A rider already uses this mobile number." });
+      }
       res.status(500).json({ message: "Failed to update delivery personnel" });
     }
   });
@@ -1215,11 +1206,15 @@ export function registerAdminRoutes(app: Express) {
   app.delete("/api/admin/delivery-personnel/:id", requireSuperAdmin(), async (req, res) => {
     try {
       const { id } = req.params;
-      await storage.deleteDeliveryPersonnel(id);
+      await removeUnusedRider(id);
       disconnectDeliveryClient(id);
       res.json({ message: "Delivery person deleted successfully" });
     } catch (error) {
-      console.error("Delete delivery personnel error:", error);
+      if (error instanceof RiderRecordError) return res.status(error.status).json({ message: error.message });
+      const databaseError = error as { code?: string; cause?: { code?: string } };
+      if ((databaseError?.cause?.code ?? databaseError?.code) === "23503") {
+        return res.status(409).json({ message: "This rider is linked to another record. Deactivate the account to keep its history." });
+      }
       res.status(500).json({ message: "Failed to delete delivery personnel" });
     }
   });
@@ -5571,81 +5566,41 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  // Update delivery areas (bulk replace) - Now with pincodes support
-  app.put("/api/admin/delivery-areas", requireAdmin(), async (req: AuthenticatedAdminRequest, res) => {
+  // Save the edited areas together. An omitted row is left as-is.
+  app.put("/api/admin/delivery-areas", requireAdmin(), async (req, res) => {
+    const areaInput = z.object({
+      id: z.string().optional(),
+      name: z.string().trim().min(1),
+      pincodes: z.array(z.string().trim().regex(/^\d{6}$/, "Enter a six-digit pincode.")).default([]),
+      latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+      longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
+    });
+    const input = z.object({ areas: z.array(areaInput).min(1) }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: fromZodError(input.error).toString() });
     try {
-      const { areas } = req.body;
-
-      if (!Array.isArray(areas) || areas.length === 0) {
-        res.status(400).json({ message: "Areas must be a non-empty array" });
-        return;
-      }
-
-      // Validate and update each area with pincodes and coordinates
-      const failures: string[] = [];
-      for (const area of areas) {
-        if (!area.name || typeof area.name !== "string" || area.name.trim().length === 0) {
-          res.status(400).json({ message: "Each area must have a non-empty name" });
-          return;
-        }
-
-        const pincodes = Array.isArray(area.pincodes)
-          ? area.pincodes.filter((p: any) => /^\d{5,6}$/.test(String(p).trim()))
-          : [];
-
-        try {
-          // Check if ID looks like a real DB UUID (not a fake Date.now() ID from the frontend)
-          const isRealDbId = area.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(area.id);
-
-          if (isRealDbId) {
-            // Update existing area with coordinates
-            const updated = await storage.updateDeliveryArea(
-              area.id,
-              area.name.trim(),
-              pincodes,
-              area.latitude !== undefined ? parseFloat(String(area.latitude)) : undefined,
-              area.longitude !== undefined ? parseFloat(String(area.longitude)) : undefined
-            );
-            if (!updated) {
-              console.warn(`[ADMIN] ⚠️ updateDeliveryArea returned undefined for area id=${area.id}, name=${area.name}`);
-              failures.push(`Update failed for: ${area.name} (id: ${area.id})`);
-            }
+      const areas = await db.transaction(async tx => {
+        for (const area of input.data.areas) {
+          const values = {
+            name: area.name, pincodes: [...new Set(area.pincodes)],
+            latitude: area.latitude, longitude: area.longitude, updatedAt: new Date(),
+          };
+          if (area.id && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(area.id)) {
+            const rows = await tx.update(deliveryAreas).set(values).where(eq(deliveryAreas.id, area.id)).returning({ id: deliveryAreas.id });
+            if (!rows.length) throw new DeliveryAreaConflict("A delivery area changed. Refresh before saving.");
           } else {
-            // Add new area with coordinates
-            const added = await storage.addDeliveryArea(
-              area.name.trim(),
-              pincodes,
-              area.latitude !== undefined ? parseFloat(String(area.latitude)) : undefined,
-              area.longitude !== undefined ? parseFloat(String(area.longitude)) : undefined
-            );
-            if (!added) {
-              console.warn(`[ADMIN] ⚠️ addDeliveryArea returned undefined for: ${area.name}`);
-              failures.push(`Add failed for: ${area.name}`);
-            }
+            await tx.insert(deliveryAreas).values(values);
           }
-        } catch (err) {
-          console.error(`[ADMIN] ❌ Error saving area ${area.name}:`, err);
-          failures.push(`Exception for: ${area.name} - ${err instanceof Error ? err.message : 'Unknown error'}`);
-          // Continue with next area
         }
-      }
-
-      const updatedAreas = await storage.getAllDeliveryAreas();
-
-      if (failures.length > 0) {
-        console.warn(`[ADMIN] ⚠️ ${failures.length} area(s) failed to save:`, failures);
-      }
-      console.log(`[ADMIN] Updated delivery areas with pincodes and coordinates:`, updatedAreas.length, 'area(s)');
-      res.json({
-        message: failures.length > 0
-          ? `Delivery areas updated with ${failures.length} warning(s): ${failures.join('; ')}`
-          : "Delivery areas updated successfully",
-        areas: updatedAreas,
-        warnings: failures.length > 0 ? failures : undefined,
+        return tx.select().from(deliveryAreas).orderBy(deliveryAreas.name);
       });
+      res.json({ message: "Delivery areas saved.", areas });
     } catch (error) {
-      console.error("Error updating delivery areas:", error);
-      res.status(500).json({ message: "Failed to update delivery areas" });
+      if (error instanceof DeliveryAreaConflict) return res.status(409).json({ message: error.message });
+      const databaseError = error as { code?: string; cause?: { code?: string } };
+      if ((databaseError?.cause?.code ?? databaseError?.code) === "23505") {
+        return res.status(409).json({ message: "A delivery area already uses this name." });
+      }
+      res.status(500).json({ message: "Could not save the delivery areas. No changes were applied." });
     }
   });
 

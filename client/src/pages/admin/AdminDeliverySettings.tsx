@@ -2,6 +2,10 @@ import { DeliveryManagementNav, navigation } from "@/components/admin/DeliveryMa
 
 import { useQuery, useMutation } from "@tanstack/react-query";
 import api from "@/lib/apiClient";
+import { DeliveryRiderOperations } from "@/components/admin/DeliveryRiderOperations";
+import { DeliverySetupSteps, DeliveryStepActions, type DeliveryStep } from "@/components/admin/DeliverySetupSteps";
+import { DeliveryAreasManagement } from "./DeliveryAreasManagement";
+import { DeliverySlotEditor } from "./AdminDeliveryTimeSlots";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { AdminHybridPolicy, AdminHybridPolicyHistory } from "@/components/admin/AdminHybridPolicy";
 import { HotelDeliverySetup } from "@/components/admin/HotelDeliverySetup";
@@ -13,11 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import type { DeliverySetting, DeliveryPersonnel, DeliveryPartnerPayout } from "@shared/schema";
+import type { DeliverySetting, DeliveryPartnerPayout } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { Truck, Plus, Trash2, MapPin, Users, UserCog, DollarSign, Edit2, Check, X } from "lucide-react";
-import { useState } from "react";
+import { Truck, Plus, Trash2, MapPin, DollarSign, Edit2, Check, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { operationsTheme } from "@/lib/businessOperations";
 
@@ -29,9 +33,11 @@ export default function AdminDeliverySettings() {
   const page = navigation.find(item => item.view === search.get("view")) ?? navigation[0];
   const hotel = search.get("hotel") ?? "";
   const businessType = search.get("type") === "restaurant" ? "restaurant" : "home";
-  const hotelRoute = `${path}?view=hotel${hotel ? "&hotel=" + encodeURIComponent(hotel) : ""}`;
+  const section = (view: string, selectedHotel = hotel) =>
+    `${path}?view=${view}${businessType === "restaurant" ? "&type=restaurant" : ""}${selectedHotel ? "&hotel=" + encodeURIComponent(selectedHotel) : ""}`;
   const { toast } = useToast();
-  const hybrid = useHybridDelivery();
+  const operations = page.view === "operations";
+  const hybrid = useHybridDelivery(!operations);
   const hybridSettings = hybrid.data?.enabled ? hybrid.data : undefined;
   const [newSetting, setNewSetting] = useState({
     name: "",
@@ -43,13 +49,13 @@ export default function AdminDeliverySettings() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingData, setEditingData] = useState<Partial<DeliverySetting> | null>(null);
-
-  const [newDeliveryPerson, setNewDeliveryPerson] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    password: "",
-  });
+  const [areaDirty, setAreaDirty] = useState(false);
+  const [slotDirty, setSlotDirty] = useState(false);
+  const [businessDirty, setBusinessDirty] = useState(false);
+  const [hotelDirty, setHotelDirty] = useState(false);
+  const [customerPolicyDirty, setCustomerPolicyDirty] = useState(false);
+  const [hotelPayoutDirty, setHotelPayoutDirty] = useState(false);
+  const [riderFundingDirty, setRiderFundingDirty] = useState(false);
 
   const [newPayoutSlab, setNewPayoutSlab] = useState({
     minDistance: "",
@@ -61,6 +67,7 @@ export default function AdminDeliverySettings() {
   // Delivery Settings Queries
   const { data: overview, isLoading: settingsLoading, isError: settingsError, refetch: retrySettings } = useQuery<GlobalPricingOverview>({
     queryKey: ["/api/admin", "delivery-settings"],
+    enabled: !operations,
     queryFn: async () => {
       const response = await api.get("/api/admin/delivery-settings", { params: { view: "global" } });
       return response.data;
@@ -71,22 +78,19 @@ export default function AdminDeliverySettings() {
   const displayedRates = settings?.filter(rate => !!rate.pincode?.trim() === showLegacyRates)
     .sort((left, right) => Number(left.minDistance) - Number(right.minDistance)) ?? [];
 
-  // Delivery Personnel Queries
-  const { data: deliveryPersonnel, isLoading: personnelLoading } = useQuery<DeliveryPersonnel[]>({
-    queryKey: ["/api/admin", "delivery-personnel"],
-    queryFn: async () => {
-      const response = await api.get("/api/admin/delivery-personnel");
-      return response.data;
-    },
-  });
-
   // Delivery Partner Payouts Queries
-  const { data: payoutSlabs, isLoading: payoutsLoading } = useQuery<DeliveryPartnerPayout[]>({
+  const { data: payoutSlabs, isLoading: payoutsLoading, isError: payoutError, refetch: retryPayouts } = useQuery<DeliveryPartnerPayout[]>({
     queryKey: ["/api/admin", "delivery-partner-payouts"],
+    enabled: !operations,
     queryFn: async () => {
       const response = await api.get("/api/admin/delivery-partner-payouts");
       return response.data;
     },
+  });
+  const slots = useQuery({
+    queryKey: ["/api/admin/delivery-slots"],
+    enabled: !operations,
+    queryFn: async () => (await api.get<{ isActive: boolean }[]>("/api/admin/delivery-slots")).data,
   });
 
   // Delivery Settings Mutations
@@ -159,71 +163,6 @@ export default function AdminDeliverySettings() {
       toast({
         title: "Deletion failed",
         description: "Failed to delete delivery setting",
-        variant: "destructive",
-      });
-    },
-  });
-
-  // Delivery Personnel Mutations
-  const createPersonnelMutation = useMutation({
-    mutationFn: async (data: any) => {
-      const response = await api.post("/api/admin/delivery-personnel", data);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin", "delivery-personnel"] });
-      setNewDeliveryPerson({ name: "", phone: "", email: "", password: "" });
-      toast({
-        title: "Delivery person created",
-        description: "Delivery person has been created successfully",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Creation failed",
-        description: "Failed to create delivery person",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const updatePersonnelMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<DeliveryPersonnel> }) => {
-      const response = await api.patch(`/api/admin/delivery-personnel/${id}`, data);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin", "delivery-personnel"] });
-      toast({
-        title: "Delivery person updated",
-        description: "Delivery person has been updated successfully",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Update failed",
-        description: "Failed to update delivery person",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const deletePersonnelMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const response = await api.delete(`/api/admin/delivery-personnel/${id}`);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin", "delivery-personnel"] });
-      toast({
-        title: "Delivery person deleted",
-        description: "Delivery person has been deleted successfully",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Deletion failed",
-        description: "Failed to delete delivery person",
         variant: "destructive",
       });
     },
@@ -322,19 +261,6 @@ export default function AdminDeliverySettings() {
     createSettingMutation.mutate(newSetting);
   };
 
-  const handleCreatePersonnel = () => {
-    if (!newDeliveryPerson.name || !newDeliveryPerson.phone || !newDeliveryPerson.password) {
-      toast({
-        title: "Validation error",
-        description: "Please fill in all required fields",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    createPersonnelMutation.mutate(newDeliveryPerson);
-  };
-
   const handleCreatePayoutSlab = () => {
     if (!newPayoutSlab.minDistance || !newPayoutSlab.maxDistance || !newPayoutSlab.payoutAmount) {
       toast({
@@ -357,6 +283,73 @@ export default function AdminDeliverySettings() {
     createPayoutMutation.mutate(newPayoutSlab);
   };
 
+  const coveredAreas = overview?.areas.filter(area => area.isActive && area.pincodes.length > 0).length ?? 0;
+  const readyRates = !!overview && overview.rates.some(rate => rate.isActive && rate.name.trim() &&
+    Number(rate.minDistance) >= 0 && Number(rate.maxDistance) >= Number(rate.minDistance) &&
+    (overview.pricing.pricingVersion === 2 ? rate.price > 0 : rate.price >= 0) &&
+    (overview.pricing.rateScope !== "global" || !rate.pincode?.trim())) &&
+    (overview.pricing.rateScope !== "global" || overview.issues.length === 0);
+  const activeSlots = slots.data?.filter(slot => slot.isActive).length ?? 0;
+  const riderRates = payoutSlabs?.filter(rate => rate.isActive).length ?? 0;
+  const steps: DeliveryStep[] = [
+    { view: "areas", title: "Delivery areas", guidance: "Choose the pincodes where customers can order.",
+      state: settingsError ? "Could not read areas" : overview ? `${coveredAreas} areas with coverage` : "Checking coverage…", complete: coveredAreas > 0 },
+    { view: "pricing", title: "Customer delivery fees", guidance: "Set what customers pay based on delivery distance. Review existing PIN-specific fees before changing them.",
+      state: settingsError ? "Could not read rates" : !overview ? "Checking rates…" : readyRates ? "Saved rates available" : "Rates need attention", complete: readyRates },
+    { view: "business", title: "Delivery model", guidance: "Home Chefs use RotiHai riders. Eligible Restaurants can use their own team or approved rider fallback.",
+      state: hybrid.isError ? "Could not read policies" : hybridSettings?.effectiveCategories?.length ? "Effective policies saved" : "Platform delivery available",
+      complete: !!hybridSettings?.effectiveCategories?.length, optional: true },
+    { view: "payouts", title: "Payouts and funding", guidance: "Set rider earnings separately from the customer fee. Restaurant delivery and fallback use their own approved terms.",
+      state: payoutError ? "Could not read payout rates" : payoutsLoading ? "Checking payout rates…" : `${riderRates} active rider rates`, complete: riderRates > 0, optional: true },
+    { view: "hotel", title: "Restaurant delivery terms", guidance: "Choose a Restaurant to review its delivery radius, agreed minimum, payout and approval status.",
+      state: hybrid.isError ? "Could not read policies" : hybridSettings?.policies.some(policy => policy.kind === "vendor" && policy.status === "approved")
+        ? "Approved policies saved" : "No approved Restaurant policies", complete: hybridSettings?.policies.some(policy => policy.kind === "vendor" && policy.status === "approved") === true, optional: true },
+    { view: "slots", title: "Scheduled delivery", guidance: "Add time slots where products or subscriptions take orders for a scheduled delivery.",
+      state: slots.isError ? "Could not read slots" : slots.isPending ? "Checking time slots…" : `${activeSlots} active time slots`, complete: activeSlots > 0, optional: true },
+    { view: "coverage", title: "Review and test coverage", guidance: "Try a kitchen and customer address to see the applicable fee and configured rider rate.",
+      state: coveredAreas && readyRates ? "Ready for a preview" : "Requires coverage and rates", complete: !!(coveredAreas && readyRates) },
+  ].filter(step => hybrid.data?.enabled !== false || !["business", "hotel"].includes(step.view));
+  const currentStep = steps.find(step => step.view === page.view);
+  const firstRequired = steps.find(step => step.view !== "coverage" && !step.optional && !step.complete);
+  const pricingDirty = page.view === "pricing" && (editingId !== null || Object.values(newSetting).some(Boolean) || customerPolicyDirty);
+  const payoutDirty = page.view === "payouts" && (Object.values(newPayoutSlab).some(Boolean) || hotelPayoutDirty || riderFundingDirty);
+  const dirty = areaDirty || slotDirty || businessDirty || hotelDirty || pricingDirty || payoutDirty;
+
+  function confirmLeave() {
+    if (!dirty) return true;
+    if (!window.confirm("Leave this step and discard unsaved changes?")) return false;
+    if (pricingDirty) {
+      setEditingId(null);
+      setEditingData(null);
+      setNewSetting({ name: "", minDistance: "", maxDistance: "", price: "", minOrderAmount: "" });
+    }
+    if (payoutDirty) setNewPayoutSlab({ minDistance: "", maxDistance: "", payoutAmount: "", pincode: "" });
+    return true;
+  }
+
+  useEffect(() => {
+    if (!dirty) return;
+    const unload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const navigateAway = (event: MouseEvent) => {
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.href === location.href || anchor.target === "_blank" ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!confirmLeave()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", navigateAway, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", navigateAway, true);
+    };
+  }, [dirty, pricingDirty, payoutDirty]);
+
   return (
     <AdminLayout>
       <div className={`mx-auto w-full max-w-screen-2xl space-y-6 ${operationsTheme}`}>
@@ -367,203 +360,43 @@ export default function AdminDeliverySettings() {
           </h1>
           <p className="mt-2 max-w-2xl text-muted-foreground">Set what customers pay, which kitchens can deliver, and how Hotel and Rider delivery is funded.</p>
         </div>
-        <DeliveryManagementNav active={page.view} hotelRoute={hotelRoute} />
-        {hybrid.isPending && <p role="status">Checking delivery configuration…</p>}
-        {hybrid.isError && <p role="alert" className="rounded-xl border bg-card p-4">{hybridPolicyError(hybrid.error, "Unable to load delivery policies.")} <button className="underline" onClick={() => void hybrid.refetch()}>Retry</button></p>}
-        {hybrid.data && !hybrid.data.enabled && <p className="rounded-xl border bg-card p-4 text-sm">Hybrid policy editing requires the Hybrid policy schema and <code>ROTIHAI_ADMIN_HYBRID_DELIVERY_ENABLED</code>. Saved rates are available under Global Delivery Pricing and Hotel / Rider Payouts.</p>}
+        <DeliveryManagementNav active={page.view} />
+        {!operations && <DeliverySetupSteps steps={steps} active={page.view} href={section} />}
+        {currentStep && <p className="text-sm text-muted-foreground">{currentStep.guidance}</p>}
+        {!operations && hybrid.isPending && <p role="status">Checking delivery configuration…</p>}
+        {!operations && hybrid.isError && <p role="alert" className="rounded-xl border bg-card p-4">{hybridPolicyError(hybrid.error, "Unable to load delivery policies.")} <button className="underline" onClick={() => void hybrid.refetch()}>Retry</button></p>}
+        {hybrid.data && !hybrid.data.enabled && <p className="rounded-xl border bg-card p-4 text-sm">Restaurant self-delivery setup is unavailable here. Platform delivery settings are available.</p>}
         <Tabs value={page.tab} className="space-y-6">
           <TabsContent value="partners">
-            <section className="space-y-5 rounded-2xl border bg-card p-5 sm:p-7">
-              <div><h2 className="text-xl font-semibold">Guide to delivery setup</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Choose a business type to see the steps that apply.</p></div>
-              <div className="flex flex-wrap gap-2" aria-label="Business type">
-                <Button asChild variant={businessType === "home" ? "default" : "outline"}><Link href={`${path}?view=setup&type=home`} aria-current={businessType === "home" ? "true" : undefined}>Home Chef</Link></Button>
-                <Button asChild variant={businessType === "restaurant" ? "default" : "outline"}><Link href={`${path}?view=setup&type=restaurant`} aria-current={businessType === "restaurant" ? "true" : undefined}>Hotel / Restaurant</Link></Button>
-              </div>
-              {businessType === "home" && <p className="rounded-lg bg-muted px-4 py-3 text-sm">Home Chefs use Platform only. Hotel self-delivery, compensation and agreements apply to eligible Hotel / Restaurant kitchens.</p>}
-              <ol className="grid gap-3 sm:grid-cols-2">
-                {[
-                  ["Choose delivery models", "Platform only uses RotiHai Riders. Hybrid also allows a ready Hotel to deliver.", `${path}?view=business&type=${businessType}`],
-                  ["Set customer delivery fees", "Manage the global distance schedule and review saved pincode overrides.", `${path}?view=pricing`],
-                  ...(businessType === "restaurant" ? [
-                    ["Set the Hotel food subtotal minimum", "Choose a kitchen and enter the minimum and delivery radius.", hotelRoute],
-                    ["Set Hotel and Rider payouts", "Set below-minimum compensation and the separate contracted Rider rates.", `${path}?view=payouts`],
-                    ["Configure Rider fallback and funding", "Record the funding agreement and cap before enabling fallback on a Hotel.", `${path}?view=payouts#rider-funding`],
-                    ["Review the agreement and readiness", "Check the effective terms, Partner acceptance, and independent readiness before self-delivery.", hotelRoute],
-                  ] : []),
-                  ["Review saved and scheduled versions", "Save a draft for review. A Super Admin approves effective dates and publishes Hotel agreements.", `${path}?view=business&type=${businessType}#delivery-policy-history`],
-                ].map(([title, description, href], i) => <li key={title} className="rounded-xl border p-4">
-                  <Link href={href} className="text-sm font-semibold underline decoration-primary/50 underline-offset-4">{i + 1}. {title}</Link>
-                  <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-                </li>)}
-              </ol>
+            <section className="space-y-4 rounded-2xl border bg-card p-5 sm:p-7">
+              <h2 className="text-xl font-semibold">Start with coverage and customer fees</h2>
+              <p className="max-w-2xl text-sm text-muted-foreground">Set where customers can order and what they pay for delivery. Add scheduled slots or Restaurant delivery rules only where your business uses them.</p>
+              <Button asChild><Link href={section(firstRequired?.view ?? "coverage")}>
+                {firstRequired ? "Continue setup" : "Review delivery setup"}
+              </Link></Button>
             </section>
           </TabsContent>
+          <TabsContent value="area-editor"><DeliveryAreasManagement onDirtyChange={setAreaDirty}
+            onSavedAndNext={() => navigate(section("pricing"))} /></TabsContent>
+          <TabsContent value="slot-editor"><DeliverySlotEditor onDirtyChange={setSlotDirty}
+            onSavedAndNext={() => navigate(section("coverage"))} /></TabsContent>
           <TabsContent value="business" className="space-y-4">
-            {hybridSettings && <><AdminHybridPolicy key={businessType} kind="businessType" settings={hybridSettings} initialSelection={businessType} />
+            {hybridSettings && <><AdminHybridPolicy key={businessType} kind="businessType" settings={hybridSettings} initialSelection={businessType} onDirtyChange={setBusinessDirty} />
               <div id="delivery-policy-history"><AdminHybridPolicyHistory /></div></>}
           </TabsContent>
           <TabsContent value="hotel">
             {hybridSettings && <HotelDeliverySetup settings={hybridSettings} hotel={hotel}
-              onHotel={id => navigate(`${path}?view=hotel${id ? "&hotel=" + encodeURIComponent(id) : ""}`)} />}
+              onDirtyChange={setHotelDirty} onHotel={id => { if (confirmLeave()) navigate(section("hotel", id)); }} />}
           </TabsContent>
 
-          {/* Delivery Personnel Tab */}
-          <TabsContent value="personnel">
-            <div className="space-y-6">
-              <Button asChild><Link href="/admin/onboarding-drafts?view=riders&start=add">Open Rider onboarding</Link></Button>
-              {/* Add New Delivery Person */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Plus className="w-5 h-5" />
-                    Add New Delivery Person
-                  </CardTitle>
-                  <CardDescription>Register a new delivery personnel</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="person-name">Name *</Label>
-                      <Input
-                        id="person-name"
-                        placeholder="Full Name"
-                        value={newDeliveryPerson.name}
-                        onChange={(e) => setNewDeliveryPerson({ ...newDeliveryPerson, name: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="person-phone">Phone *</Label>
-                      <Input
-                        id="person-phone"
-                        placeholder="Phone Number"
-                        value={newDeliveryPerson.phone}
-                        onChange={(e) => setNewDeliveryPerson({ ...newDeliveryPerson, phone: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="person-email">Email</Label>
-                      <Input
-                        id="person-email"
-                        type="email"
-                        placeholder="Email (optional)"
-                        value={newDeliveryPerson.email}
-                        onChange={(e) => setNewDeliveryPerson({ ...newDeliveryPerson, email: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="person-password">Password *</Label>
-                      <Input
-                        id="person-password"
-                        type="password"
-                        placeholder="Password"
-                        value={newDeliveryPerson.password}
-                        onChange={(e) => setNewDeliveryPerson({ ...newDeliveryPerson, password: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <Button onClick={handleCreatePersonnel} disabled={createPersonnelMutation.isPending}>
-                    <Plus className="w-4 h-4 mr-2" />
-                    Add Delivery Person
-                  </Button>
-                </CardContent>
-              </Card>
-
-              {/* Current Delivery Personnel */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <UserCog className="w-5 h-5" />
-                    Delivery Personnel
-                  </CardTitle>
-                  <CardDescription>Manage your delivery team</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {personnelLoading ? (
-                    <div className="space-y-4">
-                      {[...Array(3)].map((_, i) => (
-                        <div key={i} className="animate-pulse p-4 bg-slate-50 dark:bg-slate-800 rounded-lg">
-                          <div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-48 mb-2"></div>
-                          <div className="h-3 bg-slate-200 dark:bg-slate-700 rounded w-32"></div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : deliveryPersonnel && deliveryPersonnel.length > 0 ? (
-                    <div className="space-y-4">
-                      {deliveryPersonnel.map((person) => (
-                        <div
-                          key={person.id}
-                          className="p-4 bg-slate-50 dark:bg-slate-800 rounded-lg"
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex-1">
-                              <h3 className="font-semibold text-lg text-slate-900 dark:text-slate-100">
-                                {person.name}
-                              </h3>
-                              <p className="text-sm text-slate-600 dark:text-slate-400">
-                                {person.phone} {person.email && `• ${person.email}`}
-                              </p>
-                              <div className="flex items-center gap-4 mt-2">
-                                <span className="text-xs text-slate-500 capitalize">
-                                  Status: {person.status}
-                                </span>
-                                <span className="text-xs text-slate-500">
-                                  Deliveries: {person.totalDeliveries}
-                                </span>
-                                <span className="text-xs text-slate-500">
-                                  Rating: {person.rating}★
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-4">
-                              <div className="flex items-center gap-2">
-                                <Label htmlFor={`active-${person.id}`} className="text-sm">
-                                  Active
-                                </Label>
-                                <Switch
-                                  id={`active-${person.id}`}
-                                  checked={person.isActive}
-                                  onCheckedChange={(checked) =>
-                                    updatePersonnelMutation.mutate({
-                                      id: person.id,
-                                      data: { isActive: checked },
-                                    })
-                                  }
-                                />
-                              </div>
-                              <Button
-                                variant="destructive"
-                                size="icon"
-                                onClick={() => deletePersonnelMutation.mutate(person.id)}
-                                disabled={deletePersonnelMutation.isPending}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-center py-12">
-                      <UserCog className="w-12 h-12 mx-auto text-slate-400 mb-4" />
-                      <p className="text-slate-600 dark:text-slate-400">No delivery personnel registered</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-500 mt-1">
-                        Add your first delivery person above
-                      </p>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
+          <TabsContent value="personnel"><DeliveryRiderOperations /></TabsContent>
 
           {/* Delivery Partner Payouts Tab */}
           <TabsContent value="payouts">
             <div className="space-y-6">
               {hybridSettings && <>
-                <AdminHybridPolicy kind="hotelPayout" settings={hybridSettings} slabs={settings} />
-                <div id="rider-funding"><AdminHybridPolicy kind="riderFunding" settings={hybridSettings} /></div>
+                <AdminHybridPolicy kind="hotelPayout" settings={hybridSettings} slabs={settings} onDirtyChange={setHotelPayoutDirty} />
+                <div id="rider-funding"><AdminHybridPolicy kind="riderFunding" settings={hybridSettings} onDirtyChange={setRiderFundingDirty} /></div>
               </>}
               {/* Create New Payout Slab */}
               <Card>
@@ -643,7 +476,7 @@ export default function AdminDeliverySettings() {
                   <CardDescription>Manage delivery partner payout configurations</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {payoutsLoading ? (
+                  {payoutError ? <p role="alert">Payout rates could not be loaded. <button className="underline" onClick={() => void retryPayouts()}>Retry</button></p> : payoutsLoading ? (
                     <div className="space-y-4">
                       {[...Array(3)].map((_, i) => (
                         <div key={i} className="animate-pulse p-4 bg-slate-50 dark:bg-slate-800 rounded-lg">
@@ -716,6 +549,7 @@ export default function AdminDeliverySettings() {
 
           {/* Delivery Settings Tab */}
           <TabsContent value="coverage">
+            {firstRequired && <p role="status" className="mb-4 rounded-lg border bg-card p-4 text-sm">Setup still needs <Link className="underline" href={section(firstRequired.view)}>{firstRequired.title}</Link>. Review the saved configuration and run a preview when ready.</p>}
             {overview && <DeliveryCoveragePreview overview={overview} />}
             {settingsLoading && <p role="status">Loading delivery coverage…</p>}
             {settingsError && <p role="alert">Unable to load coverage. <button className="underline" onClick={() => void retrySettings()}>Retry</button></p>}
@@ -739,11 +573,11 @@ export default function AdminDeliverySettings() {
                 </ul> : null}
               </section>
               {overview && <DeliveryAreaOverview overview={overview} />}
-              {hybrid.isError && <p role="alert" className="text-sm text-destructive">
+              {!operations && hybrid.isError && <p role="alert" className="text-sm text-destructive">
                 {hybridPolicyError(hybrid.error, "Unable to load hybrid delivery configuration.")}
               </p>}
               {hybridSettings && <>
-                <AdminHybridPolicy kind="customerPricing" settings={hybridSettings} />
+                <AdminHybridPolicy kind="customerPricing" settings={hybridSettings} onDirtyChange={setCustomerPolicyDirty} />
               </>}
               {/* Create New Setting */}
               <Card>
@@ -989,6 +823,7 @@ export default function AdminDeliverySettings() {
             </div>
           </TabsContent>
         </Tabs>
+        {!operations && <DeliveryStepActions steps={steps} active={page.view} href={section} dirty={dirty} />}
       </div>
     </AdminLayout>
   );

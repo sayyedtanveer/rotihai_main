@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { X, Plus, Save, ChevronDown, ChevronUp } from 'lucide-react';
 import api from '@/lib/apiClient';
+import { useQueryClient } from '@tanstack/react-query';
+import { hybridPolicyError } from '@/lib/adminHybridDelivery';
 
 interface DeliveryArea {
   id: string;
@@ -16,10 +18,18 @@ interface DeliveryArea {
 
 interface DeliveryAreasManagementProps {
   onClose?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onSavedAndNext?: () => void;
 }
 
-export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = ({ onClose }) => {
+function displayAreas(areas: DeliveryArea[]) {
+  return areas.map(area => ({ ...area, pincodes: area.pincodes ?? [] }));
+}
+
+export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = ({ onClose, onDirtyChange, onSavedAndNext }) => {
+  const queries = useQueryClient();
   const [areas, setAreas] = useState<DeliveryArea[]>([]);
+  const [savedAreas, setSavedAreas] = useState<DeliveryArea[]>([]);
   const [newAreaName, setNewAreaName] = useState('');
   const [newAreaPincodes, setNewAreaPincodes] = useState('');
   const [newAreaLat, setNewAreaLat] = useState('19.0728');
@@ -33,6 +43,13 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
   const [showSettings, setShowSettings] = useState(false);
   const [defaultLat, setDefaultLat] = useState('19.0728');
   const [defaultLon, setDefaultLon] = useState('72.8826');
+  const dirty = !!(newAreaName || newAreaPincodes || showSettings || Object.keys(editingPincodes).length ||
+    JSON.stringify(areas) !== JSON.stringify(savedAreas));
+
+  useEffect(() => {
+    onDirtyChange?.(dirty || saving);
+    return () => onDirtyChange?.(false);
+  }, [dirty, saving, onDirtyChange]);
 
   // Fetch current delivery areas and default coordinates
   useEffect(() => {
@@ -61,7 +78,9 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
       setError(null);
       const response = await api.get('/api/admin/delivery-areas');
       if (response.data?.areas) {
-        setAreas(response.data.areas);
+        const stored = displayAreas(response.data.areas);
+        setAreas(stored);
+        setSavedAreas(stored);
       }
     } catch (err) {
       setError('Failed to load delivery areas');
@@ -87,7 +106,11 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
     const pincodes = newAreaPincodes
       .split(',')
       .map(p => p.trim())
-      .filter(p => /^\d{5,6}$/.test(p));
+      .filter(Boolean);
+    if (!pincodes.length || pincodes.some(value => !/^\d{6}$/.test(value))) {
+      setError('Enter at least one six-digit delivery pincode.');
+      return;
+    }
 
     // Validate and parse coordinates
     const lat = parseFloat(newAreaLat);
@@ -127,24 +150,43 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
     setTimeout(() => setSuccess(null), 2000);
   };
 
-  const handleRemoveArea = (areaId: string) => {
+  const handleRemoveArea = async (areaId: string) => {
     const area = areas.find(a => a.id === areaId);
-    setAreas(areas.filter(a => a.id !== areaId));
-    if (area) {
-      setSuccess(`Removed "${area.name}"`);
-      setTimeout(() => setSuccess(null), 2000);
+    if (!area || saving) return;
+    if (savedAreas.some(item => item.id === areaId)) {
+      if (!window.confirm(`Remove ${area.name} from saved delivery coverage?`)) return;
+      setSaving(true);
+      try {
+        await api.delete('/api/admin/delivery-areas/' + encodeURIComponent(areaId));
+        setSavedAreas(previous => previous.filter(item => item.id !== areaId));
+        void queries.invalidateQueries({ queryKey: ['/api/admin', 'delivery-settings'] });
+      } catch (err) {
+        setError(hybridPolicyError(err, 'Could not remove this delivery area.'));
+        return;
+      } finally {
+        setSaving(false);
+      }
     }
+    setAreas(previous => previous.filter(item => item.id !== areaId));
+    setError(null);
+    setSuccess(`Removed "${area.name}"`);
   };
 
   const handleUpdatePincodes = (areaId: string, pincodesStr: string) => {
     const pincodes = pincodesStr
       .split(',')
       .map(p => p.trim())
-      .filter(p => /^\d{5,6}$/.test(p));
+      .filter(Boolean);
+    if (pincodes.some(value => !/^\d{6}$/.test(value))) {
+      setError('Use six-digit pincodes separated by commas.');
+      return false;
+    }
 
     setAreas(areas.map(a => 
       a.id === areaId ? { ...a, pincodes } : a
     ));
+    setError(null);
+    return true;
   };
 
   const handleUpdateDefaultCoordinates = async () => {
@@ -166,10 +208,15 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
     }
   };
 
-  const handleSaveAreas = async () => {
+  const handleSaveAreas = async (next = false) => {
     try {
-      if (areas.length === 0) {
-        setError('At least one delivery area is required');
+      const changed = areas.filter(area => !savedAreas.some(saved => saved.id === area.id && JSON.stringify(saved) === JSON.stringify(area)));
+      if (!changed.length) {
+        setError('Add or edit an area before saving.');
+        return;
+      }
+      if (Object.keys(editingPincodes).length) {
+        setError('Correct the highlighted pincodes before saving.');
         return;
       }
 
@@ -177,7 +224,7 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
       setError(null);
 
       const response = await api.put('/api/admin/delivery-areas', {
-        areas: areas.map(a => ({
+        areas: changed.map(a => ({
           id: a.id,
           name: a.name,
           pincodes: a.pincodes,
@@ -188,9 +235,15 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
       });
 
       if (response.data?.areas) {
-        setAreas(response.data.areas);
+        const stored = displayAreas(response.data.areas);
+        setAreas(stored);
+        setSavedAreas(stored);
+        await queries.invalidateQueries({ queryKey: ['/api/admin', 'delivery-settings'] });
         setSuccess('Delivery areas saved successfully!');
         setTimeout(() => setSuccess(null), 3000);
+        if (next && stored.some(area => area.isActive && area.pincodes.some(pin => /^\d{6}$/.test(pin)))) {
+          onSavedAndNext?.();
+        }
       }
     } catch (err: any) {
       const errorMessage = err.response?.data?.message || 'Failed to save delivery areas';
@@ -352,7 +405,7 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              💡 Pincodes must be 5-6 digits. Coordinates (lat/lon) will be used for chef distance sorting and service area mapping.
+              Enter six-digit pincodes. The area coordinates are used for kitchen sorting and maps.
             </p>
           </div>
 
@@ -387,9 +440,10 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
                           <ChevronDown className="h-4 w-4" />
                         )}
                         <button
+                          disabled={saving}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleRemoveArea(area.id);
+                            void handleRemoveArea(area.id);
                           }}
                           className="text-destructive hover:text-destructive/80 transition-colors p-1"
                           title="Remove area"
@@ -416,7 +470,7 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
                               });
                             }}
                             onBlur={(e) => {
-                              handleUpdatePincodes(area.id, e.target.value);
+                              if (!handleUpdatePincodes(area.id, e.target.value)) return;
                               const newEditing = { ...editingPincodes };
                               delete newEditing[area.id];
                               setEditingPincodes(newEditing);
@@ -464,13 +518,15 @@ export const DeliveryAreasManagement: React.FC<DeliveryAreasManagementProps> = (
           {/* Action Buttons */}
           <div className="flex gap-2 pt-4 border-t">
             <Button
-              onClick={handleSaveAreas}
-              disabled={saving || areas.length === 0}
+              onClick={() => void handleSaveAreas()}
+              disabled={saving || JSON.stringify(areas) === JSON.stringify(savedAreas)}
               className="flex-1 gap-2"
             >
               <Save className="h-4 w-4" />
               {saving ? 'Saving...' : 'Save Changes'}
             </Button>
+            {onSavedAndNext && <Button onClick={() => void handleSaveAreas(true)}
+              disabled={saving || JSON.stringify(areas) === JSON.stringify(savedAreas)}>Save and next</Button>}
             {onClose && (
               <Button
                 onClick={onClose}

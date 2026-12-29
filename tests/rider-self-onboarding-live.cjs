@@ -112,7 +112,8 @@ async function journey(browser, db, mode, phone, operator, checker, width) {
   await save("service_area", { pincodes: ["999999"] }, 0, 409);
   await save("age_eligibility", { dateOfBirth: "2016-01-01" }, 0, 400);
   if (mode === "bicycle") {
-    await page.getByLabel("Legal Name", { exact: false }).fill(name);
+    const legalName = page.getByRole("textbox", { name: "Legal Name", exact: true });
+    await legalName.fill(name);
     await page.locator('input[type="file"][accept^="application/pdf"]').setInputFiles({
       name: "synthetic-identity.pdf", mimeType: "application/pdf", buffer: Buffer.from(evidence.content, "base64"),
     });
@@ -123,8 +124,8 @@ async function journey(browser, db, mode, phone, operator, checker, width) {
     const saveEvidence = page.getByRole("button", { name: "Save step" });
     await saveEvidence.click();
     await page.getByText("Synthetic upload interruption.", { exact: true }).waitFor();
-    assert.equal(await page.getByLabel("Legal Name", { exact: false }).inputValue(), name);
-    await saveEvidence.click();
+    assert.equal(await legalName.inputValue(), name);
+    await page.getByRole("button", { name: "Retry upload", exact: true }).click();
     await page.getByText("Saved.", { exact: true }).waitFor();
     await capture(page, "rider-bicycle-evidence-360");
     await page.getByText("View all steps", { exact: true }).click();
@@ -190,7 +191,7 @@ async function journey(browser, db, mode, phone, operator, checker, width) {
     await adminPage.getByRole("button", { name: "Open first pending section" }).click();
     await adminPage.getByRole("button", { name: "Next section", exact: true }).waitFor();
     await adminPage.getByText("Clear the supporting evidence before marking this step Verified.", { exact: true }).waitFor();
-    assert.equal(await adminPage.getByRole("button", { name: "Record review", exact: true }).isDisabled(), true);
+    assert.equal(await adminPage.getByRole("button", { name: "Verify", exact: true }).isDisabled(), true);
     await adminPage.getByLabel("Internal review note").fill("Synthetic review is waiting on evidence clearance.");
     await capture(adminPage, "admin-guided-review-quarantine");
     await adminPage.close();
@@ -271,7 +272,7 @@ async function main() {
     await adminPage.goto(new URL("/admin/login", origin).href);
     await adminPage.evaluate(token => localStorage.setItem("adminToken", token), operator.Authorization.slice(7));
     await adminPage.goto(new URL("/admin/onboarding-drafts?view=riders", origin).href);
-    await adminPage.getByRole("region", { name: "Rider application counts" }).waitFor();
+    await adminPage.getByRole("region", { name: "Application work queue" }).waitFor();
     await capture(adminPage, "rider-admin-queue-1280");
     const manager = await signIn("ops-manager");
     await request(adminContext, "GET", "/api/admin/business-operations/notifications", 403, undefined, manager);

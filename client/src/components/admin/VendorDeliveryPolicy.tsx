@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { HybridPolicyFields } from "@/components/admin/HybridPolicyFields";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +33,7 @@ interface VendorDeliveryPolicyProps {
   canWrite: boolean;
   canApprove: boolean;
   profileChanged: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 function positiveNumber(value: string, label: string, whole = false) {
@@ -53,6 +54,7 @@ export function VendorDeliveryPolicy({
   canWrite,
   canApprove,
   profileChanged,
+  onDirtyChange,
 }: VendorDeliveryPolicyProps) {
   const { toast } = useToast();
   const saved = current?.config;
@@ -74,6 +76,9 @@ export function VendorDeliveryPolicy({
   const selectablePayouts = payoutPolicies.filter((policy) => (
     policy.status === "approved" || (metadata.status === "draft" && policy.status === "draft")
   ));
+
+  const fingerprint = JSON.stringify([mode, minimum, paidBelowMinimum, timeout, radius, fallback, fallbackCeiling, payoutPolicyKey, metadata]);
+  const [initialForm] = useState(fingerprint);
 
   const savePolicy = useMutation({
     mutationFn: async () => {
@@ -122,6 +127,11 @@ export function VendorDeliveryPolicy({
     },
     onError: (cause) => setError(hybridPolicyError(cause, "Failed to save delivery policy")),
   });
+  const dirty = initialForm !== fingerprint || savePolicy.isPending;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange, dirty]);
   const controlsDisabled = disabled || savePolicy.isPending;
 
   return (

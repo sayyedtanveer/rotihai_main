@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import type { DeliverySetting } from "@shared/schema";
 import { Button } from "@/components/ui/button";
@@ -72,13 +72,14 @@ function PolicyInput({ label, value, onChange, type = "text", disabled }: {
   </div>;
 }
 
-function PolicyEditor({ kind, selected, current, settings, slabs, onSaved }: {
+function PolicyEditor({ kind, selected, current, settings, slabs, onSaved, onDirtyChange }: {
   kind: GlobalKind;
   selected: string;
   current?: HybridPolicy;
   settings: HybridDeliverySettings;
   slabs: DeliverySetting[];
   onSaved: (key: string) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { toast } = useToast();
   const id = useId();
@@ -113,6 +114,9 @@ function PolicyEditor({ kind, selected, current, settings, slabs, onSaved }: {
     ? current.config.slabOverrides.map((override) => ({
       deliverySettingId: override.deliverySettingId, amount: formatPolicyMoney(override.amountPaise),
     })) : []);
+
+  const fingerprint = JSON.stringify([key, metadata, removeWaiver, rateScope, modes, immediate, agreement, belowMinimum, cap, sponsor, overrides]);
+  const [initialForm] = useState(fingerprint);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -159,6 +163,12 @@ function PolicyEditor({ kind, selected, current, settings, slabs, onSaved }: {
     },
     onError: (cause) => setError(hybridPolicyError(cause, "Unable to save the policy version.")),
   });
+
+  const dirty = initialForm !== fingerprint || mutation.isPending;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange, dirty]);
 
   const readOnly = !settings.canWrite || (current?.status === "approved" && !settings.canApprove);
   const disabled = mutation.isPending || readOnly;
@@ -274,11 +284,12 @@ function PolicyEditor({ kind, selected, current, settings, slabs, onSaved }: {
   </div>;
 }
 
-export function AdminHybridPolicy({ kind, settings, slabs = [], initialSelection }: {
+export function AdminHybridPolicy({ kind, settings, slabs = [], initialSelection, onDirtyChange }: {
   kind: GlobalKind;
   settings: HybridDeliverySettings;
   slabs?: DeliverySetting[];
   initialSelection?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const id = useId();
   const config = details[kind];
@@ -288,6 +299,11 @@ export function AdminHybridPolicy({ kind, settings, slabs = [], initialSelection
   ]));
   const [selected, setSelected] = useState(initialSelection ?? (config.keyLabel ? keys[0] ?? newKey : "default"));
   const [revision, setRevision] = useState(0);
+  const [editorDirty, setEditorDirty] = useState(false);
+  useEffect(() => {
+    onDirtyChange?.(editorDirty);
+    return () => onDirtyChange?.(false);
+  }, [editorDirty, onDirtyChange]);
   const current = settings.policies.find((policy) => policy.kind === kind && policy.key === selected);
   async function reload(key: string) {
     await queryClient.invalidateQueries({ queryKey: hybridDeliveryQueryKey });
@@ -303,7 +319,7 @@ export function AdminHybridPolicy({ kind, settings, slabs = [], initialSelection
     <CardContent className="space-y-4">
       {config.keyLabel && (keys.length > 0 || settings.canWrite) && <div className="max-w-sm space-y-1">
         <Label htmlFor={id}>{config.keyLabel}</Label>
-        <Select value={selected} onValueChange={setSelected}>
+        <Select value={selected} onValueChange={key => { if (!editorDirty || window.confirm("Discard unsaved policy changes?")) setSelected(key); }}>
           <SelectTrigger id={id}><SelectValue /></SelectTrigger>
           <SelectContent>
             {keys.map((key) => <SelectItem key={key} value={key}>{key === "home" ? "Home Chef" : key === "restaurant" ? "Restaurant" : key}</SelectItem>)}
@@ -312,7 +328,7 @@ export function AdminHybridPolicy({ kind, settings, slabs = [], initialSelection
         </Select>
       </div>}
       {current || settings.canWrite || kind === "businessType" ? <PolicyEditor key={`${selected}-${revision}`} kind={kind} selected={selected}
-        current={current} settings={settings} slabs={slabs} onSaved={reload} /> : <p className="text-sm text-muted-foreground">No versions saved.</p>}
+        current={current} settings={settings} slabs={slabs} onSaved={reload} onDirtyChange={setEditorDirty} /> : <p className="text-sm text-muted-foreground">No versions saved.</p>}
     </CardContent>
   </Card>;
 }

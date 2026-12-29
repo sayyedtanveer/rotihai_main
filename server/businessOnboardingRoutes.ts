@@ -10,6 +10,8 @@ import { availableDraftActions, draftCommand, draftInput, newDraftInput, nextDra
 import { requireAdminOrManager, type AuthenticatedAdminRequest } from "./adminAuth";
 import { hashPassword } from "./deliveryAuth";
 import { hybridDeliveryOn, validateNewChefType } from "./adminHybridDelivery";
+import { riderPhoneMatch } from "./adminRiderRecords";
+import { deliveryPersonnel } from "@shared/schema";
 import { HybridPolicyError } from "@shared/hybridDeliveryPolicy";
 import { invalidateCachePrefix } from "./cache";
 import { eligibleDecisionAdmins, hasAssistedIntake, hasDecisionPermission, onboardingActivationBlockers, onboardingDecisionContext, passport, type Case } from "./businessReadiness";
@@ -301,6 +303,11 @@ ${withInvites ? sql`,EXISTS (SELECT 1 FROM public.business_onboarding_invites i 
               (id,name,phone,description,image,rating,review_count,category_id,chef_type,is_active,onboarding_required)
               VALUES (${draft.subjectId},${newDraft.name},${newDraft.phone},'','','0',0,${newDraft.categoryId},${newDraft.businessType},false,true)`);
           } else {
+            const duplicate = await tx.select({ id: deliveryPersonnel.id }).from(deliveryPersonnel)
+              .where(riderPhoneMatch(newDraft.phone)).limit(1);
+            if (duplicate.length) {
+              throw new DraftError(409, "A rider already uses this mobile number. Find their application or select their existing rider record.");
+            }
             await tx.execute(sql`INSERT INTO public.delivery_personnel (id,name,phone,password_hash,status,is_active,onboarding_required)
               VALUES (${draft.subjectId},${newDraft.name},${newDraft.phone},${passwordHash},'offline',false,true)`);
           }
