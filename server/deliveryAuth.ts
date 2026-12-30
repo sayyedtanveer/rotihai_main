@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { createHmac } from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { Request, Response, NextFunction } from "express";
 import type { DeliveryPersonnel } from "@shared/schema";
@@ -21,6 +22,7 @@ export interface DeliveryTokenPayload {
   deliveryId: string;
   name: string;
   phone: string;
+  credential?: string;
 }
 
 export interface AuthenticatedDeliveryRequest extends Request {
@@ -41,7 +43,12 @@ export async function verifyPassword(
 
 function deliveryTokenPayload(deliveryPerson: DeliveryPersonnel): DeliveryTokenPayload {
   if (!deliveryPerson.phone) throw new Error("Delivery sign-in requires an assigned mobile number");
-  return { deliveryId: deliveryPerson.id, name: deliveryPerson.name, phone: deliveryPerson.phone };
+  return { deliveryId: deliveryPerson.id, name: deliveryPerson.name, phone: deliveryPerson.phone,
+    credential: deliveryCredential(deliveryPerson.passwordHash) };
+}
+
+function deliveryCredential(passwordHash: string) {
+  return createHmac("sha256", deliverySigningKey()).update("rider-credential:").update(passwordHash).digest("hex");
 }
 
 export function generateDeliveryToken(deliveryPerson: DeliveryPersonnel): string {
@@ -68,7 +75,15 @@ export async function authorizeDeliveryToken(token: string): Promise<DeliveryTok
   if (!payload) return null;
   const { storage } = await import("./storage");
   const profile = await storage.getDeliveryPersonnelById(payload.deliveryId);
-  return profile?.isActive === true ? payload : null;
+  if (!profile?.isActive) return null;
+  if (payload.credential !== undefined)
+    return payload.credential === deliveryCredential(profile.passwordHash) ? payload : null;
+  // Older signed tokens remain valid for riders who have not recovered their password.
+  // Reading the row as JSON also works before the additive recovery migration is installed.
+  const { db, sql } = await import("@shared/db");
+  const { rows } = await db.execute(sql`SELECT to_jsonb(rider)->>'password_reset_at' AS reset_at
+    FROM public.delivery_personnel rider WHERE id=${profile.id}`);
+  return rows.length === 1 && rows[0].reset_at === null ? payload : null;
 }
 
 export function requireDeliveryAuth() {

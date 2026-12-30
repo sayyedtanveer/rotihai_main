@@ -3,6 +3,7 @@ import { completeCoveredSubscriptionDrop, registerSubscriptionRiderReconciliatio
 import { registerDeliveryClaimPush } from './deliveryClaimPush';
 import type { Express, Response } from "express";
 import { registerWorkforceEmailSignIn } from "./workforceEmailSignIn";
+import { registerRiderPasswordRecovery } from "./riderPasswordRecovery";
 import { storage } from "./storage";
 import { hashPassword, verifyPassword, generateDeliveryToken, generateRefreshToken, authorizeDeliveryToken, requireDeliveryAuth, type AuthenticatedDeliveryRequest } from "./deliveryAuth";
 import { deliveryPersonnelLoginSchema, insertDeliveryPersonnelSchema, type Order } from "@shared/schema";
@@ -156,6 +157,7 @@ export function registerDeliveryRoutes(app: Express) {
     if (!rider) return res.status(401).json({ message: "We could not verify those sign-in details." });
     return finishRiderSignIn(res, rider);
   }, { allowSetup: true });
+  registerRiderPasswordRecovery(app);
 
   app.post("/api/delivery/login", async (req, res) => {
     try {

@@ -233,6 +233,14 @@ The Free web service keeps the onboarding routes and R2 writer. The designated Q
 * Each signed poll or verdict expires after one minute. Only the in-flight job can be answered, bound to a random ID and file SHA-256. No backlog or historical access. Single QA service instance and worker only. A timeout, unsafe content, stale database (72 hours), missing worker or invalid response blocks saving. A changed image gets a second scan before encryption. PDFs use qpdf inspection and remain byte-identical. The worker checks for definition updates daily. PNG structural screening alone is never counted as a ClamAV verdict.
 * Confirm the QA scan event, decrypted preview, version history and matching download before business review. Automatic clean status does not verify identity or approve an application. Roll back by pausing intake, stopping the worker, removing the QA public key and redeploying the last reviewed release. Preserve R2 objects, ledger, evidence keys and existing decisions.
 
+### Rider password recovery and document capture
+
+The QA Rider sign-in page opens the existing Rider Web portal for email-based recovery. The endpoint returns unavailable until the approved workforce email provider is configured and the manual Rider password recovery migration is present. Run `database/manual-migrations/business-operations/34_RIDER_PASSWORD_RECOVERY.sql` only after confirming the intended database and the existing workforce email migration. Check the recovery availability endpoint without sending a code. Test delivery only with an authorized test inbox whose email is already verified on a synthetic Rider account.
+
+A successful reset requires a single-use email code and invalidates existing Rider access and refresh tokens. Older tokens for Riders who have never reset their password remain supported. Keep the additive column when rolling back the web UI. Before rolling the backend back to a release that permits legacy tokens without checking password recovery, plan how to revoke previously reset sessions.
+
+**Take photo** opens the browser camera picker. **Choose file** is available for PDF, JPG and PNG up to 2 MB. A scanner outage preserves the selected file for retry on that screen. For hosted QA, check the local ClamAV worker connection and current definitions before running the upload checks.
+
 ### Local GST policy candidate
 
 No hosted change was made. Leave ROTIHAI_TAX_RESOLUTION unset for preview. Only after separate QA authorization and readiness checks in docs/business/GST_POLICY_VALIDATION.md may QA use enforce. No new schema migration. Never copy synthetic rates, identifiers or approvals into production.
