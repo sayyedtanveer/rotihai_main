@@ -6,6 +6,7 @@ import { OtpError } from "./services/customerOtp";
 import { createWorkforceEmailCodes, emailChallengeId, workforceEmail } from "./services/workforceEmailCodes";
 import { workforceEmailAvailable } from "./workforceEmailSignIn";
 import { sendWorkforceSignInEmail } from "./emailService";
+import { qaRecipientAllowed } from "./hostedQaPolicy";
 
 const base = "/api/delivery/auth/password-recovery";
 const requestBody = z.object({ email: workforceEmail }).strict();
@@ -23,7 +24,7 @@ async function recoveryAvailable() {
 }
 
 export function registerRiderPasswordRecovery(app: Express) {
-  const codes = createWorkforceEmailCodes<{ id: string; email: string; hash: string }>();
+  const codes = createWorkforceEmailCodes<{ id: string; email: string; hash: string }>({ allowed: qaRecipientAllowed });
   function route(work: (req: Request, res: Response) => Promise<unknown>) {
     return async (req: Request, res: Response) => {
       res.set({ "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" });
@@ -50,6 +51,7 @@ export function registerRiderPasswordRecovery(app: Express) {
     if (!await recoveryAvailable()) throw new OtpError(503, "Password recovery is unavailable. Contact RotiHai for help.");
     const { challenge, code, password } = resetBody.parse(req.body);
     const account = codes.confirm(challenge, code, req.ip ?? "");
+    if (!qaRecipientAllowed("email", account.email)) throw new OtpError(400, "Request a new recovery code.");
     const hash = await hashPassword(password);
     const result = await db.execute(sql`UPDATE public.delivery_personnel
       SET password_hash=${hash},password_reset_at=clock_timestamp()
