@@ -1,6 +1,6 @@
 import { previewBlob } from "@/lib/evidencePreview";
 import { UploadGuide } from "../components/UploadGuide";
-import {validateSelection} from "@shared/evidenceLimits";
+import {signature,validateSelection} from "@shared/evidenceLimits";
 import { useRegistration } from "@/lib/useRegistration";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -168,6 +168,7 @@ export default function BusinessApplication() {
   const [uploadPercent,setUploadPercent]=useState(0);
   const [signedCopy,setSignedCopy]=useState<File>();
   const [file, setFile] = useState<File>();
+  const riderCamera = useRef<HTMLInputElement>(null);
   const [evidencePreview, setEvidencePreview] = useState("");
   const previewEvidence = file?.type === "image/jpeg" || file?.type === "image/png";
   useEffect(() => {
@@ -280,6 +281,15 @@ export default function BusinessApplication() {
     try{await validateSelection(value,active);select(active);setFile(value);setErrors([]);}
     catch(error){setErrors([(error as Error).message]);}
   };
+  async function chooseRiderPhoto(photo: File) {
+    if (photo.type) return chooseFile(photo);
+    try {
+      const type = signature(new Uint8Array(await photo.slice(0, 8).arrayBuffer()));
+      await chooseFile(type.startsWith("image/") ? new File([photo], photo.name, { type }) : photo);
+    } catch {
+      setErrors(["Couldn’t read this photo. Take it again or choose a JPG or PNG file."]);
+    }
+  }
   const action = useMutation({
     mutationFn: async (input: { suffix: string; method: string; body?: unknown; formSnapshot?: string; attachment?: File }) => {
       let body = input.body;
@@ -300,6 +310,8 @@ export default function BusinessApplication() {
           xhr.onload=()=>{
             if(xhr.status===401)setReauthenticate(true);
             if(xhr.status>=200 && xhr.status<300 && xhr.response)resolve(xhr.response);
+            else if (record?.kind === "rider" && xhr.status === 503 && /screening/i.test(xhr.response?.message ?? ""))
+              reject(new ApplicationError("Document check is temporarily unavailable. Your file is still selected. Try again in a moment.", 503));
             else reject(new ApplicationError(xhr.response?.message||"Upload failed. Retry with the selected file.",xhr.status,xhr.response?.fields));
           };
           xhr.onerror=xhr.ontimeout=()=>reject(new Error("Upload interrupted. Retry after reconnecting."));
@@ -553,6 +565,8 @@ export default function BusinessApplication() {
             onClick={() => changeStep(step.requirement)}>
             <span><strong className="block leading-snug">{stepName(step.requirement)}</strong><span className="rh-muted text-xs">{label(step.status)}
             {step.evidenceState && " · " + label(step.evidenceState)}</span>
+            {record.kind === "rider" && step.status === "submitted" &&
+              <span className="rh-muted block text-xs">Saved · waiting for review</span>}
             {editable && step.status === "missing" && <strong className="block text-xs underline underline-offset-2">
               {step.requirement === "agreement" ? "Review agreement" : step.requirement === "verified_mobile" ? "Verify mobile" :
                 protectedProof.has(step.requirement) ? "Upload document" : "Add details"}
@@ -578,7 +592,7 @@ export default function BusinessApplication() {
       <div className="min-w-0 space-y-4">
       {editable && !menuPanel && <details className="rh-card p-4">
         <summary className="cursor-pointer font-semibold">Documents · Upload or replace</summary>
-        <p className="my-2 text-sm">Upload PDF, JPG or PNG. Maximum size 2 MB. Kitchen photos can be up to 5 MB. Select a section to attach evidence.</p>
+        <p className="my-2 text-sm">Upload PDF, JPG or PNG. Maximum size 2 MB. {record.kind === "partner" && "Kitchen photos can be up to 5 MB. "}Select a section to add a document.</p>
         <div className="grid gap-2 sm:grid-cols-2">{steps.filter(step=>step.requirement!=="agreement" && step.requirement!=="verified_mobile").map(step=>
           <button key={step.requirement} type="button" disabled={action.isPending} className="rounded-lg border p-3 text-left text-sm" onClick={()=>changeStep(step.requirement)}>
             {label(step.requirement)} · {step.evidenceState?label(step.evidenceState):protectedProof.has(step.requirement)?"Required":step.requirement==="tax_profile"?"Required if GST registered":"Optional"}
@@ -714,21 +728,36 @@ export default function BusinessApplication() {
             <KitchenLocation values={values} supported={record.supportedPickup}
               patch={patch => { select(active); setValues(current => ({ ...current, ...patch })); }} />
           </>}
-          {Object.hasOwn(stepData,active) && <label className="rh-soft-card grid gap-2 p-3.5 text-sm">
+          {Object.hasOwn(stepData,active) && <div className="rh-soft-card grid gap-2 p-3.5 text-sm">
             <UploadGuide gstProof={gstProof} section={active} rider={record.kind==="rider"} replace={!!activeStep?.evidenceState} />
-            <input className="min-h-12 min-w-0 rounded-xl border bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-[#ffede1] file:px-3 file:py-2 file:font-semibold" key={active + String(action.isSuccess)}
-              type="file" accept="application/pdf,image/jpeg,image/png" onChange={event => { void chooseFile(event.target.files?.[0]); }} />
+            {record.kind === "rider" && protectedProof.has(active) && <>
+              <input ref={riderCamera} hidden type="file" accept="image/*" capture="environment"
+                onChange={event => {
+                  const photo = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (photo) void chooseRiderPhoto(photo);
+                }} />
+              <Button type="button" variant="outline" className="rh-secondary justify-self-start"
+                disabled={action.isPending} onClick={() => riderCamera.current?.click()}>
+                <Camera size={18} aria-hidden="true" /> Take photo
+              </Button>
+              <p className="rh-muted text-xs">If the camera doesn’t open, take a photo with your phone’s Camera app, then choose the file below.</p>
+            </>}
+            <label className="grid min-w-0 gap-1.5">
+              <span className="font-semibold">Choose file</span>
+              <input className="min-h-12 min-w-0 rounded-xl border bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-[#ffede1] file:px-3 file:py-2 file:font-semibold" key={active + String(action.isSuccess)}
+                type="file" accept="application/pdf,image/jpeg,image/png" disabled={action.isPending}
+                onChange={event => {
+                  const selectedFile = event.currentTarget.files?.[0];
+                  if (selectedFile) void chooseFile(selectedFile);
+                }} />
+            </label>
             <span className="rh-muted flex items-start gap-2 text-xs"><LockKeyhole className="shrink-0" size={14} aria-hidden="true" /> Only authorized reviewers can open this file. Cover unnecessary identifiers before uploading.</span>
-          </label>}
-          {record.kind === "rider" && protectedProof.has(active) && <div className="rh-soft-card grid gap-2 p-3">
-            <input id="rider-evidence-camera" className="peer sr-only" type="file" accept="image/jpeg,image/png"
-              capture="environment" onChange={event => { const selectedFile = event.target.files?.[0]; if (selectedFile) { void chooseFile(selectedFile); } }} />
-            <label className="rh-secondary flex min-h-11 cursor-pointer items-center gap-2 px-3 text-sm font-semibold peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
-              htmlFor="rider-evidence-camera"><Camera size={18} aria-hidden="true" /> Take a document photo · JPG or PNG up to 2 MB</label>
-            {file && action.isPending && <span role="status"><progress aria-label="Uploading evidence" value={uploadPercent} max={100}/>{uploadPercent===100?" Processing securely…":" Uploading "+uploadPercent+"%"}</span>}
-            {activeStep?.evidenceState && <span className="text-sm">Choose a file to replace the current document. Earlier versions stay in history.</span>}
-            {evidencePreview && <img className="max-h-40 rounded-lg border object-contain" src={evidencePreview} alt="Selected document preview" />}
-            {file && <p role="status" className="break-all text-sm">{file.name} is selected. Save this step to upload it.</p>}
+            {record.kind === "rider" && <>
+              {file && action.isPending && <span role="status"><progress aria-label="Uploading evidence" value={uploadPercent} max={100}/>{uploadPercent===100?" Processing securely…":" Uploading "+uploadPercent+"%"}</span>}
+              {evidencePreview && <img className="max-h-40 rounded-lg border object-contain" src={evidencePreview} alt="Selected document preview" />}
+              {file && <p role="status" className="break-all text-sm">{file.name} is selected. Save this step to upload it.</p>}
+            </>}
           </div>}
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent}
             onChange={event => setConsent(event.target.checked)} />
