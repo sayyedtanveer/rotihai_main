@@ -53,8 +53,13 @@ const applicantStatuses: Record<string, string> = {
   application_approved: "Approved, awaiting activation", application_active: "Activated", application_suspended: "Suspended",
 };
 const needsAttention = (status: string) => ["missing", "correction_required", "rejected", "mismatch"].includes(status);
-const partnerOrder = ["legal_identity", "verified_mobile", "business_profile", "confirmed_kitchen", "fssai_standing", "tax_profile",
-  "permissions_review", "food_safety", "menu_readiness", "delivery_configuration", "bank_beneficiary", "agreement"];
+const partnerStages = [
+  { title: ["Account & Kitchen", "Account aur kitchen"], requirements: ["verified_mobile", "business_profile", "confirmed_kitchen", "delivery_configuration"] },
+  { title: ["Documents & Bank", "Documents aur bank"], requirements: ["legal_identity", "fssai_standing", "tax_profile", "permissions_review", "food_safety", "bank_beneficiary"] },
+  { title: ["Menu Setup", "Menu taiyar karein"], requirements: ["menu_readiness"] },
+  { title: ["Agreement & Submit", "Agreement aur submit"], requirements: ["agreement"] },
+];
+const partnerOrder = partnerStages.flatMap(stage => stage.requirements);
 const riderOrder = ["legal_identity", "verified_mobile", "age_eligibility", "service_area", "emergency_contact", "driving_licence",
   "vehicle_registration", "vehicle_insurance", "pollution_certificate_review", "bank_beneficiary", "rider_safety",
   "equipment_readiness", "tax_and_benefits_review", "agreement"];
@@ -242,6 +247,10 @@ export default function BusinessApplication() {
   });
   const active = (steps.some(step => step.requirement === selected) ? selected : undefined)
     ?? steps.find(step => needsAttention(step.status))?.requirement ?? "agreement";
+  const currentPartnerStage = menuPanel ? 2 : Math.max(0, partnerStages.findIndex(stage => stage.requirements.includes(active)));
+  const checklistSteps = record?.kind === "partner"
+    ? steps.filter(step => partnerStages[currentPartnerStage].requirements.includes(step.requirement))
+    : steps;
   const serviceAreas = useQuery({
     queryKey: [path, "service-areas", currentCase],
     queryFn: () => authenticatedRequest<DeliveryArea[]>("/service-areas"),
@@ -545,9 +554,31 @@ export default function BusinessApplication() {
           className="rh-meter">
           <div style={{ width: percentage + "%" }} />
         </div>
+        {record.kind === "partner" && <nav aria-label="Partner onboarding stages" className="pt-1">
+          <ol className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+            {partnerStages.map((stage, index) => {
+              const sections = steps.filter(step => stage.requirements.includes(step.requirement));
+              const pending = sections.find(step => needsAttention(step.status));
+              const menuPending = index === 2 && record.menuSubmitted === false;
+              const target = pending ?? sections[0];
+              const current = index === currentPartnerStage;
+              return <li key={stage.title[0]} className="min-w-0">
+                <button type="button" aria-current={current ? "step" : undefined}
+                  disabled={!target || action.isPending || !editable}
+                  onClick={() => { if (target) changeStep(target.requirement); }}
+                  className="flex min-h-14 w-full items-center gap-2 rounded-xl border bg-white px-2.5 py-2 text-left text-xs font-semibold aria-[current=step]:border-[#236147] aria-[current=step]:bg-[#edf6ef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#236147] disabled:opacity-70 sm:text-sm">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#edf3ed] text-[#236147]" aria-hidden="true">
+                    {sections.length > 0 && !pending && !menuPending ? <CheckCircle2 size={16} /> : index + 1}
+                  </span>
+                  <span>{stage.title[locale === "hi" ? 1 : 0]}</span>
+                </button>
+              </li>;
+            })}
+          </ol>
+        </nav>}
         <details open={checklistOpen} onToggle={event => setChecklistOpen(event.currentTarget.open)}>
-          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold">{words.steps}<ChevronRight size={16} aria-hidden="true" className={checklistOpen ? "rotate-90" : undefined} /></summary>
-          <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">{steps.map(step => <li key={step.requirement}>
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold">{record.kind === "partner" ? (locale === "hi" ? "Is stage ki checklist" : "View stage checklist") : words.steps}<ChevronRight size={16} aria-hidden="true" className={checklistOpen ? "rotate-90" : undefined} /></summary>
+          <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">{checklistSteps.map(step => <li key={step.requirement}>
           <button type="button" className="rh-step-choice flex items-center justify-between gap-2 text-sm"
             aria-current={!menuPanel && active === step.requirement ? "step" : undefined} disabled={action.isPending}
             onClick={() => changeStep(step.requirement)}>
@@ -560,7 +591,7 @@ export default function BusinessApplication() {
             {!needsAttention(step.status) ? <CheckCircle2 size={17} className="shrink-0 text-[#236147]" aria-hidden="true" /> : <ChevronRight size={16} className="shrink-0" aria-hidden="true" />}
           </button>
           </li>)}
-          {canUseMenu && record.menuSubmitted != null && <li>
+          {canUseMenu && record.menuSubmitted != null && (record.kind !== "partner" || currentPartnerStage === 2) && <li>
             <button type="button" className="rh-step-choice flex items-center justify-between gap-2 text-sm"
               aria-current={menuPanel ? "step" : undefined} disabled={dirty || action.isPending}
               onClick={() => {
@@ -576,17 +607,17 @@ export default function BusinessApplication() {
         </details>
       </section>
       <div className="min-w-0 space-y-4">
-      {editable && !menuPanel && <details className="rh-card p-4">
+      {editable && !menuPanel && (record.kind !== "partner" || currentPartnerStage === 1) && <details className="rh-card p-4">
         <summary className="cursor-pointer font-semibold">Documents · Upload or replace</summary>
         <p className="my-2 text-sm">Upload PDF, JPG or PNG. Maximum size 2 MB. Kitchen photos can be up to 5 MB. Select a section to attach evidence.</p>
-        <div className="grid gap-2 sm:grid-cols-2">{steps.filter(step=>step.requirement!=="agreement" && step.requirement!=="verified_mobile").map(step=>
+        <div className="grid gap-2 sm:grid-cols-2">{checklistSteps.filter(step=>step.requirement!=="agreement" && step.requirement!=="verified_mobile").map(step=>
           <button key={step.requirement} type="button" disabled={action.isPending} className="rounded-lg border p-3 text-left text-sm" onClick={()=>changeStep(step.requirement)}>
             {label(step.requirement)} · {step.evidenceState?label(step.evidenceState):protectedProof.has(step.requirement)?"Required":step.requirement==="tax_profile"?"Required if GST registered":"Optional"}
           </button>)}</div>
       </details>}
       {editable && !menuPanel ? <section className="rh-card space-y-4 p-4 sm:p-6" aria-label="Current application step">
         <div className="flex items-center justify-between gap-2">
-          <span className="rh-pill">{words.step} {Math.max(1, steps.findIndex(step => step.requirement === active) + 1)} / {steps.length}</span>
+          <span className="rh-pill">{record.kind === "partner" ? `Stage ${currentPartnerStage + 1} / ${partnerStages.length}` : `${words.step} ${Math.max(1, steps.findIndex(step => step.requirement === active) + 1)} / ${steps.length}`}</span>
           {saveLabel && <span className="rh-pill" data-tone={saveTone} role="status">
             {isSaving ? <LoaderCircle size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : dirty || menuDirty ? <Clock3 size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}{saveLabel}
           </span>}
