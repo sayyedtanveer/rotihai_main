@@ -75,7 +75,24 @@ import { registerBusinessOnboardingRoutes } from "./businessOnboardingRoutes";
 
 class DeliveryAreaConflict extends Error {}
 
+import { applyInstantOrderDecision, describeInstantApprovals } from "./services/instantOrderReleaseStore";
+import { readInstantApprovalPolicy, saveInstantApprovalPolicy } from "./services/instantOrderEnrollment";
+
 export function registerAdminRoutes(app: Express) {
+  app.get("/api/admin/instant-order-policy", requireSuperAdmin(), async (_req, res) => {
+    try { return res.json(await readInstantApprovalPolicy()); }
+    catch { return res.status(503).json({ message: "Order approval settings are unavailable." }); }
+  });
+  app.put("/api/admin/instant-order-policy", requireSuperAdmin(), async (req, res) => {
+    const policy = req.body;
+    if (!policy || typeof policy !== "object" || Array.isArray(policy) ||
+        Object.entries(policy).some(([type, required]) =>
+          !["home", "restaurant"].includes(type) || typeof required !== "boolean")) {
+      return res.status(400).json({ message: "Use true or false for supported business types only." });
+    }
+    try { await saveInstantApprovalPolicy(policy); return res.json(policy); }
+    catch { return res.status(503).json({ message: "Order approval settings were not saved." }); }
+  });
   app.get("/api/admin/environment", requireSuperAdmin(), (req: AuthenticatedAdminRequest, res) => {
     if (req.admin?.role !== "super_admin") return res.sendStatus(403);
     res.set("Cache-Control", "private, no-store").json(environmentReport(process.env));
@@ -453,7 +470,7 @@ export function registerAdminRoutes(app: Express) {
   app.get("/api/admin/orders", requireAdmin(), async (req, res) => {
     try {
       const orders = await storage.getAllOrders();
-      res.json(orders);
+      res.json(await describeInstantApprovals(orders));
     } catch (error) {
       console.error("Get orders error:", error);
       res.status(500).json({ message: "Failed to fetch orders" });
@@ -740,6 +757,16 @@ export function registerAdminRoutes(app: Express) {
         return;
       }
 
+      const gated = await applyInstantOrderDecision(orderId, {
+        actorId: req.admin?.adminId ?? "",
+        kind: paymentStatus === "confirmed"
+          ? (req.body.approveRelease === true ? "verifyAndApprove" : "verify")
+          : "legacyPaymentChange",
+      });
+      if (gated) {
+        if (gated.kind === "blocked") return res.status(409).json({ message: "This order cannot accept that payment action." });
+        return res.json(gated.order);
+      }
       if ((order.billingSnapshot as any)?.orderSource==="WHATSAPP" && order.paymentStatus!==paymentStatus) {
         if(process.env.DIRECT_LOCAL_PAYMENT_VERIFICATION==="true"){
           const run=(await import("./direct/localProfile")).readRun();
@@ -977,6 +1004,11 @@ export function registerAdminRoutes(app: Express) {
       const existing = await storage.getOrderById(id);
       if ((existing?.billingSnapshot as any)?.orderSource==="WHATSAPP")
         return res.status(409).json({message:"Use Confirm to Chef on a verified Direct order."});
+      const gated = await applyInstantOrderDecision(id, { kind: "approve", actorId: req.admin?.adminId ?? "" });
+      if (gated) {
+        if (gated.kind === "blocked") return res.status(409).json({ message: "This order is no longer eligible for release approval." });
+        return res.json(gated.order);
+      }
       const order = await storage.approveOrder(id, adminId);
       if (!order) {
         res.status(404).json({ message: "Order not found" });

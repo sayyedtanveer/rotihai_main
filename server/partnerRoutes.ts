@@ -56,7 +56,7 @@ export function registerPartnerRoutes(app: Express): void {
         o.paymentStatus==="confirmed").map(partnerOrderView);
 
       res.setHeader("Cache-Control", "private, no-store");
-      res.json(sanitizedOrders);
+      res.json(await describeInstantApprovals(sanitizedOrders));
     } catch (error) {
       console.error("Error fetching partner orders:", error);
       res.status(500).json({ message: "Failed to fetch orders" });
@@ -182,6 +182,11 @@ export function registerPartnerRoutes(app: Express): void {
         return res.status(403).json({ message: "This kitchen is not eligible to accept orders." });
       }
 
+      const gated = await applyInstantOrderDecision(orderId, { kind: "accept", actorId: partnerId ?? "", chefId: req.partner!.chefId });
+      if (gated) {
+        if (gated.kind === "blocked") return res.status(409).json({ message: "This order is no longer accepting availability decisions." });
+        return res.json(partnerOrderView(gated.order));
+      }
       if (hybridManaged(order)) {
         try {
           const result = await runHybridOrderAction(order, req.body, {
@@ -263,6 +268,11 @@ export function registerPartnerRoutes(app: Express): void {
         } catch (cause) { return respondHybridDeliveryError(res, cause); }
       }
 
+      const gated = await applyInstantOrderDecision(orderId, { kind: "reject", actorId: partnerId ?? "", chefId: req.partner!.chefId });
+      if (gated) {
+        if (gated.kind === "blocked") return res.status(409).json({ message: "This order is no longer accepting availability decisions." });
+        return res.json(partnerOrderView(gated.order));
+      }
       const updatedOrder = await storage.rejectOrder(orderId, partnerId!, reason || "Order rejected by partner", req.partner!.chefId);
       if (!updatedOrder) return res.status(409).json({message:"Order changed. Refresh and try again."});
 
@@ -1038,3 +1048,4 @@ export function registerPartnerRoutes(app: Express): void {
     }
   });
 }
+import { applyInstantOrderDecision, describeInstantApprovals } from "./services/instantOrderReleaseStore";

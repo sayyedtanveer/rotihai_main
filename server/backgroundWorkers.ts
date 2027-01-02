@@ -7,6 +7,7 @@ import { startHybridDeliveryWorker } from "./hybridDeliveryRoutes";
 import { startMobilePushWorker } from "./mobilePush";
 import { startOnboardingEmailDelivery } from "./onboardingNotifications";
 import { flushPreparationOutbox } from "./services/preparationOutbox";
+import { flushInstantOrderEvents } from "./services/instantOrderEvents";
 import { storage } from "./storage";
 
 let started = false;
@@ -22,6 +23,8 @@ export function startApplicationWorkers(env = process.env) {
   startMobilePushWorker();
   startOnboardingEmailDelivery();
   setInterval(() => void flushPreparationOutbox(), 15_000).unref();
+  if (env.ROTIHAI_QA_INSTANT_ORDER_RELEASE === "true")
+    setInterval(() => void flushInstantOrderEvents(), 5_000).unref();
   setInterval(async () => {
     const now = new Date();
     if (now.getHours() !== 2 || now.getMinutes() !== 0) return;

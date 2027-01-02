@@ -31,6 +31,7 @@ import { publicGatewayMode } from "./services/gatewayProvider";
 import { setupWebSocket, broadcastNewOrder, broadcastOrderUpdate, broadcastSubscriptionDelivery, broadcastNewSubscriptionToAdmin, broadcastSubscriptionAssignmentToPartner, broadcastWalletUpdate, broadcastOrderCancelledToDelivery, broadcastPreparedOrderToAvailableDelivery, broadcastPaymentInitiated } from "./websocket";
 import { hashPassword, verifyPassword, requireUser, type AuthenticatedUserRequest } from "./userAuth";
 import { verifyToken as verifyUserToken } from "./userAuth";
+import { recordInstantPaymentReport } from "./services/instantOrderEnrollment";
 import { requireAdmin, authorizeAdminToken } from "./adminAuth";
 import { buildRestaurantConfig, calculateRestaurantStatus } from "./utils/restaurantStatus";
 import { sendEmail, createPasswordChangeConfirmationEmail, sendOrderConfirmationEmail, sendAdminOrderNotification, type AdminOrderNotificationParams } from "./emailService";
@@ -2511,7 +2512,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       } else {
         // Instant/No slot
-        order = await insertBilledOrder(orderPayload, undefined, reviewed.guestReferral);
+        const buyer = req.headers.authorization?.startsWith("Bearer ")
+          ? verifyUserToken(req.headers.authorization.slice(7))?.userId : undefined;
+        order = await insertBilledOrder(orderPayload, undefined, reviewed.guestReferral, undefined, buyer);
       }
 
       if(order._billingReplay){const {_billingReplay,...saved}=order;return res.json(saved);}
@@ -2815,6 +2818,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/orders/:id/payment-initiated", async (req, res) => {
     try {
       const { id } = req.params;
+      const token = req.headers.authorization;
+      const report = await recordInstantPaymentReport(id, token?.startsWith("Bearer ")
+        ? verifyUserToken(token.slice(7))?.userId : undefined);
+      if (report === "forbidden") return res.sendStatus(404);
+      if (report === "closed") return res.status(409).json({ message: "This order no longer accepts payment reports." });
+      if (report === "reported") return res.json({ success: true, paymentReported: true });
       let chefId: string | null = null;
       let targetId = id;
       let paymentNotificationDetails: {
